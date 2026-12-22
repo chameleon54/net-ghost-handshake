@@ -1,4 +1,4 @@
-// Writes every sound the game makes in code to exports/sounds/ as .wav files, for the Unity version (decision 292).
+// Writes every sound the game makes in code to exports/sounds/ as .wav files, to use the sounds outside the game.
 // Run with `npm run export-sounds`. Vite's runnerImport loads the TypeScript, so no extra tool is needed.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { runnerImport } from 'vite';

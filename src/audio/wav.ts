@@ -1,5 +1,5 @@
 // Turns a sound made in code (numbers from -1 to 1) into the bytes of a .wav file: 16-bit, one channel. Used by
-// `npm run export-sounds` (scripts/exportSounds.mjs) so the sounds can be carried to the Unity version (decision 292).
+// `npm run export-sounds` (scripts/exportSounds.mjs) so the sounds can be used outside the game.
 
 const headerBytes = 44;
 const bytesPerSample = 2;
