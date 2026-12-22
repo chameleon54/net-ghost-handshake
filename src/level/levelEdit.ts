@@ -1,5 +1,5 @@
 import { normalYawDeg, rayBoxM, rayTurnedBoxM } from './boxShape';
-import { unusedId, type LevelBox, type LevelData, type LevelSpot } from './levelData';
+import { unusedId, type LevelBox, type LevelData, type LevelDressing, type LevelSpot } from './levelData';
 
 export { rayBoxM };
 
@@ -8,12 +8,27 @@ export { rayBoxM };
 // undo keeps). Plain functions, no drawing, so they can be tested; src/debug/editMode.ts drives them in game.
 // Since 5.2b (decision 281) a selection is the item's id, so it never points at the wrong thing after a delete or undo.
 // Since 5.2c (decision 285) a selection is a list of ids, and the `...Many` functions edit all of them as one change.
+// Since 5.5c Part 2 decoration (`dressing`) is a fourth list, picked, moved, turned, copied and deleted the same way.
 
-/** What is selected: the id of a box, a dummy, an enemy spawn, or Rook's start. */
+/** What is selected: the id of a box, a piece of decoration, a dummy, an enemy spawn, or Rook's start. */
 export type Pick = string;
 
 /** Which list an item is in. */
-export type ItemList = 'boxes' | 'dummies' | 'spawns' | 'start';
+export type ItemList = 'boxes' | 'dressing' | 'dummies' | 'spawns' | 'start';
+
+/** A piece of decoration's size, not turned (the editor knows it once the model has loaded). */
+export type DressingSize = (item: LevelDressing) => { widthM: number; heightM: number; depthM: number } | null;
+/** A piece of decoration whose model has not loaded is picked as a cube this big, standing on its spot. */
+export const dressingStandInM = 0.3;
+
+/** The box a piece of decoration is picked by: its model's size, turned with it, standing on its spot. */
+export function dressingBox(item: LevelDressing, size: DressingSize = () => null): { xM: number; zM: number; yM: number; widthM: number; depthM: number; heightM: number; yawDeg: number } {
+  const known = size(item) ?? { widthM: dressingStandInM, heightM: dressingStandInM, depthM: dressingStandInM };
+  return { xM: item.xM, zM: item.zM, yM: item.yM, yawDeg: item.yawDeg, ...known };
+}
+
+/** What the editor calls a piece of decoration: its label, or its model's file name. */
+export const dressingLabel = (item: LevelDressing): string => item.label ?? item.model.split('/').pop()!.replace(/\.[^.]+$/, '');
 
 /** A marker (start, dummy, spawn) is picked as an upright box this wide and tall around its spot. */
 export const markerWidthM = 0.6;
@@ -33,8 +48,8 @@ function markerBounds(spot: LevelSpot): [Vec3, Vec3] {
   ];
 }
 
-/** The nearest piece or marker the ray hits (its id), or null. Markers are checked too, so one standing by a wall can be picked. */
-export function pickAt(level: LevelData, origin: Vec3, dir: Vec3): Pick | null {
+/** The nearest piece, decoration or marker the ray hits (its id), or null. Markers are checked too, so one standing by a wall can be picked. */
+export function pickAt(level: LevelData, origin: Vec3, dir: Vec3, size?: DressingSize): Pick | null {
   let best: Pick | null = null;
   let bestM = Infinity;
   const consider = (id: string, m: number) => {
@@ -44,6 +59,14 @@ export function pickAt(level: LevelData, origin: Vec3, dir: Vec3): Pick | null {
     }
   };
   for (const box of level.boxes) consider(box.id, rayTurnedBoxM(origin, dir, box)); // a turned box is hit where it is drawn (5.5a)
+  // Decoration is checked after the boxes and wins a tie, so a flask on a bench is picked, not the bench under it.
+  for (const item of level.dressing) {
+    const m = rayTurnedBoxM(origin, dir, dressingBox(item, size));
+    if (m <= bestM) {
+      best = item.id;
+      bestM = m;
+    }
+  }
   const marker = (spot: LevelSpot) => {
     const [min, max] = markerBounds(spot);
     return rayBoxM(origin, dir, min, max);
@@ -57,7 +80,7 @@ export function pickAt(level: LevelData, origin: Vec3, dir: Vec3): Pick | null {
 /** Where the item with this id is, or undefined if no item has it (deleted, or undone away). */
 export function locate(level: LevelData, id: Pick): { list: ItemList; index: number } | undefined {
   if (level.start.id === id) return { list: 'start', index: 0 };
-  for (const list of ['boxes', 'dummies', 'spawns'] as const) {
+  for (const list of ['boxes', 'dressing', 'dummies', 'spawns'] as const) {
     const index = (level[list] as readonly { id: string }[]).findIndex((item) => item.id === id);
     if (index >= 0) return { list, index };
   }
@@ -65,7 +88,7 @@ export function locate(level: LevelData, id: Pick): { list: ItemList; index: num
 }
 
 /** The selected item, or undefined if no item has this id any more. */
-export function picked(level: LevelData, id: Pick): LevelBox | LevelSpot | undefined {
+export function picked(level: LevelData, id: Pick): LevelBox | LevelSpot | LevelDressing | undefined {
   const at = locate(level, id);
   if (!at) return undefined;
   return at.list === 'start' ? level.start : level[at.list][at.index];
@@ -81,11 +104,13 @@ function withItem(level: LevelData, id: Pick, change: (item: LevelBox & LevelSpo
   return { ...level, [at.list]: list };
 }
 
-/** Moves the item by (dx, dy, dz) metres. Markers stay on the floor; a box never goes below it (0 leaves `yM` out). */
+/** Moves the item by (dx, dy, dz) metres. Markers stay on the floor; a box or decoration never goes below it (a box at 0 leaves `yM` out). */
 export function moveBy(level: LevelData, id: Pick, dx: number, dy: number, dz: number): LevelData {
-  const isBox = locate(level, id)?.list === 'boxes';
+  const list = locate(level, id)?.list;
+  const isBox = list === 'boxes';
   return withItem(level, id, (item) => {
     const moved: LevelBox & LevelSpot = { ...item, xM: item.xM + dx, zM: item.zM + dz };
+    if (list === 'dressing') return { ...moved, yM: Math.max((item.yM ?? 0) + dy, 0) };
     if (!isBox) return moved;
     const yM = Math.max((item.yM ?? 0) + dy, 0);
     if (yM > 0) moved.yM = yM;
@@ -121,7 +146,7 @@ export function turnByMany(level: LevelData, ids: readonly Pick[], deg: number):
 
 /** Every id in the level, boxes and markers. */
 function allIds(level: LevelData): Set<string> {
-  return new Set([...level.boxes.map((b) => b.id), level.start.id, ...level.dummies.map((d) => d.id), ...level.spawns.map((s) => s.id)]);
+  return new Set([...level.boxes.map((b) => b.id), ...level.dressing.map((d) => d.id), level.start.id, ...level.dummies.map((d) => d.id), ...level.spawns.map((s) => s.id)]);
 }
 
 /** An id no item uses yet, made from `base`. */
@@ -158,6 +183,30 @@ export type BoxPreset = keyof typeof boxPresets;
 /** Adds a new box from a preset with its centre at (x, z); it is picked. */
 export function addBox(level: LevelData, preset: BoxPreset, xM: number, zM: number): { level: LevelData; pick: Pick } {
   const box: LevelBox = { id: freeId(level, preset.replace(/ /g, '-')), label: preset, xM, zM, ...boxPresets[preset] };
+  return { level: { ...level, boxes: [...level.boxes, box] }, pick: box.id };
+}
+
+/** Adds a piece of decoration (its id made from `base`); it is picked. */
+export function addDressing(level: LevelData, item: Omit<LevelDressing, 'id'>, base: string): { level: LevelData; pick: Pick } {
+  const added: LevelDressing = { id: freeId(level, base), ...item };
+  return { level: { ...level, dressing: [...level.dressing, added] }, pick: added.id };
+}
+
+/**
+ * Adds a piece of equipment placed from the browser (5.5c Part 2): a solid prop box the model's size (`widthM` and so on,
+ * not turned), standing at (xM, yM, zM), turned `yawDeg`, drawn as the model; it is picked. Its collision, routes and cover
+ * follow the box, as for any box.
+ */
+export function addEquipment(
+  level: LevelData,
+  piece: { model: string; label: string; xM: number; yM: number; zM: number; yawDeg: number; widthM: number; depthM: number; heightM: number },
+  base: string,
+): { level: LevelData; pick: Pick } {
+  const { yM, yawDeg, ...rest } = piece;
+  const box: LevelBox = { id: freeId(level, base), kind: 'prop', ...rest };
+  if (yM > 0) box.yM = yM;
+  const yaw = normalYawDeg(yawDeg);
+  if (yaw !== 0) box.yawDeg = yaw;
   return { level: { ...level, boxes: [...level.boxes, box] }, pick: box.id };
 }
 
@@ -231,6 +280,7 @@ export interface ListGroup {
 export const noGroupName = '(no group)';
 export const markersGroupName = '(markers)';
 export const noModelGroupName = '(no model yet)';
+export const dressingGroupName = '(decoration)';
 
 /** A piece of equipment the player sees: a drawn prop that is not glass (5.5b: these are the boxes that should get a model). */
 const isVisibleProp = (box: LevelData['boxes'][number]) => box.kind === 'prop' && box.drawn !== false && !box.glass;
@@ -252,8 +302,9 @@ export function noModelGroup(level: LevelData, search: string): ListGroup | null
 }
 
 /**
- * What the editor's list shows: every box and marker whose label, id or group contains `search` (any case), in folders:
- * the named groups in alphabetical order, then the boxes with no group, then the markers. An empty folder is left out.
+ * What the editor's list shows: every box, decoration and marker whose label, id or group contains `search` (any case), in
+ * folders: the boxes' named groups in alphabetical order, then the boxes with no group, the decoration, then the markers.
+ * An empty folder is left out.
  */
 export function listGroups(level: LevelData, search: string): ListGroup[] {
   const needle = search.trim().toLowerCase();
@@ -270,11 +321,13 @@ export function listGroups(level: LevelData, search: string): ListGroup[] {
   const marker = (id: string, label: string) => {
     if (matches(label, id)) markers.push({ id, label });
   };
+  const decoration = level.dressing.filter((item) => matches(dressingLabel(item), item.id, item.group, item.model)).map((item) => ({ id: item.id, label: dressingLabel(item) }));
   marker(level.start.id, "Rook's start");
   level.dummies.forEach((spot) => marker(spot.id, 'dummy'));
   level.spawns.forEach((spot) => marker(spot.id, `enemy spawn (${spot.role})`));
   const groups: ListGroup[] = [...named.keys()].sort().map((name) => ({ name, entries: named.get(name)! }));
   if (loose.length > 0) groups.push({ name: noGroupName, entries: loose });
+  if (decoration.length > 0) groups.push({ name: dressingGroupName, entries: decoration });
   if (markers.length > 0) groups.push({ name: markersGroupName, entries: markers });
   return groups;
 }

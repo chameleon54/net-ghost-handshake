@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { LevelBox } from './levelData';
-import { isKitModel, kitFilesUrl, kitPrefix, modelMatrices } from './modelFit';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { LevelBox, LevelDressing } from './levelData';
+import { dressingMatrix, isKitModel, kitFilesUrl, kitPrefix, modelMatrices } from './modelFit';
 
 // Loads the models boxes are drawn with and draws them (5.5b, decision 287). The fitting maths is in modelFit.ts. A model
 // that cannot load never stops the game: its boxes are drawn grey as before, and the console names it.
@@ -95,9 +96,12 @@ export function flattenModel(root: THREE.Object3D): LoadedModel {
   return model;
 }
 
-/** Loads every model the level's boxes are drawn with, before the first frame. One that fails is left out (its boxes stay grey). */
-export async function loadLevelModels(boxes: readonly LevelBox[]): Promise<Map<string, LoadedModel>> {
-  const names = new Set(boxes.filter(drawsModel).map((box) => box.model!));
+/**
+ * Loads every model the level's boxes and decoration are drawn with, before the first frame. One that fails is left out
+ * (its boxes stay grey, its decoration is not drawn).
+ */
+export async function loadLevelModels(boxes: readonly LevelBox[], dressing: readonly LevelDressing[] = []): Promise<Map<string, LoadedModel>> {
+  const names = new Set([...boxes.filter(drawsModel).map((box) => box.model!), ...dressing.map((item) => item.model)]);
   const models = new Map<string, LoadedModel>();
   await Promise.all(
     [...names].map(async (name) => {
@@ -116,15 +120,11 @@ export function modelledBoxes(boxes: readonly LevelBox[], models: ReadonlyMap<st
   return boxes.filter((box) => drawsModel(box) && models.has(box.model!));
 }
 
-/** The modelled boxes drawn: one instanced mesh per part of each model, so ten benches of one model cost what one costs (a "repeat" box adds copies, not draw calls). */
-export function drawBoxModels(boxes: readonly LevelBox[], models: ReadonlyMap<string, LoadedModel>): THREE.InstancedMesh[] {
-  const byModel = new Map<string, LevelBox[]>();
-  for (const box of modelledBoxes(boxes, models)) byModel.set(box.model!, [...(byModel.get(box.model!) ?? []), box]);
+/** Instanced meshes, one per part of each model, each part drawn at every matrix its model has. */
+function instanced(placed: Map<string, THREE.Matrix4[]>, models: ReadonlyMap<string, LoadedModel>): THREE.InstancedMesh[] {
   const meshes: THREE.InstancedMesh[] = [];
-  for (const [name, users] of byModel) {
-    const model = models.get(name)!;
-    const matrices = users.flatMap((box) => modelMatrices(box, model.bounds, box.modelYawDeg ?? 0, box.modelFit));
-    for (const part of model.parts) {
+  for (const [name, matrices] of placed) {
+    for (const part of models.get(name)!.parts) {
       const mesh = new THREE.InstancedMesh(part.geometry, part.material, matrices.length);
       matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
       mesh.instanceMatrix.needsUpdate = true;
@@ -133,4 +133,51 @@ export function drawBoxModels(boxes: readonly LevelBox[], models: ReadonlyMap<st
     }
   }
   return meshes;
+}
+
+/** The decoration drawn (5.5c Part 2): as instances, like the boxes' models, so twenty flasks cost what one costs. One whose model did not load is left out. */
+export function drawDressing(dressing: readonly LevelDressing[], models: ReadonlyMap<string, LoadedModel>): THREE.InstancedMesh[] {
+  const placed = new Map<string, THREE.Matrix4[]>();
+  for (const item of dressing) {
+    const model = models.get(item.model);
+    if (model) placed.set(item.model, [...(placed.get(item.model) ?? []), dressingMatrix(item, model.bounds)]);
+  }
+  return instanced(placed, models);
+}
+
+/** A geometry with only its positions and no index, so the pieces of the bullet shape all merge (mergeGeometries needs them alike). */
+export function positionsOnly(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+  const plain = new THREE.BufferGeometry();
+  plain.setAttribute('position', flat.getAttribute('position').clone());
+  return plain;
+}
+
+/**
+ * An open box's shape for bullets and sight (5.5c Part 2): its model's own triangles, placed as the box draws them (every
+ * copy of a "repeat" box), so rays pass through the gaps between shelves.
+ */
+export function openShape(box: LevelBox, model: LoadedModel): THREE.BufferGeometry {
+  const pieces: THREE.BufferGeometry[] = [];
+  for (const matrix of modelMatrices(box, model.bounds, box.modelYawDeg ?? 0, box.modelFit)) {
+    for (const part of model.parts) pieces.push(positionsOnly(part.geometry).applyMatrix4(matrix));
+  }
+  const merged = mergeGeometries(pieces, false);
+  if (!merged) throw new Error(`Could not merge the model of open box "${box.id}"`);
+  return merged;
+}
+
+/** The open boxes' shapes for `buildGreybox`: each open box drawn as a loaded model. One whose model did not load stays solid. */
+export function openShapes(boxes: readonly LevelBox[], models: ReadonlyMap<string, LoadedModel>): Map<LevelBox, THREE.BufferGeometry> {
+  return new Map(modelledBoxes(boxes, models).filter((box) => box.open).map((box) => [box, openShape(box, models.get(box.model!)!)]));
+}
+
+/** The modelled boxes drawn: one instanced mesh per part of each model, so ten benches of one model cost what one costs (a "repeat" box adds copies, not draw calls). */
+export function drawBoxModels(boxes: readonly LevelBox[], models: ReadonlyMap<string, LoadedModel>): THREE.InstancedMesh[] {
+  const placed = new Map<string, THREE.Matrix4[]>();
+  for (const box of modelledBoxes(boxes, models)) {
+    const model = models.get(box.model!)!;
+    placed.set(box.model!, [...(placed.get(box.model!) ?? []), ...modelMatrices(box, model.bounds, box.modelYawDeg ?? 0, box.modelFit)]);
+  }
+  return instanced(placed, models);
 }

@@ -91,6 +91,24 @@ function repeatRow(box: RoomBox, bounds: THREE.Box3, modelYawDeg: number, fit: M
 }
 
 /**
+ * Where a piece of decoration is drawn (5.5c Part 2): the middle of its model's base at (xM, yM, zM), turned `yawDeg` left,
+ * `scale` metres per model unit. Not fitted to anything: it keeps the size its file and its pack's unit give it.
+ */
+export function dressingMatrix(item: { xM: number; yM: number; zM: number; yawDeg: number; scale: number }, bounds: THREE.Box3, target = new THREE.Matrix4()): THREE.Matrix4 {
+  const centre = bounds.getCenter(new THREE.Vector3());
+  const toPivot = new THREE.Matrix4().makeTranslation(-centre.x, -bounds.min.y, -centre.z);
+  const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (item.yawDeg * Math.PI) / 180);
+  return target.compose(new THREE.Vector3(item.xM, item.yM, item.zM), turn, new THREE.Vector3(item.scale, item.scale, item.scale)).multiply(toPivot);
+}
+
+/** A model's real size in metres at `scale` metres per unit, turned `yawDeg` (by quarter turns; others are rounded to the nearest). */
+export function modelSizeM(bounds: THREE.Box3, scale: number, yawDeg = 0): { widthM: number; heightM: number; depthM: number } {
+  const quarter = ((Math.round(yawDeg / 90) % 2) + 2) % 2 === 1;
+  const size = bounds.getSize(new THREE.Vector3()).multiplyScalar(scale);
+  return { widthM: quarter ? size.z : size.x, heightM: size.y, depthM: quarter ? size.x : size.z };
+}
+
+/**
  * "Fit box to model": the box's size once shrunk to the fitted model (its centre and base stay where they are), no side
  * under `minSizeM`. A "repeat" box keeps its length and shrinks its other two sides to the row of copies.
  */

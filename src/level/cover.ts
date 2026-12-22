@@ -48,11 +48,11 @@ const standsOnM = 0.05;
  * or against another box are dropped. The caller drops spots that are off the navigation mesh.
  */
 /**
- * The cover spots of a level (5.2): generated from its solid boxes (glass is never cover; a stair's drawn-only steps are
- * not there at all), less the hand removals, plus the hand additions.
+ * The cover spots of a level (5.2): generated from its solid boxes (glass is never cover, nor an open box whose gaps
+ * bullets pass, 5.5c Part 2; a stair's drawn-only steps are not there at all), less the hand removals, plus the hand additions.
  */
 export function levelCover(level: LevelData): CoverPoint[] {
-  const generated = coverPointsFromBoxes(level.boxes.filter((box) => !box.glass && box.solid !== false));
+  const generated = coverPointsFromBoxes(level.boxes.filter((box) => !box.glass && !box.open && box.solid !== false));
   const kept = generated.filter((p) => !level.coverRemove.some((c) => Math.hypot(c.xM - p.xM, c.zM - p.zM) <= coverRemoveRadiusM));
   return [...kept, ...level.coverAdd];
 }

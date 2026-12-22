@@ -8,11 +8,15 @@ import { playerConfig } from '../config/player';
 import { isClimbable, rampRises } from '../data/greyboxRoom';
 import { boxGeometry, boxPieces, buildGreybox } from '../level/greybox';
 import { texturedMaterial } from '../level/materials';
-import { LevelError, levelLayout, levelToJson, tidy, tidyDecimals, type LevelBox, type LevelData, type LevelSpot } from '../level/levelData';
+import { LevelError, levelLayout, levelToJson, tidy, tidyDecimals, type LevelBox, type LevelData, type LevelDressing, type LevelSpot } from '../level/levelData';
 import {
   addBox,
+  addDressing,
+  addEquipment,
   addMarker,
   boxPresets,
+  dressingBox,
+  dressingLabel,
   duplicateMany,
   EditHistory,
   listGroups,
@@ -31,10 +35,12 @@ import {
   snapTo,
   turnMany,
   type BoxPreset,
+  type DressingSize,
   type Pick,
 } from '../level/levelEdit';
 import { applyHandleDrag, closestOnAxis, layoutGizmo, minBoxSizeM, pickHandle, ringAngle, type GizmoHandle } from '../level/gizmo';
-import { boxSizeFittedToModel, kitCopyUrl, kitListUrl, kitPrefix, maxTexturePx, modelMatrices, propTriangleBudget } from '../level/modelFit';
+import { boxSizeFittedToModel, dressingMatrix, kitCopyUrl, kitListUrl, kitPrefix, maxTexturePx, modelMatrices, modelSizeM, propTriangleBudget } from '../level/modelFit';
+import { gameModelName, modelUnitM } from '../level/kitCopy';
 import { drawsModel, loadModel, type LoadedModel } from '../level/models';
 import { normalYawDeg } from '../level/boxShape';
 import { levelNameHeader, levelSaveUrl } from '../level/levelSave';
@@ -53,6 +59,10 @@ import { GizmoView } from './gizmoView';
 // what the enemies or Rook can no longer walk to (src/level/reach.ts). Save sends the level to the dev server, which writes
 // src/data/levels/<name>.json; the page then reloads with it, and only then do collision, routes, cover and enemies use
 // the new layout. Until then it draws its own copy of the boxes.
+// 5.5c Part 2: decoration (models with no collision) is selected and edited like the boxes. With nothing selected, a
+// double-click on a model in the asset browser picks it up: it follows the cursor onto the surface under it, the wheel
+// turns it, a click drops it (Shift-click drops one and keeps another in hand), Esc puts it away. Paint mode (the
+// Materials tab) puts a material on each box clicked, until Esc.
 
 const stepM = 0.25;
 const bigStepM = 1;
@@ -61,6 +71,9 @@ const dragStepM = 0.05;
 /** The rotate ring turns in steps of this many degrees, or the bigger step with Shift held (5.5a). */
 const turnStepDeg = 5;
 const turnBigStepDeg = 15;
+/** A model in hand turns this many degrees per wheel step, or the smaller step with Shift held (5.5c Part 2). */
+const holdTurnStepDeg = 15;
+const holdTurnFineDeg = 5;
 /** New pieces go this far in front of the camera, on the floor. */
 const placeAheadM = 4;
 /** The reach check runs this long after the last change (so a run of key presses builds once). */
@@ -68,6 +81,7 @@ const previewAfterSec = 0.3;
 const colours = { wall: 0x4a4f55, prop: 0x8a9097, glass: 0x7fc8e8, hidden: 0xb79cff, start: 0x33dd66, dummy: 0xe8e8e8, selected: 0xffc23d, outline: 0xffffff } as const;
 const roleColours = { trooper: 0x6b7f3a, flanker: 0x9fb4c8, heavy: 0x222222, leader: 0x8a2a2a } as const;
 const previewColours = { mesh: 0x3fd0ff, problem: 0xff2a2a } as const;
+const holdHelp = 'click drops it (Shift-click drops one and keeps another) · wheel turns it (Shift: 5 deg) · Esc puts it away · hold right button to look';
 const keyHelp =
   'click pick (Shift adds) · hold right button to look, W A S D fly · drag an arrow or the ring with the left button (ring: 5 deg, Shift 15) · M arrows or size handles · arrows move · PgUp/PgDn height · R turn · N copy · Del delete · U undo · F2 off';
 /** The list's rows and the folders that are open, in the panel. */
@@ -142,7 +156,23 @@ export class EditMode {
     selectedBoxes: () => this.selectedBoxIds().length,
     apply: (model) => this.change(setFieldMany(this.data, this.selectedBoxIds(), 'model', model)),
     applyMaterial: (material) => this.change(setFieldMany(this.data, this.selectedBoxIds(), 'material', material)),
+    pickUp: (model, equipment) => this.pickUp(model, equipment),
+    paint: (material) => this.startPaint(material),
   });
+  // Placing from the browser (5.5c Part 2): the model in hand and how it is turned, drawn at the surface under the cursor.
+  private holding: { model: string; yawDeg: number; equipment: boolean; at: THREE.Vector3 | null } | null = null;
+  private readonly holdGroup = new THREE.Group();
+  /** Paint mode (5.5c Part 2): each click on a box puts this material on it (undefined: its kind's default); null when off. */
+  private painting: { material: string | undefined } | null = null;
+  /** A piece of decoration's size, once its model has loaded (it is asked to load if it has not). */
+  private readonly dressingSize: DressingSize = (item) => {
+    const model = this.models.get(item.model);
+    if (!model) {
+      this.requestModel(item.model);
+      return null;
+    }
+    return modelSizeM(model.bounds, item.scale);
+  };
 
   constructor(private readonly parts: Parts) {
     this.data = parts.level;
@@ -152,6 +182,7 @@ export class EditMode {
     this.previewGroup.visible = false;
     parts.scene.add(this.previewGroup);
     parts.scene.add(this.gizmo.group);
+    parts.scene.add(this.holdGroup);
 
     // Its own panel, bottom left, shown while the editor is on (5.2b): the list of pieces on top, the editor's buttons below.
     this.panelBox.style.cssText = 'position:fixed;left:8px;bottom:8px;max-height:60vh;overflow-y:auto;z-index:12;display:none;width:300px';
@@ -184,6 +215,8 @@ export class EditMode {
       this.endHandleDrag();
       this.gizmo.hide();
       this.browser.hide();
+      this.putAway();
+      this.painting = null;
     }
     if (on && this.baseline === null) void this.measureBaseline();
     if (on && this.kitFiles === null) void this.loadKitList();
@@ -214,6 +247,14 @@ export class EditMode {
     this.cursor.set(input.pointer.x, input.pointer.y);
     this.raycaster.setFromCamera(this.cursor, camera);
     this.ray.copy(this.raycaster.ray.direction);
+    if (this.holding) {
+      this.updateHolding(input, shift, looking);
+      return; // nothing else while a model is in hand
+    }
+    if (this.painting && input.consumePress('Escape')) {
+      this.painting = null;
+      this.message = 'paint mode ended';
+    }
     // The arrows or handles: the one under the cursor lights up; a left press on it starts a drag, anywhere else it picks.
     const handles = layoutGizmo(this.data, this.selection, this.gizmoMode, camera.position);
     if (this.handleDrag) {
@@ -266,11 +307,13 @@ export class EditMode {
     const counted = modelCount(this.data);
     const sizeNeedsOne =this.gizmoMode === 'size' && this.selection.length > 0 && layoutGizmo(this.data, this.selection, 'size', this.parts.camera.position).length === 0;
     return [
-      `EDITOR    ${this.data.name}: ${this.data.boxes.length} boxes, ${this.data.spawns.length} spawns, ${this.data.dummies.length} dummies${this.dirty ? ', UNSAVED changes (collision and enemies still use the saved layout)' : ', saved'}`,
+      `EDITOR    ${this.data.name}: ${this.data.boxes.length} boxes, ${this.data.dressing.length} decoration, ${this.data.spawns.length} spawns, ${this.data.dummies.length} dummies${this.dirty ? ', UNSAVED changes (collision and enemies still use the saved layout)' : ', saved'}`,
       `selected  ${what}${this.handleDrag ? ' (dragging)' : ''}`,
       `handles   ${this.gizmoMode === 'move' ? 'move arrows and the turn ring' : 'size handles'} (M switches)${sizeNeedsOne ? ': size handles need exactly one box selected' : ''}`,
       `models    ${counted.withModel} of ${counted.total} pieces of equipment have a model; the rest are in the list's "${noModelGroupName}" folder`,
-      `keys      ${keyHelp}`,
+      ...(this.holding ? [`placing   ${this.holding.model} as ${this.holding.equipment ? 'equipment (a solid box)' : 'decoration (walk-through)'}, turned ${this.holding.yawDeg} deg${this.holding.at ? '' : ' (aim at a surface)'}`] : []),
+      ...(this.painting ? [`painting  ${this.painting.material ?? 'the default material'}: each click on a box puts it on; Esc ends`] : []),
+      `keys      ${this.holding ? holdHelp : keyHelp}`,
       ...(main && this.pick && locate(this.data, this.pick)?.list === 'boxes' && (main as LevelBox).model ? [`model     ${this.modelLine(main as LevelBox)}`] : []),
       ...this.reachLines.map((line, i) => `${i === 0 ? 'reach     ' : '          '}${line}`),
       ...(this.message ? [`note      ${this.message}`] : []),
@@ -333,7 +376,11 @@ export class EditMode {
 
   /** A left click that is not on an arrow: picks what the dot aims at (Shift adds or takes away), or clears the selection. */
   private clickPick(shift: boolean): void {
-    const hit = pickAt(this.data, this.parts.camera.position, this.ray);
+    const hit = pickAt(this.data, this.parts.camera.position, this.ray, this.dressingSize);
+    if (this.painting) {
+      if (hit && locate(this.data, hit)?.list === 'boxes') this.change(setField(this.data, hit, 'material', this.painting.material));
+      return; // paint mode: clicks paint, they do not select
+    }
     if (!hit) {
       if (!shift) this.setSelection([]);
       return;
@@ -528,7 +575,7 @@ export class EditMode {
   /** Takes the model off every selected box: they are grey boxes again. */
   private clearModels(): void {
     const ids = this.selectedBoxIds();
-    this.change(setFieldMany(setFieldMany(this.data, ids, 'model', undefined), ids, 'modelYawDeg', undefined));
+    this.change(setFieldMany(setFieldMany(setFieldMany(this.data, ids, 'model', undefined), ids, 'modelYawDeg', undefined), ids, 'open', undefined)); // open needs a model
   }
 
   /** Turns the model a quarter turn inside each selected box (the box itself does not move). */
@@ -572,7 +619,8 @@ export class EditMode {
       .finally(() => {
         this.modelsLoading.delete(name);
         if (!this.group.visible) return;
-        for (const box of this.data.boxes) if (box.model === name) this.rebuildMesh(box.id);
+        for (const item of [...this.data.boxes, ...this.data.dressing]) if (item.model === name) this.rebuildMesh(item.id);
+        if (this.holding?.model === name) this.drawHeld();
       });
   }
 
@@ -598,17 +646,111 @@ export class EditMode {
       return boxMesh(box, selected);
     }
     const holder = new THREE.Group();
-    for (const matrix of modelMatrices(box, model.bounds, box.modelYawDeg ?? 0, box.modelFit)) {
-      for (const part of model.parts) {
-        const mesh = new THREE.Mesh(part.geometry, part.material);
-        mesh.matrixAutoUpdate = false;
-        mesh.matrix.copy(matrix);
-        mesh.userData.shared = true; // the loaded model's geometry and materials are kept for the next redraw
-        holder.add(mesh);
-      }
-    }
+    for (const matrix of modelMatrices(box, model.bounds, box.modelYawDeg ?? 0, box.modelFit)) holder.add(...modelPartMeshes(model, matrix));
     holder.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeometry(box)), new THREE.LineBasicMaterial({ color: selected ? colours.selected : colours.outline })));
     return holder;
+  }
+
+  /** A piece of decoration as the editor draws it: its model (a small grey cube while it loads), outlined when selected. */
+  private dressingView(item: LevelDressing, selected: boolean): THREE.Object3D {
+    const holder = new THREE.Group();
+    const model = this.models.get(item.model);
+    if (model) holder.add(...modelPartMeshes(model, dressingMatrix(item, model.bounds)));
+    else {
+      this.requestModel(item.model);
+      holder.add(new THREE.Mesh(boxGeometry({ kind: 'prop', ...dressingBox(item) }), new THREE.MeshStandardMaterial({ color: colours.prop })));
+    }
+    if (selected) holder.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeometry({ kind: 'prop', ...dressingBox(item, this.dressingSize) })), new THREE.LineBasicMaterial({ color: colours.selected })));
+    return holder;
+  }
+
+  // ---- Placing from the asset browser, and paint mode (5.5c Part 2).
+
+  /** A double-click on a model with nothing selected: it is now in hand, following the cursor. */
+  private pickUp(model: string, equipment: boolean): void {
+    this.painting = null;
+    this.holding = { model, yawDeg: this.holding?.yawDeg ?? 0, equipment, at: null };
+    this.setSelection([]);
+    this.drawHeld();
+  }
+
+  private putAway(): void {
+    this.holding = null;
+    this.drawHeld();
+  }
+
+  /** Paint mode on (from the Materials tab): clicks on boxes paint them, until Esc. */
+  private startPaint(material: string | undefined): void {
+    this.putAway();
+    this.painting = { material };
+    this.message = '';
+  }
+
+  /** One frame with a model in hand: it sits on the surface under the cursor; the wheel turns it, a click drops it, Esc puts it away. */
+  private updateHolding(input: Input, shift: boolean, looking: boolean): void {
+    const held = this.holding!;
+    if (input.consumePress('Escape')) {
+      this.putAway();
+      return;
+    }
+    const steps = input.consumeWheelSteps();
+    if (steps !== 0) held.yawDeg = normalYawDeg(held.yawDeg + steps * (shift ? holdTurnFineDeg : holdTurnStepDeg));
+    held.at = looking ? held.at : this.surfaceUnderCursor();
+    if (input.consumeButtonPress(mouseButtons.left) && !looking && held.at) this.drop(shift);
+    this.drawHeld();
+  }
+
+  /** Where the ray through the cursor first meets a box or decoration as the editor draws it, or the floor (markers are not surfaces); null if nowhere. */
+  private surfaceUnderCursor(): THREE.Vector3 | null {
+    const surfaces = [...this.meshes].filter(([id]) => ['boxes', 'dressing'].includes(locate(this.data, id)?.list ?? '')).map(([, mesh]) => mesh);
+    const hits = this.raycaster.intersectObjects(surfaces, true).filter((hit) => !(hit.object instanceof THREE.LineSegments));
+    const onObject = hits[0]?.point ?? null;
+    const { origin, direction } = this.raycaster.ray;
+    const floorM = direction.y < 0 ? -origin.y / direction.y : Infinity;
+    if (onObject && origin.distanceTo(onObject) <= floorM) return onObject.clone();
+    return Number.isFinite(floorM) ? origin.clone().addScaledVector(direction, floorM).setY(0) : null;
+  }
+
+  /** Puts the model in hand down where it is drawn: as decoration, or as equipment (a solid box its size with the model on it). */
+  private drop(keep: boolean): void {
+    const held = this.holding!;
+    const at = held.at!;
+    const scale = modelUnitM(held.model);
+    const base = gameModelName(held.model.slice(held.model.indexOf('/') + 1)).replace(/^prop-/, '');
+    const spot = { xM: tidy('M', at.x) as number, yM: Math.max(0, tidy('M', at.y) as number), zM: tidy('M', at.z) as number };
+    let added: { level: LevelData; pick: Pick };
+    if (held.equipment) {
+      const model = this.models.get(held.model);
+      if (!model) {
+        this.message = 'the model is still loading; try again in a moment';
+        return;
+      }
+      added = addEquipment(this.data, { model: held.model, label: base.replace(/-/g, ' '), ...spot, yawDeg: held.yawDeg, ...modelSizeM(model.bounds, scale) }, base);
+    } else {
+      added = addDressing(this.data, { model: held.model, ...spot, yawDeg: held.yawDeg, scale }, base);
+    }
+    if (!keep) this.holding = null;
+    this.change(added.level, [added.pick]);
+    if (keep) this.message = 'dropped; another is in hand';
+  }
+
+  /** The model in hand, drawn where it would land (see-through while it is nowhere). */
+  private drawHeld(): void {
+    for (const child of [...this.holdGroup.children]) {
+      this.holdGroup.remove(child);
+      disposeMesh(child);
+    }
+    const held = this.holding;
+    if (!held || !held.at) return;
+    const model = this.models.get(held.model);
+    if (!model) {
+      this.requestModel(held.model);
+      return;
+    }
+    const item = { xM: held.at.x, yM: held.at.y, zM: held.at.z, yawDeg: held.yawDeg, scale: modelUnitM(held.model) };
+    this.holdGroup.add(...modelPartMeshes(model, dressingMatrix(item, model.bounds)));
+    const size = modelSizeM(model.bounds, item.scale);
+    this.holdGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeometry({ kind: 'prop', ...item, ...size })), new THREE.LineBasicMaterial({ color: held.equipment ? colours.outline : colours.selected })));
   }
 
   // ---- The reach preview (5.2b).
@@ -676,6 +818,7 @@ export class EditMode {
     if (!item || !where) return null;
     const selected = this.selection.includes(id);
     if (where.list === 'boxes') return this.boxView(item as LevelBox, selected);
+    if (where.list === 'dressing') return this.dressingView(item as LevelDressing, selected);
     const colour = where.list === 'start' ? colours.start : where.list === 'dummies' ? colours.dummy : roleColours[(item as LevelSpot & { role: keyof typeof roleColours }).role];
     return markerMesh(item as LevelSpot, colour, selected);
   }
@@ -706,7 +849,7 @@ export class EditMode {
     }
     this.meshes.clear();
     if (!show) return;
-    const ids = [...this.data.boxes.map((box) => box.id), this.data.start.id, ...this.data.dummies.map((spot) => spot.id), ...this.data.spawns.map((spot) => spot.id)];
+    const ids = [...this.data.boxes.map((box) => box.id), ...this.data.dressing.map((item) => item.id), this.data.start.id, ...this.data.dummies.map((spot) => spot.id), ...this.data.spawns.map((spot) => spot.id)];
     for (const id of ids) this.rebuildMesh(id);
   }
 
@@ -754,12 +897,38 @@ export class EditMode {
       this.fieldControllers.push(folder.add(values, 'climbable').onChange((v: boolean) => set('climbable', v)));
       this.fieldControllers.push(folder.add(values, 'surface', ['default', 'concrete', 'metal', 'tile']).onChange((v: string) => set('surface', v === 'default' ? undefined : v)));
       this.fieldControllers.push(folder.add(values, 'glass').name('glass (5.4)').onChange((v: boolean) => set('glass', v ? true : undefined)));
+      values.open = box.open ?? false;
+      this.fieldControllers.push(
+        folder
+          .add(values, 'open')
+          .name('open (bullets pass its model\'s gaps)')
+          .onChange((v: boolean) => {
+            if (v && ids.some((id) => !(picked(this.data, id) as LevelBox).model)) {
+              this.message = 'only a box with a model can be open (bullets meet the model\'s own shape)';
+              this.showFields();
+              return;
+            }
+            set('open', v ? true : undefined);
+          }),
+      );
       values.ramp = box.ramp ?? 'none';
       values.drawn = box.drawn !== false;
       values.solid = box.solid !== false;
       this.fieldControllers.push(folder.add(values, 'ramp', ['none', ...rampRises]).name('ramp (rises toward)').onChange((v: string) => set('ramp', v === 'none' ? undefined : v)));
       this.fieldControllers.push(folder.add(values, 'drawn').name('drawn (off: a stair ramp)').onChange((v: boolean) => set('drawn', v ? undefined : false)));
       this.fieldControllers.push(folder.add(values, 'solid').name('solid (off: stair steps)').onChange((v: boolean) => set('solid', v ? undefined : false)));
+    } else if (where.list === 'dressing' && ids.every((id) => locate(this.data, id)?.list === 'dressing')) {
+      const item = picked(this.data, pick) as LevelDressing;
+      values.label = item.label ?? '';
+      values.group = item.group ?? '';
+      const text = (field: 'label' | 'group', name: string) => this.fieldControllers.push(folder.add(values, field).name(name).onFinishChange((v: string) => set(field, v.trim() === '' ? undefined : v.trim())));
+      if (!many) text('label', 'label (empty: the model name)');
+      text('group', 'group (a search word)');
+      this.fieldControllers.push(numberField('scale', 0.001).name('scale (metres per model unit)').onFinishChange((v: number) => set('scale', Math.max(v, 1e-4))));
+      if (!many) {
+        for (const field of ['xM', 'yM', 'zM']) number(field);
+        this.fieldControllers.push(numberField('yawDeg', 5).name('yawDeg (turned, left)').onFinishChange((v: number) => set('yawDeg', normalYawDeg(v))));
+      }
     } else if (!many) {
       number('xM');
       number('zM');
@@ -770,18 +939,33 @@ export class EditMode {
   }
 }
 
+/** A loaded model's parts drawn at `matrix`, sharing its geometry and materials (they are kept for the next redraw). */
+function modelPartMeshes(model: LoadedModel, matrix: THREE.Matrix4): THREE.Mesh[] {
+  return model.parts.map((part) => {
+    const mesh = new THREE.Mesh(part.geometry, part.material);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(matrix);
+    mesh.userData.shared = true;
+    return mesh;
+  });
+}
+
 /** The ids with `id` added, or taken away if it was there (Shift-click); the one just added is the main one. */
 function toggled(ids: readonly Pick[], id: Pick): Pick[] {
   return ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
 }
 
-function describe(level: LevelData, pick: Pick, item: LevelBox | LevelSpot): string {
+function describe(level: LevelData, pick: Pick, item: LevelBox | LevelSpot | LevelDressing): string {
   const at = `at (${item.xM.toFixed(2)}, ${item.zM.toFixed(2)})`;
   const list = locate(level, pick)?.list;
   if (list === 'boxes') {
     const box = item as LevelBox;
     const m = (value: number) => tidy('M', value);
     return `${box.label} [${box.id}]${box.group ? ` in "${box.group}"` : ''} ${at}, ${m(box.widthM)} x ${m(box.depthM)} x ${m(box.heightM)} m${box.yM ? `, ${m(box.yM)} m up` : ''}${box.yawDeg ? `, turned ${tidy('Deg', box.yawDeg)} deg` : ''}, material ${box.material ?? `${defaultMaterial(box.kind)} (default)`}`;
+  }
+  if (list === 'dressing') {
+    const piece = item as LevelDressing;
+    return `decoration ${dressingLabel(piece)} [${piece.id}] (${piece.model}) ${at}, ${tidy('M', piece.yM)} m up, turned ${tidy('Deg', piece.yawDeg)} deg, scale ${piece.scale}`;
   }
   const facing = `facing ${tidy('Deg', (item as LevelSpot).yawDeg)} deg`;
   if (list === 'start') return `Rook's start ${at}, ${facing}`;

@@ -8,7 +8,8 @@ import { disposeModel, isModelKept, loadModel, loadModelOnce, type LoadedModel }
 // picture of every model in the kits folder: the pictures are drawn as their tiles scroll into view, one at a time, by a
 // small second renderer, and kept for the session; a model loaded only for its picture is freed at once. Click a tile to
 // see it turning with the asset rules beside it; "Put on selected boxes" (or a double-click) puts it on the selection.
-// The window has a Models tab; 5.5c adds Materials.
+// The window has a Models tab; 5.5c adds Materials. 5.5c Part 2: with no box selected, a model is picked up to place by
+// hand (as decoration, or as equipment with the switch), and a material can be painted on box after box.
 
 /** A model file in the kits folder, as the dev server lists it (vite.config.ts): its size with every file it uses, and its widest texture. */
 export interface KitFile {
@@ -27,6 +28,10 @@ export interface BrowserParts {
   apply: (model: string) => void;
   /** Puts this material on the selected boxes; undefined puts back their kind's default (5.5c). */
   applyMaterial: (material: string | undefined) => void;
+  /** Picks this model up to place it in the level by hand: as walk-through decoration, or as equipment (a solid box). */
+  pickUp: (model: string, equipment: boolean) => void;
+  /** Paint mode: each box clicked in the level gets this material (undefined: its kind's default), until Esc. */
+  paint: (material: string | undefined) => void;
 }
 
 /** The Materials tab's first tile: no material named, so the box takes its kind's default. */
@@ -97,6 +102,9 @@ export class AssetBrowser {
   private readonly pack = document.createElement('select');
   private readonly info = document.createElement('div');
   private readonly applyButton = document.createElement('button');
+  private readonly paintButton = document.createElement('button');
+  private readonly equipment = document.createElement('input');
+  private readonly equipmentRow = document.createElement('label');
   // Pictures: drawn one at a time for the tiles in view, kept by model name for the session.
   private readonly thumbRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   private readonly thumbStage = new Stage();
@@ -154,10 +162,15 @@ export class AssetBrowser {
     const side = document.createElement('div');
     side.style.cssText = 'flex:1;display:flex;flex-direction:column;gap:6px;word-break:break-all';
     this.info.textContent = 'Click a picture to see it here.';
-    this.applyButton.textContent = 'Put on selected boxes (or double-click a picture)';
     this.applyButton.disabled = true;
     this.applyButton.addEventListener('click', () => this.applyChosen());
-    side.append(this.info, this.applyButton);
+    this.equipment.type = 'checkbox';
+    this.equipmentRow.title = 'Off: decoration you walk through, never cover. On: a solid box the size of the model, with the model on it, that blocks and gives cover.';
+    this.equipmentRow.append(this.equipment, ' place as equipment (solid, cover)');
+    this.paintButton.textContent = 'Paint mode: click boxes in the level (Esc ends)';
+    this.paintButton.disabled = true;
+    this.paintButton.addEventListener('click', () => this.chosen && this.parts.paint(this.chosen === defaultMaterialTile ? undefined : this.chosen));
+    side.append(this.info, this.applyButton, this.equipmentRow, this.paintButton);
     this.materialPreview.style.cssText = `width:${previewHeightPx}px;height:${previewHeightPx}px;object-fit:contain;image-rendering:pixelated;background:#2a2f35;display:none`;
     preview.append(this.previewRenderer.domElement, this.materialPreview, side);
     this.markTab();
@@ -204,6 +217,7 @@ export class AssetBrowser {
     this.tab = tab;
     this.chosen = null;
     this.applyButton.disabled = true;
+    this.paintButton.disabled = true;
     this.info.textContent = 'Click a picture to see it here.';
     this.markTab();
     this.fillGrid();
@@ -214,6 +228,9 @@ export class AssetBrowser {
     this.pack.style.display = this.tab === 'models' ? '' : 'none';
     this.previewRenderer.domElement.style.display = this.tab === 'models' ? '' : 'none';
     this.materialPreview.style.display = this.tab === 'materials' ? '' : 'none';
+    this.equipmentRow.style.display = this.tab === 'models' ? '' : 'none';
+    this.paintButton.style.display = this.tab === 'materials' ? '' : 'none';
+    this.applyButton.textContent = this.tab === 'models' ? 'Put on selected boxes; with none selected, pick it up to place (or double-click)' : 'Put on selected boxes (or double-click a picture)';
   }
 
   /** The Materials tab: the default tile, then every material in src/data/materials.ts, with its picture and tile size. */
@@ -253,6 +270,7 @@ export class AssetBrowser {
     this.materialPreview.src = name === defaultMaterialTile ? '' : materialPictureUrl(name);
     this.info.replaceChildren(...[name, label, size ? `one picture covers ${size}` : ''].filter(Boolean).map((text) => Object.assign(document.createElement('div'), { textContent: text })));
     this.applyButton.disabled = false;
+    this.paintButton.disabled = false;
   }
 
   /** The tiles for the current search and pack. A tile's picture is drawn once it scrolls into view. */
@@ -403,7 +421,8 @@ export class AssetBrowser {
   private applyChosen(): void {
     if (!this.chosen) return;
     if (this.parts.selectedBoxes() === 0) {
-      this.info.textContent = 'Select one or more boxes in the level first (click them), then apply.';
+      if (this.tab === 'models') this.parts.pickUp(this.chosen, this.equipment.checked); // nothing selected: place it by hand
+      else this.info.textContent = 'Select one or more boxes in the level first (click them), then apply; or use paint mode.';
       return;
     }
     if (this.tab === 'materials') this.parts.applyMaterial(this.chosen === defaultMaterialTile ? undefined : this.chosen);

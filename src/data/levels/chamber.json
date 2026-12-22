@@ -1,5 +1,5 @@
 {
-  "formatVersion": 7,
+  "formatVersion": 8,
   "name": "chamber",
   "floor": {
     "widthM": 36.2,
@@ -98,7 +98,7 @@
     {"id":"server-racks-back-row","label":"server racks (back row)","kind":"prop","xM":4,"zM":-10.9,"widthM":8,"depthM":0.6,"heightM":2.2,"yM":4.5,"modelYawDeg":180,"material":"rack-front"},
     {"id":"server-racks-front-row-w","label":"server racks (front row W)","kind":"prop","xM":1.5,"zM":-8.9,"widthM":3,"depthM":0.6,"heightM":2.2,"yM":4.5,"modelYawDeg":180,"material":"rack-front"},
     {"id":"server-racks-front-row-e","label":"server racks (front row E)","kind":"prop","xM":6.5,"zM":-8.9,"widthM":3,"depthM":0.6,"heightM":2.2,"yM":4.5,"modelYawDeg":180,"material":"rack-front"},
-    {"id":"maintenance-cupboard-hiding-place","label":"maintenance cupboard (hiding place)","kind":"prop","xM":9.3,"zM":-11.5,"widthM":1.4,"depthM":1,"heightM":2.4,"yM":4.5,"model":"prop-cabinet","modelFit":"repeat"},
+    {"id":"maintenance-cupboard-hiding-place","label":"maintenance cupboard (hiding place)","kind":"prop","xM":9.3,"zM":-11.5,"widthM":1.4,"depthM":1,"heightM":2.4,"yM":4.5,"model":"prop-cabinet","modelFit":"repeat","open":true},
     {"id":"core-pillar-w","label":"core pillar W","kind":"prop","xM":-1.6,"zM":-7.3,"widthM":0.7,"depthM":0.7,"heightM":4.3,"material":"concrete"},
     {"id":"core-pillar-e","label":"core pillar E","kind":"prop","xM":9.6,"zM":-7.3,"widthM":0.7,"depthM":0.7,"heightM":4.3,"material":"concrete"},
     {"id":"w-stairs-step-1","label":"W stairs step 1","kind":"wall","xM":-14.25,"zM":-1.25,"widthM":1.5,"depthM":0.5,"heightM":0.25,"solid":false},
@@ -151,7 +151,7 @@
     {"id":"equipment-trolley","label":"equipment trolley","kind":"prop","xM":-11,"zM":6.9,"widthM":2,"depthM":0.8,"heightM":1},
     {"id":"transport-case","label":"transport case","kind":"prop","xM":-9,"zM":3,"widthM":1,"depthM":1,"heightM":1},
     {"id":"transport-cases-stacked","label":"transport cases (stacked)","kind":"prop","xM":-11.9,"zM":2.6,"widthM":1.2,"depthM":1.2,"heightM":1.5},
-    {"id":"tall-storage-cabinet","label":"tall storage cabinet","kind":"prop","xM":-12.7,"zM":8.6,"widthM":0.6,"depthM":2,"heightM":2.4,"model":"prop-cabinet-two-shelves","modelYawDeg":90,"modelFit":"repeat"},
+    {"id":"tall-storage-cabinet","label":"tall storage cabinet","kind":"prop","xM":-12.7,"zM":8.6,"widthM":0.6,"depthM":2,"heightM":2.4,"model":"prop-cabinet-two-shelves","modelYawDeg":90,"modelFit":"repeat","open":true},
     {"id":"prep-bench-a-sink","label":"prep bench A (sink)","kind":"prop","xM":9,"zM":-0.3,"widthM":4,"depthM":1,"heightM":1,"model":"prop-counter-sink","modelFit":"repeat"},
     {"id":"glass-splash-screen","label":"glass splash screen","kind":"prop","xM":9,"zM":0.3,"widthM":4,"depthM":0.2,"heightM":1.6,"glass":true},
     {"id":"prep-bench-b","label":"prep bench B","kind":"prop","xM":9,"zM":0.9,"widthM":4,"depthM":1,"heightM":1,"model":"prop-counter-2-shelves","modelFit":"repeat"},
@@ -162,7 +162,7 @@
     {"id":"chiller-unit","label":"chiller unit","kind":"prop","xM":2.5,"zM":-7.8,"widthM":2,"depthM":0.8,"heightM":1,"modelYawDeg":180,"material":"fridge-front"},
     {"id":"cooling-unit-climb-1","label":"cooling unit (climb 1)","kind":"prop","xM":11.75,"zM":-8.4,"widthM":1.5,"depthM":1.2,"heightM":1.5,"modelYawDeg":90,"material":"fridge-front"},
     {"id":"power-cabinet-climb-2","label":"power cabinet (climb 2)","kind":"prop","xM":11.75,"zM":-9.5,"widthM":1.5,"depthM":1,"heightM":3,"modelYawDeg":90,"material":"rack-front"},
-    {"id":"ppe-cabinet","label":"PPE cabinet","kind":"prop","xM":-3.5,"zM":9.5,"widthM":1,"depthM":1,"heightM":2.2,"model":"prop-cabinet-two-shelves","modelFit":"repeat"},
+    {"id":"ppe-cabinet","label":"PPE cabinet","kind":"prop","xM":-3.5,"zM":9.5,"widthM":1,"depthM":1,"heightM":2.2,"model":"prop-cabinet-two-shelves","modelFit":"repeat","open":true},
     {"id":"decon-bench","label":"decon bench","kind":"prop","xM":-8.5,"zM":9,"widthM":3,"depthM":1,"heightM":1,"model":"prop-counter-sink","modelFit":"repeat"},
     {"id":"gas-cylinder-store","label":"gas cylinder store","kind":"prop","xM":2.75,"zM":8.75,"widthM":1.5,"depthM":1.5,"heightM":1.5},
     {"id":"parts-crate","label":"parts crate","kind":"prop","xM":5.5,"zM":6.5,"widthM":1,"depthM":1,"heightM":1},
@@ -176,6 +176,7 @@
     {"id":"ring-e-planter","label":"planter (ring E, cover)","kind":"prop","xM":17.4,"zM":7,"widthM":0.8,"depthM":1.4,"heightM":1.1,"yM":4.5,"surface":"metal"},
     {"id":"ring-e-locker-2","label":"equipment locker (ring E, cover)","kind":"prop","xM":15.7,"zM":0.5,"widthM":0.8,"depthM":1,"heightM":1.9,"yM":4.5,"surface":"metal","modelYawDeg":90,"material":"lockers-front"}
   ],
+  "dressing": [],
   "coverAdd": [],
   "coverRemove": [],
   "acousticZones": [

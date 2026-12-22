@@ -4,6 +4,7 @@ import { greyboxLayout, greyboxRoom, isClimbable, type RoomBox, type RoomLayout 
 import { defaultMaterial, floorMaterial, materialDef } from '../data/materials';
 import { LevelCollision } from './collision';
 import { GlassPanes, standsOnFloor, type GlassPane } from './glass';
+import { positionsOnly } from './models';
 
 export interface GreyboxLevel {
   /** Everything to draw. */
@@ -120,8 +121,15 @@ const isSolid = (box: RoomBox) => box.solid !== false;
  * `modelled`: boxes drawn as a model instead (5.5b, src/level/models.ts); they still collide and stay on the navigation mesh.
  * `materialFor` (5.5c): draw with the lab's materials, merged per material; left out, every box is drawn in its kind's flat
  * grey as before (the tests and the editor's reach check need no pictures).
+ * `open` (5.5c Part 2): the open boxes' own shapes (src/level/models.ts `openShapes`); rays meet these instead of the boxes.
  */
-export function buildGreybox(boxes: readonly RoomBox[] = greyboxRoom, layout: RoomLayout = greyboxLayout, modelled: ReadonlySet<RoomBox> = new Set(), materialFor?: MaterialFor): GreyboxLevel {
+export function buildGreybox(
+  boxes: readonly RoomBox[] = greyboxRoom,
+  layout: RoomLayout = greyboxLayout,
+  modelled: ReadonlySet<RoomBox> = new Set(),
+  materialFor?: MaterialFor,
+  open: ReadonlyMap<RoomBox, THREE.BufferGeometry> = new Map(),
+): GreyboxLevel {
   const { size, floors, hazards } = layout;
   const group = new THREE.Group();
 
@@ -210,7 +218,10 @@ export function buildGreybox(boxes: readonly RoomBox[] = greyboxRoom, layout: Ro
     const whole = glass.intactBoxes();
     return whole.length === 0 ? null : mergeGeometries(whole.map(boxGeometry), false);
   };
-  const collision = new LevelCollision(merged, climbable);
+  // Rays meet an open box's model instead of its box (5.5c Part 2); walking and routes still use the box.
+  const rays = open.size === 0 ? null : mergeGeometries(hardBoxes.map((box) => positionsOnly(open.get(box) ?? boxGeometry(box))), false);
+  if (open.size > 0 && !rays) throw new Error('Could not merge the room geometry for rays');
+  const collision = new LevelCollision(merged, climbable, rays);
   collision.setGlass(glassGeometry());
   return { group, boxMeshes, collision, navigationGeometry, glass, glassMeshes, glassGeometry, floorGlass, navigationGeometryWithoutFloorGlass: withoutFloorGlass };
 }

@@ -13,12 +13,13 @@ import { isModelName, modelTurnsDeg } from './modelFit';
  * Version 2 (5.2b, decision 281) gave the start, dummies and spawns an `id`; version 3 (5.2c, decision 285) lets a box carry
  * a `group`; version 4 (5.5a, decision 286) lets a box be turned (`yawDeg`); version 5 (5.5b, decision 287) lets a box be
  * drawn as a model (`model`, `modelYawDeg`); version 6 (5.5b Part 2, decision 289) lets the model repeat along the box
- * (`modelFit`); version 7 (5.5c, decision 290) gives a box a `material`. An older file still loads (a version 1 file gets
- * the ids) and is written back as the current version.
+ * (`modelFit`); version 7 (5.5c, decision 290) gives a box a `material`; version 8 (5.5c Part 2, decision 291) lets a box
+ * be `open` and adds the `dressing` list. An older file still loads (a version 1 file gets the ids, one before 8 an empty
+ * dressing list) and is written back as the current version.
  */
-export const levelFormatVersion = 7;
+export const levelFormatVersion = 8;
 /** Every version this game reads. */
-const readableVersions = [1, 2, 3, 4, 5, 6, levelFormatVersion];
+const readableVersions = [1, 2, 3, 4, 5, 6, 7, levelFormatVersion];
 
 /** A box in the level: a wall or a piece of equipment. `id` is unique in the level; `label` says what it is ("prep bench A"). */
 export interface LevelBox extends RoomBox {
@@ -36,6 +37,32 @@ export interface LevelBox extends RoomBox {
   modelYawDeg?: number;
   /** "repeat": copies of the model side by side along the box's longest side (a counter unit along a bench). Left out: one copy, scaled evenly. */
   modelFit?: 'repeat';
+  /**
+   * An open piece (5.5c Part 2): a model with gaps, such as shelves with no back. It still blocks walking and routes as its
+   * box, but bullets, enemy sight and grenades meet the model's own triangles, so they pass its gaps; it is never cover.
+   * Needs a `model`. Left out: solid, the box is the shape for everything.
+   */
+  open?: boolean;
+}
+
+/**
+ * Decoration (5.5c Part 2): a model placed on its own, with no collision, no route and no cover (a flask on a bench, a gown
+ * on a wall). Its base's middle stands at (xM, yM, zM), turned `yawDeg` left, `scale` metres per model unit (Lab Assets is
+ * in centimetres: 0.01), so a file keeps its real size.
+ */
+export interface LevelDressing {
+  /** Unique in the level, boxes and markers included. */
+  id: string;
+  model: string;
+  xM: number;
+  yM: number;
+  zM: number;
+  yawDeg: number;
+  scale: number;
+  /** What it is ("flask"); left out: the model's name stands in. */
+  label?: string;
+  /** A folder for the editor's list. */
+  group?: string;
 }
 
 /** Where something stands and which way it faces, in degrees (0 = north, -z; 90 = west: positive turns left, as the player's yaw). */
@@ -91,6 +118,8 @@ export interface LevelData {
   dummies: LevelSpot[];
   spawns: LevelSpawn[];
   boxes: LevelBox[];
+  /** Decoration (format version 8): drawn only. */
+  dressing: LevelDressing[];
   coverAdd: CoverPoint[];
   coverRemove: CoverRemoval[];
   acousticZones: AcousticZone[];
@@ -208,6 +237,7 @@ function readBox(r: Reader, value: unknown, path: string): LevelBox {
   const modelYawDeg = r.optional(o.modelYawDeg, () => r.number(o.modelYawDeg, `${path}.modelYawDeg`));
   const modelFit = r.optional(o.modelFit, () => r.oneOf(o.modelFit, `${path}.modelFit`, ['repeat'] as const));
   const material = r.optional(o.material, () => r.oneOf(o.material, `${path}.material`, materialNames));
+  const open = r.flag(o.open, `${path}.open`);
   if (model !== undefined && !isModelName(model)) r.problems.push(`${path}.model must be "prop-<name>" (a game model) or "kit:<folder>/<file>" (a kit being tried)`);
   if (modelYawDeg !== undefined && !modelTurnsDeg.includes(modelYawDeg)) r.problems.push(`${path}.modelYawDeg must be one of ${modelTurnsDeg.join(', ')}`);
   if (yM !== undefined) box.yM = yM;
@@ -223,8 +253,29 @@ function readBox(r: Reader, value: unknown, path: string): LevelBox {
   if (modelYawDeg) box.modelYawDeg = modelYawDeg; // 0 is left out
   if (modelFit !== undefined) box.modelFit = modelFit;
   if (material !== undefined) box.material = material;
+  if (open) box.open = true; // false is left out
+  if (open && model === undefined) r.problems.push(`${path} is open but has no model (the model's shape is what bullets meet)`);
   if (drawn === false && solid === false) r.problems.push(`${path} is neither drawn nor solid, so it does nothing`);
   return box;
+}
+
+function readDressing(r: Reader, value: unknown, path: string): LevelDressing {
+  const o = r.object(value, path);
+  const item: LevelDressing = {
+    id: r.text(o.id, `${path}.id`),
+    model: r.text(o.model, `${path}.model`),
+    xM: r.number(o.xM, `${path}.xM`),
+    yM: r.number(o.yM, `${path}.yM`, 'not negative'),
+    zM: r.number(o.zM, `${path}.zM`),
+    yawDeg: r.number(o.yawDeg, `${path}.yawDeg`),
+    scale: r.number(o.scale, `${path}.scale`, 'positive'),
+  };
+  if (!isModelName(item.model)) r.problems.push(`${path}.model must be "prop-<name>" (a game model) or "kit:<folder>/<file>" (a kit being tried)`);
+  const label = r.optional(o.label, () => r.text(o.label, `${path}.label`));
+  const group = r.optional(o.group, () => r.text(o.group, `${path}.group`));
+  if (label !== undefined) item.label = label;
+  if (group !== undefined) item.group = group;
+  return item;
 }
 
 function readCoverPoint(r: Reader, value: unknown, path: string): CoverPoint {
@@ -270,6 +321,7 @@ export function checkLevel(raw: unknown): LevelData {
     dummies: r.list(o.dummies, 'dummies').map((d, i) => r.spot(d, `dummies[${i}]`)),
     spawns: r.list(o.spawns, 'spawns').map((s, i) => ({ ...r.spot(s, `spawns[${i}]`), role: r.oneOf(r.object(s, `spawns[${i}]`).role, `spawns[${i}].role`, roles) })),
     boxes,
+    dressing: o.dressing === undefined && version < 8 ? [] : r.list(o.dressing, 'dressing').map((d, i) => readDressing(r, d, `dressing[${i}]`)),
     coverAdd: r.list(o.coverAdd, 'coverAdd').map((c, i) => readCoverPoint(r, c, `coverAdd[${i}]`)),
     coverRemove: r.list(o.coverRemove, 'coverRemove').map((c, i) => {
       const p = r.object(c, `coverRemove[${i}]`);
@@ -297,6 +349,7 @@ export function checkLevel(raw: unknown): LevelData {
 function checkIds(r: Reader, level: LevelData): void {
   const named: [string, { id: string }][] = [
     ...level.boxes.map((box, i): [string, { id: string }] => [`boxes[${i}]`, box]),
+    ...level.dressing.map((item, i): [string, { id: string }] => [`dressing[${i}]`, item]),
     ['start', level.start],
     ...level.dummies.map((spot, i): [string, { id: string }] => [`dummies[${i}]`, spot]),
     ...level.spawns.map((spot, i): [string, { id: string }] => [`spawns[${i}]`, spot]),
@@ -373,6 +426,7 @@ export function levelToJson(level: LevelData): string {
     `  "dummies": ${list(checked.dummies, '  ')},`,
     `  "spawns": ${list(checked.spawns, '  ')},`,
     `  "boxes": ${list(checked.boxes, '  ')},`,
+    `  "dressing": ${list(checked.dressing, '  ')},`,
     `  "coverAdd": ${list(checked.coverAdd, '  ')},`,
     `  "coverRemove": ${list(checked.coverRemove, '  ')},`,
     `  "acousticZones": ${list(checked.acousticZones, '  ')},`,

@@ -154,6 +154,7 @@ describe('the format and the editor', () => {
       { id: 'crate', label: 'crate', kind: 'prop', xM: 0, zM: 0, widthM: 2, depthM: 1, heightM: 1 },
       { id: 'bench', label: 'bench', kind: 'prop', xM: 5, zM: 0, widthM: 4, depthM: 1, heightM: 1, yawDeg: 30 },
     ],
+    dressing: [],
     coverAdd: [],
     coverRemove: [],
     acousticZones: [],

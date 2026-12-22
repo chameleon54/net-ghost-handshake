@@ -1,6 +1,7 @@
 import { dirToWorld, worldBounds } from './boxShape';
 import type { LevelBox, LevelData } from './levelData';
-import { locate, markerHeightM, markerWidthM, moveMany, picked, rayBoxM, turnByMany, type Pick } from './levelEdit';
+import { dressingBox, locate, markerHeightM, markerWidthM, moveMany, picked, rayBoxM, turnByMany, type Pick } from './levelEdit';
+import type { LevelDressing } from './levelData';
 
 // The maths of the editor's arrows and handles (milestone 5.2c, decision 285): where they are, which one the dot is aimed
 // at, and what dragging one does. Plain functions with no drawing, so they can be tested; src/debug/gizmoView.ts draws them
@@ -108,8 +109,11 @@ export function selectionBounds(level: LevelData, ids: readonly Pick[]): { min: 
     if (!item) continue;
     let lo: Vec3;
     let hi: Vec3;
-    if (locate(level, id)?.list === 'boxes') {
+    const list = locate(level, id)?.list;
+    if (list === 'boxes') {
       ({ min: lo, max: hi } = worldBounds(item as LevelBox)); // a turned box's square outline
+    } else if (list === 'dressing') {
+      ({ min: lo, max: hi } = worldBounds(dressingBox(item as LevelDressing))); // its stand-in cube: the arrows only need a centre
     } else {
       lo = { x: item.xM - markerWidthM / 2, y: 0, z: item.zM - markerWidthM / 2 };
       hi = { x: item.xM + markerWidthM / 2, y: markerHeightM, z: item.zM + markerWidthM / 2 };
@@ -145,7 +149,7 @@ export interface GizmoHandle {
 
 /**
  * The arrows or handles for what is selected, sized by the distance to the camera. `move`: an arrow on x and z, and on y if
- * a box is selected (markers stand on the floor), and the rotate ring round them (5.5a). `size`: six handles on the box's
+ * a box or decoration is selected (markers stand on the floor), and the rotate ring round them (5.5a). `size`: six handles on the box's
  * own faces, only when exactly one box is selected.
  */
 export function layoutGizmo(level: LevelData, ids: readonly Pick[], mode: 'move' | 'size', camera: Vec3): GizmoHandle[] {
@@ -160,7 +164,7 @@ export function layoutGizmo(level: LevelData, ids: readonly Pick[], mode: 'move'
     max: { x: Math.max(a.x, b.x) + slack, y: Math.max(a.y, b.y) + slack, z: Math.max(a.z, b.z) + slack },
   });
   if (mode === 'move') {
-    const anyBox = ids.some((id) => locate(level, id)?.list === 'boxes');
+    const anyBox = ids.some((id) => ['boxes', 'dressing'].includes(locate(level, id)?.list ?? ''));
     for (const axis of axes) {
       if (axis === 'y' && !anyBox) continue;
       const tip = at(centre, axis, scale);

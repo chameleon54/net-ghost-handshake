@@ -13,6 +13,18 @@ import { isKitModel, kitPrefix } from './modelFit';
 export const creditedPacks: readonly string[] = ['Lab Assets'];
 
 /**
+ * Metres per model unit, by pack (5.5c Part 2), so a model placed as decoration has its real size at once. Lab Assets is
+ * modelled in centimetres (a cabinet is 62 units wide). A pack not listed is taken to be in metres, as glTF intends.
+ */
+export const packUnitM: Readonly<Record<string, number>> = { 'Lab Assets': 0.01 };
+
+/** The unit of a kit model's pack (`kit:<pack>/...`); 1 (metres) for anything else. */
+export function modelUnitM(model: string): number {
+  if (!isKitModel(model)) return 1;
+  return packUnitM[model.slice(kitPrefix.length).split('/')[0]] ?? 1;
+}
+
+/**
  * The game's name for a kit file: `prop-` and the file's name in lowercase with hyphens, the pack's repeated first word
  * dropped (Lab Assets names `counter_counter_sink`, `cabinet_cabinet`): `prop-counter-sink`, `prop-cabinet`.
  */
@@ -59,23 +71,22 @@ export function creditsWithCopies(credits: string, copies: readonly { from: stri
 export function planKitCopy(level: LevelData): KitCopyPlan {
   const copies = new Map<string, string>();
   const refused = new Map<string, string>();
-  for (const box of level.boxes) {
-    if (!box.model || !isKitModel(box.model)) continue;
-    const path = box.model.slice(kitPrefix.length);
+  // Boxes' models and decoration's (5.5c Part 2) alike.
+  for (const item of [...level.boxes, ...level.dressing]) {
+    if (!item.model || !isKitModel(item.model)) continue;
+    const path = item.model.slice(kitPrefix.length);
     const pack = path.split('/')[0];
-    if (!creditedPacks.includes(pack)) refused.set(box.model, `the pack "${pack}" has no entry in CREDITS.md`);
+    if (!creditedPacks.includes(pack)) refused.set(item.model, `the pack "${pack}" has no entry in CREDITS.md`);
     // shortcut: only single-file .glb models are copied (a .gltf or .obj needs its other files too); add them when a credited pack needs it.
-    else if (!/\.glb$/i.test(path)) refused.set(box.model, 'only single .glb files can be copied');
+    else if (!/\.glb$/i.test(path)) refused.set(item.model, 'only single .glb files can be copied');
     else copies.set(path, gameModelName(path));
   }
-  const renamed: LevelData = {
-    ...level,
-    boxes: level.boxes.map((box) => {
-      const path = box.model && isKitModel(box.model) ? box.model.slice(kitPrefix.length) : '';
-      const name = copies.get(path);
-      return name ? { ...box, model: name } : box;
-    }),
+  const rename = <T extends { model?: string }>(item: T): T => {
+    const path = item.model && isKitModel(item.model) ? item.model.slice(kitPrefix.length) : '';
+    const name = copies.get(path);
+    return name ? { ...item, model: name } : item;
   };
+  const renamed: LevelData = { ...level, boxes: level.boxes.map(rename), dressing: level.dressing.map(rename) };
   return {
     level: renamed,
     copies: [...copies].map(([from, to]) => ({ from, to })),
