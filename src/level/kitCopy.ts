@@ -10,13 +10,22 @@ import { isKitModel, kitPrefix } from './modelFit';
  * The packs (folder names in the kits folder) whose models may be copied into the game: each has an entry in CREDITS.md
  * and a licence that allows redistributing the files (assets.md). A pack is added here only with its credit.
  */
-export const creditedPacks: readonly string[] = ['Lab Assets'];
+export const creditedPacks: readonly string[] = ['Lab Assets', 'kenney_furniture-kit', 'kenny modular spacestation', 'LowPolyAssetPack_Free'];
 
 /**
  * Metres per model unit, by pack (5.5c Part 2), so a model placed as decoration has its real size at once. Lab Assets is
- * modelled in centimetres (a cabinet is 62 units wide). A pack not listed is taken to be in metres, as glTF intends.
+ * modelled in centimetres (a cabinet is 62 units wide). The two Kenney kits are small toy scale: the Furniture Kit's
+ * doorway is 1.01 units and its desk 0.38 (real: about 2.1 m and 0.75 m), so 2; the Space Station Kit is not even (its
+ * door says 3, its chairs 2), so 2, with single pieces scaled by hand. The low-poly pack is in centimetres too (its
+ * wheelie bin is 128 units tall, its laptop 35 wide). A pack not listed is taken to be in metres, as glTF
+ * intends.
  */
-export const packUnitM: Readonly<Record<string, number>> = { 'Lab Assets': 0.01 };
+export const packUnitM: Readonly<Record<string, number>> = {
+  'Lab Assets': 0.01,
+  'kenney_furniture-kit': 2,
+  'kenny modular spacestation': 2,
+  LowPolyAssetPack_Free: 0.01,
+};
 
 /** The unit of a kit model's pack (`kit:<pack>/...`); 1 (metres) for anything else. */
 export function modelUnitM(model: string): number {
@@ -38,6 +47,12 @@ export function gameModelName(kitPath: string): string {
   if (words.length > 1 && words[0] === words[1]) words.shift();
   return `prop-${words.join('-')}`;
 }
+
+/**
+ * An FBX file (the low-poly pack has nothing else) is converted to .glb by the editor before it is copied (5.5c, decision
+ * 295): three.js loads it and its glTF exporter writes it, so the game only ever ships .glb.
+ */
+export const needsConversion = (path: string): boolean => /\.fbx$/i.test(path);
 
 /** What one press of the button does: the files to copy (from the kits folder, to a game name) and the level with the new names. */
 export interface KitCopyPlan {
@@ -77,8 +92,8 @@ export function planKitCopy(level: LevelData): KitCopyPlan {
     const path = item.model.slice(kitPrefix.length);
     const pack = path.split('/')[0];
     if (!creditedPacks.includes(pack)) refused.set(item.model, `the pack "${pack}" has no entry in CREDITS.md`);
-    // shortcut: only single-file .glb models are copied (a .gltf or .obj needs its other files too); add them when a credited pack needs it.
-    else if (!/\.glb$/i.test(path)) refused.set(item.model, 'only single .glb files can be copied');
+    // shortcut: only single-file .glb models are copied, and .fbx ones once converted (a .gltf or .obj needs its other files too); add them when a credited pack needs it.
+    else if (!/\.glb$/i.test(path) && !needsConversion(path)) refused.set(item.model, 'only single .glb files (or .fbx, converted) can be copied');
     else copies.set(path, gameModelName(path));
   }
   const rename = <T extends { model?: string }>(item: T): T => {

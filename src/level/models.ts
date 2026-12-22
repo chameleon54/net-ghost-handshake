@@ -56,8 +56,41 @@ export function disposeModel(model: LoadedModel): void {
 export async function loadModelOnce(name: string): Promise<LoadedModel> {
   const url = modelUrl(name);
   if (!url) throw new Error(`There is no model file for "${name}"`);
-  const root = /\.obj$/i.test(url) ? await loadObj(url) : (await new GLTFLoader().loadAsync(url)).scene;
+  const root = /\.obj$/i.test(url) ? await loadObj(url) : /\.fbx$/i.test(url) ? await loadFbx(url) : (await new GLTFLoader().loadAsync(url)).scene;
   return flattenModel(root);
+}
+
+/**
+ * An FBX file (the low-poly pack has nothing else, decision 295; only while trying kits: the copy converts it to .glb).
+ * Its loader is fetched only when needed. Its colours come from a tiny palette picture, so the picture is read pixel by
+ * pixel (no blending between neighbouring colours, which blurs them).
+ */
+async function loadFbx(url: string): Promise<THREE.Object3D> {
+  const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
+  // The loader hands the model back before its palette picture arrives; the manager says when everything has.
+  const manager = new THREE.LoadingManager();
+  const allLoaded = new Promise<void>((done) => (manager.onLoad = done));
+  const root = await new FBXLoader(manager).loadAsync(url);
+  await allLoaded;
+  root.traverse((object) => {
+    for (const material of [(object as THREE.Mesh).material ?? []].flat()) {
+      for (const value of Object.values(material)) {
+        if (!(value instanceof THREE.Texture)) continue;
+        value.magFilter = THREE.NearestFilter;
+        value.minFilter = THREE.NearestFilter;
+        value.generateMipmaps = false;
+      }
+    }
+  });
+  return root;
+}
+
+/** A loaded model written as a .glb (5.5c, decision 295): how the editor converts an FBX file before copying it into the game. */
+export async function modelToGlb(model: LoadedModel): Promise<ArrayBuffer> {
+  const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+  const root = new THREE.Group();
+  for (const part of model.parts) root.add(new THREE.Mesh(part.geometry, part.material));
+  return (await new GLTFExporter().parseAsync(root, { binary: true })) as ArrayBuffer;
 }
 
 

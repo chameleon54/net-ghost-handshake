@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkLevel } from '../src/level/levelData';
 import { modelCount, noModelGroup, noModelGroupName } from '../src/level/levelEdit';
-import { creditsWithCopies, gameModelName, planKitCopy } from '../src/level/kitCopy';
+import { creditsWithCopies, gameModelName, needsConversion, planKitCopy } from '../src/level/kitCopy';
 
 // Copying kit models into the game (5.5b Part 2, decision 289), and the editor's count of what still has no model.
 
@@ -17,7 +17,7 @@ const level = () =>
       { id: 'bench-a', label: 'bench', kind: 'prop', xM: 1, zM: 1, widthM: 1, depthM: 1, heightM: 1, model: 'kit:Lab Assets/GLB/All/counter_counter_sink.glb' },
       { id: 'bench-b', label: 'bench', kind: 'prop', xM: 3, zM: 1, widthM: 1, depthM: 1, heightM: 1, model: 'kit:Lab Assets/GLB/Furniture/Counters/counter_counter_sink.glb' },
       { id: 'cabinet', label: 'cabinet', kind: 'prop', xM: 5, zM: 1, widthM: 1, depthM: 1, heightM: 2, model: 'kit:Lab Assets/GLB/All/cabinet_cabinet.glb', modelYawDeg: 90 },
-      { id: 'rack', label: 'server rack', kind: 'prop', xM: 7, zM: 1, widthM: 1, depthM: 1, heightM: 2, model: 'kit:kenny modular spacestation/kenney_space-station-kit/Models/GLB format/computer.glb' },
+      { id: 'rack', label: 'server rack', kind: 'prop', xM: 7, zM: 1, widthM: 1, depthM: 1, heightM: 2, model: 'kit:Uncredited Pack/Models/GLB format/computer.glb' },
       { id: 'mega', label: 'console', kind: 'prop', xM: 1, zM: 3, widthM: 1, depthM: 1, heightM: 1, model: 'kit:Lab Assets/somewhere/console.gltf' },
       { id: 'done', label: 'desk', kind: 'prop', xM: 3, zM: 3, widthM: 1, depthM: 1, heightM: 1, model: 'prop-desk' },
       { id: 'crate', label: 'crate', kind: 'prop', xM: 5, zM: 3, widthM: 1, depthM: 1, heightM: 1 },
@@ -55,7 +55,7 @@ describe('planning a copy', () => {
 
   it('leaves a pack without credit and a file that is not a single .glb as they are, and says why', () => {
     const plan = planKitCopy(level());
-    expect(plan.refused.map((item) => item.why)).toEqual(['the pack "kenny modular spacestation" has no entry in CREDITS.md', 'only single .glb files can be copied']);
+    expect(plan.refused.map((item) => item.why)).toEqual(['the pack "Uncredited Pack" has no entry in CREDITS.md', 'only single .glb files (or .fbx, converted) can be copied']);
     expect(plan.level.boxes.find((box) => box.id === 'rack')?.model).toMatch(/^kit:/);
     expect(plan.level.boxes.find((box) => box.id === 'mega')?.model).toMatch(/^kit:/);
   });
@@ -93,5 +93,16 @@ describe('what still has no model (the editor and the asset tracker)', () => {
   it('lists the grey ones in their own folder, filtered by the search', () => {
     expect(noModelGroup(level(), '')).toEqual({ name: noModelGroupName, entries: [{ id: 'crate', label: 'crate' }] });
     expect(noModelGroup(level(), 'bench')).toBeNull();
+  });
+});
+
+describe('FBX models (decision 295)', () => {
+  it('plans an FBX file from a credited pack for conversion, with a game name', () => {
+    const fbx = level();
+    fbx.dressing = [{ id: 'laptop', model: 'kit:LowPolyAssetPack_Free/FBX and Blend Files/Technology Props/Computer Parts/Mesh_Laptop_01.fbx', xM: 0, yM: 1, zM: 0, yawDeg: 0, scale: 1 }];
+    const plan = planKitCopy(fbx);
+    expect(plan.copies).toContainEqual({ from: 'LowPolyAssetPack_Free/FBX and Blend Files/Technology Props/Computer Parts/Mesh_Laptop_01.fbx', to: 'prop-mesh-laptop-01' });
+    expect(needsConversion(plan.copies.find((copy) => copy.to === 'prop-mesh-laptop-01')!.from)).toBe(true);
+    expect(plan.level.dressing[0].model).toBe('prop-mesh-laptop-01');
   });
 });

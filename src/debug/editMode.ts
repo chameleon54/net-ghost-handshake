@@ -40,8 +40,8 @@ import {
 } from '../level/levelEdit';
 import { applyHandleDrag, closestOnAxis, layoutGizmo, minBoxSizeM, pickHandle, ringAngle, type GizmoHandle } from '../level/gizmo';
 import { boxSizeFittedToModel, dressingMatrix, kitCopyUrl, kitListUrl, kitPrefix, maxTexturePx, modelMatrices, modelSizeM, propTriangleBudget } from '../level/modelFit';
-import { gameModelName, modelUnitM } from '../level/kitCopy';
-import { drawsModel, loadModel, type LoadedModel } from '../level/models';
+import { creditedPacks, gameModelName, modelUnitM, needsConversion } from '../level/kitCopy';
+import { drawsModel, loadModel, modelToGlb, type LoadedModel } from '../level/models';
 import { normalYawDeg } from '../level/boxShape';
 import { levelNameHeader, levelSaveUrl } from '../level/levelSave';
 import { Navigation } from '../level/navigation';
@@ -486,7 +486,20 @@ export class EditMode {
    */
   private async copyKitModels(): Promise<void> {
     try {
-      const response = await fetch(kitCopyUrl, { method: 'POST', headers: { [levelNameHeader]: this.data.name, 'content-type': 'application/json' }, body: JSON.stringify(this.data) });
+      // FBX files from credited packs are converted to .glb here first (decision 295); the dev server writes those bytes.
+      const converted: Record<string, string> = {};
+      const fbx = new Set([...this.data.boxes, ...this.data.dressing].map((item) => item.model ?? '').filter((model) => model.startsWith(kitPrefix) && needsConversion(model)));
+      for (const model of fbx) {
+        const path = model.slice(kitPrefix.length);
+        if (!creditedPacks.includes(path.split('/')[0])) continue; // refused by the copy plan, with the reason
+        this.message = `converting ${path}...`;
+        const bytes = new Uint8Array(await modelToGlb(await loadModel(model)));
+        let text = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        converted[path] = btoa(text);
+      }
+      const body = JSON.stringify({ level: this.data, converted });
+      const response = await fetch(kitCopyUrl, { method: 'POST', headers: { [levelNameHeader]: this.data.name, 'content-type': 'application/json' }, body });
       if (!response.ok) {
         this.message = `not copied: ${await response.text()}`;
         return;
