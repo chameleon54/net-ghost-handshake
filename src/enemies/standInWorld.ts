@@ -900,11 +900,19 @@ export class StandInWorld implements StandInHooks {
       // A shot through a whole pane cracks it (the glass system counts the line) and still hurts him, unless the setting says
       // the glass takes the shot (5.4, decision 283).
       const glassTakesIt = !glassConfig.enemyHitsLandThroughGlass && this.glass?.intactOnSegment(this.muzzle, this.aim);
-      if (!glassTakesIt) this.damagePlayer(enemyGunConfig[enemy.gun].damagePerHit, this.muzzle); // the gun decides the damage (4.12)
+      // A prop in the line takes the bullet instead (decision 298: props stop bullets): a bin can be cover against fire.
+      this.direction.subVectors(this.aim, this.muzzle);
+      const toAimM = this.direction.length();
+      this.direction.divideScalar(Math.max(toAimM, 1e-6));
+      if (this.collision.propRaycast(this.muzzle, this.direction, toAimM, this.hit)) {
+        onSurface = true;
+        this.end.copy(this.hit.point);
+        this.normal.copy(this.hit.normal);
+      } else if (!glassTakesIt) this.damagePlayer(enemyGunConfig[enemy.gun].damagePerHit, this.muzzle); // the gun decides the damage (4.12)
     } else {
       if (shot === 'miss') this.placeMiss();
       this.direction.subVectors(this.aim, this.muzzle).normalize();
-      if (this.collision.raycast(this.muzzle, this.direction, rifleConfig.maxRangeM, this.hit)) {
+      if (this.collision.bulletRaycast(this.muzzle, this.direction, rifleConfig.maxRangeM, this.hit)) {
         onSurface = true;
         this.end.copy(this.hit.point);
         this.normal.copy(this.hit.normal);

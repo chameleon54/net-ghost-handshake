@@ -53,7 +53,7 @@ export class Shooter {
     this.muzzle.copy(this.muzzlesInCamera[weapon]);
     this.camera.localToWorld(this.muzzle);
 
-    const hit = this.collision.raycast(this.origin, this.direction, rifleConfig.maxRangeM, this.hit);
+    const hit = this.collision.bulletRaycast(this.origin, this.direction, rifleConfig.maxRangeM, this.hit); // walls and props (decision 298)
 
     // The nearest standing target in front of any wall takes the bullet.
     this.ray.set(this.origin, this.direction);

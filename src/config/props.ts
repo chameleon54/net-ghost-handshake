@@ -1,4 +1,5 @@
-// Props that react to shots (milestone 5.5e, decision 297). Starting values, to be readjusted by feel. Units are in the names.
+// Props that react to shots (milestone 5.5e, decisions 297 and 298). Starting values, to be readjusted by feel. Units are in
+// the names. Since 5.5e Part 2 props are solid bodies in a physics world (Rapier, decision 298).
 
 /**
  * How a piece of decoration reacts: `light` is pushed and can fall, `glass` shatters, `paper` bursts into sheets, `fixed`
@@ -6,23 +7,26 @@
  */
 export type PropKind = 'light' | 'glass' | 'paper' | 'fixed';
 
-/** Each game model's reaction and mass. A model not listed here is `fixed`, so a newly placed model never moves by surprise. */
-export const propKinds: Record<string, { kind: PropKind; massKg: number }> = {
+/**
+ * Each game model's reaction, mass and shape. A model not listed here is `fixed`, so a newly placed model never moves by
+ * surprise. `round`: the body is an upright cylinder, so it rolls (bins, bottles, mugs); otherwise a box the model's size.
+ */
+export const propKinds: Record<string, { kind: PropKind; massKg: number; round?: boolean }> = {
   'prop-computerscreen': { kind: 'light', massKg: 3 },
   'prop-computerkeyboard': { kind: 'light', massKg: 0.8 },
   'prop-computermouse': { kind: 'light', massKg: 0.2 },
   'prop-laptop': { kind: 'light', massKg: 2 },
   'prop-mesh-pc-tower-01': { kind: 'light', massKg: 8 },
-  'prop-mesh-cups-01': { kind: 'light', massKg: 0.3 },
+  'prop-mesh-cups-01': { kind: 'light', massKg: 0.3, round: true },
   'prop-cardboardboxopen': { kind: 'light', massKg: 1.5 },
   'prop-cardboardboxclosed': { kind: 'light', massKg: 3 },
   'prop-mesh-box-03': { kind: 'light', massKg: 1 },
-  'prop-trashcan': { kind: 'light', massKg: 2 },
+  'prop-trashcan': { kind: 'light', massKg: 2, round: true },
   'prop-mesh-binbag-01': { kind: 'light', massKg: 3 },
   'prop-stoolbarsquare': { kind: 'light', massKg: 4 },
   'prop-chairdesk': { kind: 'light', massKg: 10 },
-  'prop-pottedplant': { kind: 'light', massKg: 6 },
-  'prop-mesh-extinguisher': { kind: 'light', massKg: 9 },
+  'prop-pottedplant': { kind: 'light', massKg: 6, round: true },
+  'prop-mesh-extinguisher': { kind: 'light', massKg: 9, round: true },
   'prop-machine-electronic-scale': { kind: 'light', massKg: 3 },
   'prop-machine-microscope': { kind: 'light', massKg: 6 },
   'prop-machine-hot-plate': { kind: 'light', massKg: 4 },
@@ -31,47 +35,64 @@ export const propKinds: Record<string, { kind: PropKind; massKg: number }> = {
   'prop-ppe-rubber-gloves-003': { kind: 'light', massKg: 0.1 },
   'prop-ppe-safety-glasses': { kind: 'light', massKg: 0.1 },
   'prop-ppe-lab-gown-folded': { kind: 'light', massKg: 0.5 },
-  'prop-misc-wash-bottle': { kind: 'light', massKg: 0.3 },
-  'prop-bottle-plastic-bottle-large': { kind: 'light', massKg: 0.6 },
-  'prop-bottle-glassware-erlenmeyer-flask-medium': { kind: 'glass', massKg: 0.3 },
-  'prop-bottle-glassware-beaker-large': { kind: 'glass', massKg: 0.4 },
-  'prop-bottle-glassware-reagent-bottle-large': { kind: 'glass', massKg: 0.6 },
+  'prop-misc-wash-bottle': { kind: 'light', massKg: 0.3, round: true },
+  'prop-bottle-plastic-bottle-large': { kind: 'light', massKg: 0.6, round: true },
+  'prop-bottle-glassware-erlenmeyer-flask-medium': { kind: 'glass', massKg: 0.3, round: true },
+  'prop-bottle-glassware-beaker-large': { kind: 'glass', massKg: 0.4, round: true },
+  'prop-bottle-glassware-reagent-bottle-large': { kind: 'glass', massKg: 0.6, round: true },
   'prop-bottle-test-tube-rack': { kind: 'glass', massKg: 0.5 },
   'prop-bottle-pipet': { kind: 'glass', massKg: 0.1 },
-  'prop-dish-petridish': { kind: 'glass', massKg: 0.1 },
+  'prop-dish-petridish': { kind: 'glass', massKg: 0.1, round: true },
   'prop-mesh-paperstack-01': { kind: 'paper', massKg: 0.5 },
   'prop-mesh-file-01': { kind: 'paper', massKg: 0.5 },
 };
 
 export const propConfigDefaults = {
-  /** What one bullet gives a prop: speed = this / its mass, along the bullet, plus an upward share. */
+  /** What one bullet gives a prop, at the point it hits: speed = this / its mass. Where it hits decides how it tips and spins. */
   bulletImpulseNs: 10,
-  bulletLiftShare: 0.3,
-  /** A grenade blast: the push at its centre, falling in a straight line to nothing at the edge of its radius. */
+  /** A grenade blast: the push at its centre, falling in a straight line to nothing at the edge of its radius, with an upward share. */
   blastImpulseNs: 40,
   blastLiftShare: 0.6,
-  /** No prop is ever sent faster than this (a pair of gloves would otherwise fly off at 60 m/s). */
+  /** No bullet or blast sends a prop faster than this (a pair of gloves would otherwise fly off at 100 m/s). */
   maxSpeedMps: 7,
-  /** How fast a hit sets it spinning, at most (radians per second, a random turn about a level axis). */
-  maxSpinRadPerSec: 9,
+  /** A body's capsule that moves further than this in one update (a respawn, a restart) jumps there instead of sweeping props aside. */
+  moverJumpM: 1,
+  /** A blast also sets things tumbling: at most this turning push (N m s per kg of the prop). */
+  blastSpinPerKg: 0.15,
   gravityMps2: 9.8,
-  /** Share of speed kept into a bounce, and the share of sideways speed lost by it (as the grenade). */
-  restitution: 0.3,
-  bounceFriction: 0.4,
-  /** Slower than this into a surface, it does not bounce: it stays on it. */
-  bounceMinSpeedMps: 1,
-  /** Sliding on something: sideways speed lost each second. */
-  slideFrictionMps2: 6,
-  /** Each touch of the ground keeps this share of the spin. */
-  spinKeptOnTouch: 0.6,
-  /** Slower than this, on something facing up, it comes to rest and is laid flat on its nearest face. */
-  restSpeedMps: 0.25,
-  /** At most this many props move at once; one more settles the oldest straight away (60 fps, decision 297). */
-  maxMoving: 12,
-  /** Glass that lands this fast breaks. */
+  /** Surface grip and bounce of every prop (0 to 1). */
+  friction: 0.6,
+  restitution: 0.2,
+  /** Air drag on moving and turning (share lost per second, roughly), so nothing spins forever. */
+  linearDamping: 0.1,
+  angularDamping: 0.4,
+  /** At most this many props awake at once (decision 298); beyond it, the oldest slow ones are put to sleep. */
+  maxAwake: 30,
+  /** "Slow" for that: below this speed a prop may be put to sleep early. */
+  sleepEarlySpeedMps: 1,
+  /** Glass that hits something this hard (a sudden change of speed) breaks. */
   glassBreakSpeedMps: 3,
-  /** A landing at least this fast makes a sound and a noise. */
+  /** A knock at least this hard makes a sound and a noise. */
   landingNoiseMinSpeedMps: 1.5,
+  /** Below the floor by this much, a prop that slipped out of the world is put back where it started. */
+  lostBelowFloorM: 2,
+
+  // Carrying (decision 298): a tap of F picks up, a left click throws, a tap of F puts down.
+  /** Heavier than this cannot be lifted. */
+  carryMaxKg: 15,
+  /** How far away a prop can be picked up, from the eyes. */
+  carryReachM: 2.5,
+  /** Where a held prop floats: this far in front of the eyes. */
+  holdDistanceM: 1.3,
+  /** How hard it is pulled to that spot (its speed is the distance times this), and its top speed. */
+  holdPullPerSec: 15,
+  holdMaxSpeedMps: 12,
+  /** Pulled further than this from the spot (stuck behind something), it is let go. */
+  holdBreakDistanceM: 1.2,
+  /** A throw: speed = this / mass, at most `throwMaxSpeedMps`. */
+  throwImpulseNs: 15,
+  throwMaxSpeedMps: 12,
+
   /** Shards or sheets in one burst, bursts alive at once (the oldest is reused), their size and life. */
   piecesPerBurst: 24,
   maxBursts: 6,

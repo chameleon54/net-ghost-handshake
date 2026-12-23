@@ -48,12 +48,13 @@ export class NoiseReporter {
     events.on('glass:broken', ({ position, by }) => {
       if (by !== 'enemy') this.at('glass-break', position, noiseConfig.glassBreakM);
     });
-    // Props (5.5e): a fall and a break are heard, unless an enemy's bullet caused them.
+    // Props (5.5e): a knock and a break are heard when Rook (his bullets, his body, a throw) or a blast caused them; not
+    // when an enemy did, or a prop settled by itself.
     events.on('prop:landed', ({ position, by }) => {
-      if (by !== 'enemy') this.at('prop-fall', position, noiseConfig.propFallM);
+      if (by === 'player' || by === 'blast') this.at('prop-fall', position, noiseConfig.propFallM);
     });
     events.on('prop:broken', ({ position, kind, by }) => {
-      if (by !== 'enemy') this.at('prop-break', position, kind === 'glass' ? noiseConfig.propGlassBreakM : noiseConfig.propPaperM);
+      if (by === 'player' || by === 'blast') this.at('prop-break', position, kind === 'glass' ? noiseConfig.propGlassBreakM : noiseConfig.propPaperM);
     });
   }
 

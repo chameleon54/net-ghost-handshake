@@ -54,6 +54,10 @@ import { GlassFx } from './fx/glassFx';
 import { PropFx } from './fx/propFx';
 import { PropSystem } from './props/props';
 import { PropsView } from './props/propsView';
+import { PropCarrier } from './props/carry';
+import { loadRapier, PhysicsWorld } from './props/physicsWorld';
+import { loopConfig } from './config/loop';
+import { playerConfig } from './config/player';
 import { ImpactSparks } from './fx/impactSparks';
 import { Exposure, type Glimpse } from './player/exposure';
 import { pistolConfig } from './config/pistol';
@@ -361,9 +365,31 @@ const tracers = new Tracers(scene, weaponEvents);
 // Breakable glass (5.4): bullets and blasts crack and shatter panes; the effects show it, the sound and the noise follow.
 const glassSystem = new GlassSystem(weaponEvents, level, navigation);
 const glassFx = new GlassFx(scene, weaponEvents, level.glassMeshes);
-// Props that react to shots (5.5e): bullets and blasts push, topple and break the decoration; the view draws where it went.
-const propSystem = new PropSystem(weaponEvents, levelData.dressing, levelModels, level.collision);
-const propsView = new PropsView(propSystem, dressingDrawing.slots);
+// Props that react to shots (5.5e), as solid bodies in a physics world (Part 2, decision 298): bullets and blasts push,
+// topple and break the decoration, props knock each other, bodies shove them, Rook can carry and throw them, and they
+// stop bullets. The view draws where they went.
+// The physics library is large (1.65 MB compressed), so it downloads after the first frame (the 2 MB first-load budget,
+// decision 258): the game starts as before and the props come alive when it arrives. If it cannot start, they stay put.
+let propSystem: PropSystem | null = null;
+let propsView: PropsView | null = null;
+let carrier: PropCarrier | null = null;
+let rookMover: ReturnType<PhysicsWorld['addMover']> | null = null;
+let enemyMovers: ReturnType<PhysicsWorld['addMover']>[] = [];
+loadRapier()
+  .then((rapier) => {
+    const physics = new PhysicsWorld(rapier, level.rayGeometry, 1 / loopConfig.updateRateHz);
+    propSystem = new PropSystem(weaponEvents, levelData.dressing, levelModels, physics, level.collision);
+    level.collision.setPropRay(propSystem.bulletRay);
+    propsView = new PropsView(propSystem, dressingDrawing.slots);
+    carrier = new PropCarrier(propSystem);
+    // Rook's and each enemy's capsule in the physics world: walking into a prop shoves it.
+    rookMover = propSystem.addMover(playerConfig.capsuleRadiusM, playerConfig.heightM, 'player');
+    const props = propSystem;
+    enemyMovers = standIns.map(() => props.addMover(standInConfig.capsuleRadiusM, dummyConfig.heightM, 'enemy'));
+  })
+  .catch((error: unknown) => console.error('Prop physics could not load; props will not move:', error));
+const eye = new THREE.Vector3();
+const lookDirection = new THREE.Vector3();
 const propFx = new PropFx(scene, weaponEvents);
 const impactSparks = new ImpactSparks(scene, weaponEvents);
 const barrelSmoke = new BarrelSmoke(scene, camera, viewmodel.muzzles.rifle);
@@ -499,7 +525,8 @@ function restart(): void {
   bulletMarks.clear();
   glassSystem.reset();
   glassFx.clear();
-  propSystem.reset();
+  carrier?.letGo();
+  propSystem?.reset();
   propFx.clear();
   tracers.clear();
   impactSparks.clear();
@@ -537,7 +564,7 @@ if (import.meta.env.DEV) {
 // An inspect only starts when nothing else is going on (the animator drops it otherwise), so its sounds match.
 function canInspect(): boolean {
   const gun = weapons.gun;
-  const busy = thrower.busy || weapons.drawing || player.isSprinting || aim.eased > 0.05 || (gun !== null && (gun.reloading || gun.checking || gun.jammed));
+  const busy = thrower.busy || (carrier?.holding ?? false) || weapons.drawing || player.isSprinting || aim.eased > 0.05 || (gun !== null && (gun.reloading || gun.checking || gun.jammed));
   return !busy;
 }
 
@@ -562,7 +589,8 @@ const loop = new Loop(
     // Aiming is allowed with a gun out that is not being drawn, and not while sprinting, climbing or vaulting.
     // Reloading does not stop it (owner's choice).
     const gunInHand = weapons.gun;
-    const canAim = gunInHand !== null && !weapons.drawing && !thrower.busy && !heals.busy && !player.isSprinting && !player.mantle.active;
+    const carrying = carrier?.holding ?? false;
+    const canAim = gunInHand !== null && !carrying && !weapons.drawing && !thrower.busy && !heals.busy && !player.isSprinting && !player.mantle.active;
     aim.update(stepSec, canAim && input.isButtonDown(aimButton), gunInHand ? gunConfigs[gunInHand.id] : null);
     player.speedScale = aim.moveSpeedScale;
     shooter.aimBlend = aim.eased;
@@ -584,13 +612,25 @@ const loop = new Loop(
     const gunBusy = weapons.drawing || (gunInHand !== null && (gunInHand.reloading || gunInHand.checking));
     thrower.update(stepSec, {
       pressed: input.consumePress('KeyG'),
-      canThrow: !player.isSprinting && !player.mantle.active && !gunBusy && !heals.busy,
+      canThrow: !player.isSprinting && !player.mantle.active && !gunBusy && !heals.busy && !carrying,
     });
     if (thrower.justFinished) weapons.redraw(); // the weapon comes back up after the throw
     // While the hands are busy with the grenade nothing else can be done with the weapons.
     // H: use a heal item. Same hands rules as a throw; the health lands when the use ends.
-    heals.update(stepSec, { pressed: input.consumePress('KeyH'), canUse: !player.mantle.active && !thrower.busy && !gunBusy });
-    const handsFree = !thrower.busy && !heals.busy;
+    heals.update(stepSec, { pressed: input.consumePress('KeyH'), canUse: !player.mantle.active && !thrower.busy && !gunBusy && !carrying });
+    // A tap of F picks up the prop Rook looks at or puts it down; a left click throws it (5.5e Part 2, decision 298).
+    if (carrier) {
+      camera.getWorldPosition(eye);
+      camera.getWorldDirection(lookDirection);
+      carrier.update({
+        usePressed: inspectKey.tapped,
+        throwPressed: carrier.holding && input.consumeButtonPress(fireButton),
+        canPickUp: !thrower.busy && !heals.busy && !gunBusy && !player.mantle.active,
+        eye,
+        forward: lookDirection,
+      });
+    }
+    const handsFree = !thrower.busy && !heals.busy && !(carrier?.holding ?? false);
     if (!handsFree) select = null;
     const wheelSteps = input.consumeWheelSteps();
     weapons.update(stepSec, {
@@ -612,8 +652,16 @@ const loop = new Loop(
     tracers.update(stepSec);
     impactSparks.update(stepSec);
     glassFx.update(stepSec);
-    propSystem.update(stepSec);
-    propsView.update();
+    if (propSystem && rookMover) {
+      const { physics } = propSystem;
+      physics.moveMover(rookMover, player.position, playerConfig.heightM);
+      standIns.forEach(({ enemy }, i) => {
+        const inFight = activeEnemies.includes(enemy) && enemy.state !== 'down' && enemy.state !== 'falling';
+        physics.moveMover(enemyMovers[i], inFight ? enemy.feet : null, dummyConfig.heightM);
+      });
+      propSystem.update(stepSec);
+    }
+    propsView?.update();
     propFx.update(stepSec);
     casings.update(stepSec);
     weaponSounds.update(stepSec);
@@ -791,7 +839,7 @@ const loop = new Loop(
     animatorInput.checkProgress = gun?.checking ? gun.checkProgress : null;
     animatorInput.lockedOpen = gun?.empty ?? false;
     animatorInput.jammed = gun?.jammed ?? false;
-    animatorInput.sprinting = player.isSprinting;
+    animatorInput.sprinting = player.isSprinting || (carrier?.holding ?? false); // carrying a prop lowers the gun like a sprint
     animatorInput.aimBlend = aim.eased;
     // The bob only runs while walking on the ground, not while sliding, climbing or in the air.
     const walking = player.grounded && !player.mantle.active && player.stance.stance !== 'sliding';

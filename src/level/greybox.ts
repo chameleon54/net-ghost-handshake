@@ -25,6 +25,8 @@ export interface GreyboxLevel {
   floorGlass: GlassPane[];
   /** `navigationGeometry` without the floor-standing panes, for a navigation mesh that opens them when they break. The same geometry if there are none. */
   navigationGeometryWithoutFloorGlass: THREE.BufferGeometry;
+  /** The triangles bullets meet (open cabinets as their models' triangles, no glass, no floor): the props' physics copy of the level (5.5e Part 2). */
+  rayGeometry: THREE.BufferGeometry;
 }
 
 const shades = { wall: 0x4a4f55, prop: 0x8a9097, marker: 0xff7a1a, floor: 0x2b2f33, glass: 0x7fc8e8 } as const;
@@ -223,5 +225,5 @@ export function buildGreybox(
   if (open.size > 0 && !rays) throw new Error('Could not merge the room geometry for rays');
   const collision = new LevelCollision(merged, climbable, rays);
   collision.setGlass(glassGeometry());
-  return { group, boxMeshes, collision, navigationGeometry, glass, glassMeshes, glassGeometry, floorGlass, navigationGeometryWithoutFloorGlass: withoutFloorGlass };
+  return { group, boxMeshes, collision, navigationGeometry, glass, glassMeshes, glassGeometry, floorGlass, navigationGeometryWithoutFloorGlass: withoutFloorGlass, rayGeometry: rays ?? merged };
 }
