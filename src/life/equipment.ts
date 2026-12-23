@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { equipmentSizeM } from '../data/codeModels';
 import { palette } from '../data/materials';
 import type { LoadedModel } from '../level/models';
-import { box, labMaterial, metreUvs, part, pipe, solid } from './architecture';
+import { box, glow, labMaterial, metreUvs, part, pipe, solid } from './architecture';
 
 // Equipment and services made in code (5.5g follow-up, decision 304): the gas cylinder store and the coolant tank, drawn as
 // real shapes instead of pictures on a box (their boxes stay the collision and the cover), and the pieces that connect the
-// test rig: cable risers to the ceiling's trays, floor cable covers, the coolant hose. Sizes are in metres (placed with
+// test rig: cable risers to the ceiling's trays, floor cable covers, the coolant hose; and the rig's enclosure as a sealed
+// test chamber (5.5g follow-up 2). Sizes are in metres (placed with
 // scale 1 or fitted to a box of the same size), the base is at y 0, the front faces +z. The catalogue is in
 // src/data/codeModels.ts.
 
@@ -150,6 +151,148 @@ function coolantHose(): Part[] {
   return [part(solid('#22262a', 0.05, 0.75), tube.translate(0, lift, 0)), part(solid('#8c9399', 0.6, 0.4), ...clamps.map((clamp) => clamp.translate(0, lift, 0)))];
 }
 
+/**
+ * What a viewport shows: the lit inside of the chamber through thick glass, a test stand with a sealed vessel on it in a
+ * pale green haze, darker at the rim. Unlit, so it glows. A plain light in tests (no canvas there).
+ */
+function chamberInside(): THREE.Material {
+  if (typeof document === 'undefined') return glow(0x6fd3b4, 'steady');
+  const px = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = px;
+  canvas.height = px;
+  const g = canvas.getContext('2d')!;
+  const air = g.createLinearGradient(0, 0, 0, px);
+  air.addColorStop(0, '#d8fff2');
+  air.addColorStop(0.35, '#6fd3b4');
+  air.addColorStop(1, '#0f3a31');
+  g.fillStyle = air;
+  g.fillRect(0, 0, px, px);
+  g.fillStyle = 'rgba(255, 255, 255, 0.85)'; // the light strip along the inside's ceiling
+  g.fillRect(10, 6, 108, 6);
+  g.fillStyle = 'rgba(10, 30, 26, 0.75)'; // the stand and its vessel, as shapes behind the haze
+  g.fillRect(44, 72, 40, 56);
+  g.fillRect(30, 66, 68, 6);
+  g.beginPath();
+  g.ellipse(64, 46, 15, 20, 0, 0, Math.PI * 2);
+  g.fill();
+  const mist = g.createRadialGradient(64, 60, 10, 64, 60, 90);
+  mist.addColorStop(0, 'rgba(190, 255, 230, 0.35)');
+  mist.addColorStop(1, 'rgba(190, 255, 230, 0)');
+  g.fillStyle = mist;
+  g.fillRect(0, 0, px, px);
+  const rim = g.createRadialGradient(64, 64, 40, 64, 64, 92);
+  rim.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  rim.addColorStop(1, 'rgba(0, 0, 0, 0.55)');
+  g.fillStyle = rim;
+  g.fillRect(0, 0, px, px);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map: texture });
+}
+
+/**
+ * The test rig's enclosure as a sealed containment test chamber, filling its box exactly (the box stays the collision and
+ * the sightline blocker, so the windows only show a picture of the inside): white panelled walls in a dark steel frame with ribs, a
+ * round pressure hatch with a wheel and a porthole on its east side (+x, facing the console), glowing viewports on the
+ * other sides, gauges and status lights by the hatch, a filter unit on the roof, a gland where the riser's cables go in
+ * and the coolant inlet the hose fits on (west side, 1.4 m up).
+ */
+function testChamber(): Part[] {
+  const { chamberWidthM: width, chamberHeightM: height, chamberDepthM: depth } = equipmentSizeM;
+  const [halfX, halfZ] = [width / 2, depth / 2];
+  const relief = 0.12; // how far the frame, ribs, hatch and window frames stand out from the walls
+  const plinth = 0.12;
+  const roofAt = 3.72;
+  const cap = 0.1;
+  const wallHeight = roofAt - plinth;
+  const wallMiddle = plinth + wallHeight / 2;
+  const [wallX, wallZ] = [halfX - relief, halfZ - relief];
+
+  const walls = part(labMaterial('lab-wall', palette.labWhite), metreUvs(box(wallX * 2, wallHeight, wallZ * 2, 0, wallMiddle, 0)));
+  const frameSteel = labMaterial('metal-panel', palette.metal);
+  const posts = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => box(0.16, wallHeight, 0.16, sx * (halfX - 0.08), wallMiddle, sz * (halfZ - 0.08))));
+  const sideRibs = [-1, 1].flatMap((sx) => [-1.6, 1.6].map((z) => box(relief, wallHeight, 0.1, sx * (halfX - relief / 2), wallMiddle, z)));
+  const endRibs = [-1, 1].map((sz) => box(0.1, wallHeight, relief, 0, wallMiddle, sz * (halfZ - relief / 2)));
+  const roof = box(width, cap, depth, 0, roofAt + cap / 2, 0);
+  const frame = part(frameSteel, ...[...posts, ...sideRibs, ...endRibs, roof].map(metreUvs));
+  const base = part(solid(palette.darkMetal, 0.5, 0.6), box(width, plinth, depth, 0, plinth / 2, 0));
+
+  // The hatch on the east side: a ring, the door, two hinges, the wheel with its spokes and hub, a porthole.
+  const hatchY = 2;
+  const hatchSteel = solid('#6f777e', 0.5, 0.45);
+  const hatch = part(
+    hatchSteel,
+    new THREE.TorusGeometry(0.62, 0.06, 8, 24).rotateY(Math.PI / 2).translate(halfX - 0.06, hatchY, 0),
+    new THREE.CylinderGeometry(0.58, 0.58, 0.06, 24).rotateZ(Math.PI / 2).translate(wallX + 0.03, hatchY, 0),
+    box(0.08, 0.16, 0.12, halfX - 0.04, hatchY + 0.35, -0.66),
+    box(0.08, 0.16, 0.12, halfX - 0.04, hatchY - 0.35, -0.66),
+  );
+  const wheel = part(
+    solid('#b0302a', 0.3, 0.5),
+    new THREE.TorusGeometry(0.26, 0.022, 6, 20).rotateY(Math.PI / 2).translate(halfX - 0.03, hatchY, 0),
+    box(0.02, 0.52, 0.03, halfX - 0.035, hatchY, 0),
+    box(0.02, 0.03, 0.52, halfX - 0.035, hatchY, 0),
+    pipe(0.05, 0.05, halfX - 0.035, hatchY, 0),
+  );
+
+  // Viewports: [x or z along the wall, which wall, width, height]. Each is a frame standing out of the wall, and the
+  // picture of the inside just in front of the wall.
+  const windowY = 2.2;
+  const viewports: [number, 'south' | 'north' | 'west', number, number][] = [
+    [-0.55, 'south', 0.7, 0.55],
+    [0.55, 'south', 0.7, 0.55],
+    [-0.6, 'north', 0.7, 0.55],
+    [0.6, 'west', 0.6, 0.55],
+  ];
+  const windowFrames: THREE.BufferGeometry[] = [];
+  const panes: THREE.BufferGeometry[] = [];
+  const bar = 0.07;
+  for (const [along, wall, w, h] of viewports) {
+    // Built facing +z on the south wall, then turned onto its wall.
+    const pieces = [
+      box(w, bar, relief, along, windowY + h / 2 - bar / 2, wallZ + relief / 2),
+      box(w, bar, relief, along, windowY - h / 2 + bar / 2, wallZ + relief / 2),
+      box(bar, h - 2 * bar, relief, along - w / 2 + bar / 2, windowY, wallZ + relief / 2),
+      box(bar, h - 2 * bar, relief, along + w / 2 - bar / 2, windowY, wallZ + relief / 2),
+    ];
+    const pane = new THREE.PlaneGeometry(w - 2 * bar, h - 2 * bar).translate(along, windowY, wallZ + 0.01);
+    const turn = (g: THREE.BufferGeometry) => {
+      if (wall === 'north') return g.rotateY(Math.PI);
+      if (wall === 'west') return g.translate(0, 0, wallX - wallZ).rotateY(-Math.PI / 2);
+      return g;
+    };
+    windowFrames.push(...pieces.map(turn));
+    panes.push(turn(pane));
+  }
+  const porthole = new THREE.CircleGeometry(0.1, 16).rotateY(Math.PI / 2).translate(wallX + 0.065, hatchY + 0.4, 0);
+  const inside = part(chamberInside(), ...panes, porthole);
+  const frames = part(hatchSteel, ...windowFrames);
+
+  // By the hatch: two gauges, and three status lights.
+  const gaugeZ = -1.05;
+  const gaugeBodies = part(solid(palette.darkMetal, 0.5, 0.5), pipe(0.07, 0.05, halfX - 0.035, 2.4, gaugeZ), pipe(0.07, 0.05, halfX - 0.035, 1.95, gaugeZ));
+  const gaugeFaces = part(solid('#f4f4ef', 0, 0.6), pipe(0.058, 0.01, halfX - 0.005, 2.4, gaugeZ), pipe(0.058, 0.01, halfX - 0.005, 1.95, gaugeZ));
+  const light = (y: number) => box(0.01, 0.05, 0.05, halfX - 0.005, y, 1.05);
+  const lights = [
+    part(glow(0x4dff88, 'steady'), light(2.5)),
+    part(glow(0x4dff88, 'activity'), light(2.4)),
+    part(glow(0xffa31a, 'slow'), light(2.3)),
+  ];
+
+  // On the roof: the filter unit with its grille, and the gland the riser's cables go into (the riser stands over it, at x 1.3, z -1.9).
+  const unitTop = height - 0.02;
+  const unit = box(1.6, unitTop - roofAt - cap, 2.6, -0.2, (roofAt + cap + unitTop) / 2, 0.3);
+  const slats = Array.from({ length: 9 }, (_, i) => box(1.4, 0.02, 0.04, -0.2, height - 0.01, 0.3 - 1.1 + i * 0.275));
+  const gland = box(0.42, height - roofAt - cap, 0.22, halfX - 0.22, (roofAt + cap + height) / 2, -1.9); // up to the box top, where the riser stands
+  const roofKit = part(solid(palette.darkMetal, 0.45, 0.55), unit, ...slats, gland);
+
+  // The coolant inlet on the west side, where the hose ends (x -1.5, 1.4 m up, z -1).
+  const inlet = part(solid('#8c9399', 0.6, 0.4), pipe(0.06, relief, -halfX + relief / 2, 1.4, -1), pipe(0.1, 0.03, -wallX - 0.015, 1.4, -1));
+
+  return [base, walls, frame, hatch, wheel, frames, inside, gaugeBodies, gaugeFaces, ...lights, roofKit, inlet];
+}
+
 /** The equipment and services pieces' parts by name, or null for a name that is not one. */
 export function equipmentParts(name: string): Part[] | null {
   switch (name) {
@@ -165,6 +308,8 @@ export function equipmentParts(name: string): Part[] | null {
       return cableCover();
     case 'coolant-hose':
       return coolantHose();
+    case 'test-chamber':
+      return testChamber();
   }
   return null;
 }

@@ -106,6 +106,12 @@ export class PropSystem {
     return rigid ? this.byBody.get(rigid.handle) : undefined;
   }
 
+  /** The whole prop a bullet from `origin` along `direction` (a unit vector) met within `lengthM`, or undefined. */
+  propAlong(origin: Vector3, direction: Vector3, lengthM: number): Prop | undefined {
+    const prop = this.propOf(this.physics.castProp(origin, direction, lengthM + lineSlackM, this.hit));
+    return prop && !prop.broken ? prop : undefined;
+  }
+
   /** The first whole prop on a bullet's line, written into `out`; for `LevelCollision.setPropRay`, so props stop bullets. */
   readonly bulletRay = (origin: Vector3, direction: Vector3, maxDistanceM: number, out: RayHit): boolean =>
     this.physics.castProp(origin, direction, maxDistanceM, out) !== null;
@@ -213,8 +219,8 @@ export class PropSystem {
     const lengthM = this.direction.length();
     if (lengthM < 1e-6) return;
     this.direction.divideScalar(lengthM);
-    const prop = this.propOf(this.physics.castProp(muzzle, this.direction, lengthM + lineSlackM, this.hit));
-    if (!prop || prop.broken) return;
+    const prop = this.propAlong(muzzle, this.direction, lengthM);
+    if (!prop) return;
     if (prop.kind !== 'light') return this.break(prop, this.direction, shooter);
     this.speed.copy(this.direction).multiplyScalar(Math.min(propConfig.bulletImpulseNs, prop.massKg * propConfig.maxSpeedMps));
     prop.rigid.applyImpulseAtPoint(this.speed, this.hit.point, true);

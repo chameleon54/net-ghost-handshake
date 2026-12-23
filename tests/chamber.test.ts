@@ -171,6 +171,26 @@ describe('Rook in the chamber (5.3)', () => {
     expect(off.at.y).toBeLessThan(upM - 1);
   });
 
+  it('climbs the plant room with Space held: cooling unit, power cabinet, then the NE catwalk through the parapet gap', () => {
+    const input = new Input();
+    input.enabled = true;
+    const player = new Player(level.collision, { xM: 11.75, zM: -7, yawRad: 0 }); // facing north at the cooling unit
+    input.keyDown('KeyW');
+    let highestM = 0;
+    for (let i = 0; i < Math.round(6 / dtSec); i++) {
+      // A fresh press of Space every half second (a climb starts on a press), held in between so it climbs, not vaults.
+      if (i % 30 === 0) {
+        input.keyUp('Space');
+        input.keyDown('Space');
+      }
+      player.fixedUpdate(dtSec, input);
+      highestM = Math.max(highestM, player.position.y);
+    }
+    expect(highestM).toBeCloseTo(upM, 1);
+    expect(player.position.y).toBeCloseTo(upM, 1);
+    expect(player.position.z).toBeLessThan(-10); // on the catwalk, past its edge
+  });
+
   it("the steps are drawn but not solid, and each stair's ramp is solid but not drawn", () => {
     const steps = chamberLevel.boxes.filter((b) => b.label.includes('stairs step'));
     const ramps = chamberLevel.boxes.filter((b) => b.ramp);

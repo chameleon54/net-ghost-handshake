@@ -156,7 +156,20 @@ export async function loadModelOnce(name: string): Promise<LoadedModel> {
   if (!url) throw new Error(`There is no model file for "${name}"`);
   const root = /\.obj$/i.test(url) ? await loadObj(url) : /\.fbx$/i.test(url) ? await loadFbx(url) : (await new GLTFLoader().loadAsync(url)).scene;
   if (!isKitModel(name)) attachSharedTextures(root); // a copied .gltf's pictures (5.5f)
-  return livenCamera(name, livenScreen(name, flattenModel(root))); // a screen's display gets its moving picture (5.5d); a camera sweeps (5.5g)
+  return flatOnFloor(name, livenCamera(name, livenScreen(name, flattenModel(root)))); // a screen's display gets its moving picture (5.5d); a camera sweeps (5.5g)
+}
+
+/** The kit's floor decals (MegaKit's floor numbers): stickers lying on the floor. */
+const floorDecalPattern = /^prop-decal-/;
+
+/**
+ * A floor decal is drawn pulled toward the camera, as the markings are (5.5g follow-up 2): a tile patch is pulled too, so
+ * it does not flicker on the floor, and seen at a low angle from afar that pull hid a decal lying just above it.
+ */
+function flatOnFloor(name: string, model: LoadedModel): LoadedModel {
+  if (!floorDecalPattern.test(name)) return model;
+  for (const part of model.parts) for (const material of [part.material].flat()) Object.assign(material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  return model;
 }
 
 /**

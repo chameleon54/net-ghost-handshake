@@ -38,6 +38,8 @@ export const signDefs: readonly SignDef[] = [
   { name: 'sign-observation', style: 'zone', lines: ['Observation ring'] },
   { name: 'sign-high-voltage', style: 'hazard', lines: ['Danger', 'High voltage'] },
   { name: 'sign-corrosive', style: 'hazard', lines: ['Caution', 'Corrosive'] },
+  { name: 'sign-biohazard', style: 'hazard', lines: ['Danger', 'Biohazard'] },
+  { name: 'sign-chamber-sealed', style: 'notice', lines: ['Chamber sealed', 'while a test', 'is running'] },
   { name: 'sign-cold', style: 'hazard', lines: ['Caution', 'Very cold'] },
   { name: 'sign-gas', style: 'hazard', lines: ['Caution', 'Gas under', 'pressure'] },
   { name: 'sign-ppe', style: 'notice', lines: ['Lab coat and', 'eye protection', 'must be worn'] },
@@ -75,6 +77,8 @@ export const shapeDefs: readonly { name: string; label: string }[] = [
   { name: 'cable-drop', label: 'cable riser, rack top to the ceiling (1.42 m)' },
   { name: 'cable-cover', label: 'floor cable cover, 1 m' },
   { name: 'coolant-hose', label: 'coolant hose, tank to the test rig (2.95 m)' },
+  // 5.5g follow-up 2: the test rig's enclosure as a sealed containment test chamber.
+  { name: 'test-chamber', label: 'sealed test chamber (3 m by 5 m, 4 m high)' },
 ];
 
 /** The architecture pieces' sizes, metres (5.5f): the level's grid and doorways decide them. */
@@ -129,6 +133,10 @@ export const equipmentSizeM = {
   hoseLengthM: 2.95,
   hoseDeckAtM: 1.45,
   hoseDeckHeightM: 1,
+  /** The test rig's enclosure box (layout.md): 3 m across (x), 4 m high, 5 m long (z). */
+  chamberWidthM: 3,
+  chamberHeightM: 4,
+  chamberDepthM: 5,
 } as const;
 
 /** Every code model's name without the prefix: the shapes, then the signs. */

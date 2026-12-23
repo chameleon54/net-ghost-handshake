@@ -386,6 +386,7 @@ loadRapier()
     propSystem = new PropSystem(weaponEvents, levelData.dressing, levelModels, physics, level.collision);
     level.collision.setPropRay(propSystem.bulletRay);
     propsView = new PropsView(propSystem, dressingDrawing.slots);
+    bulletMarks.stickTo(propsView.surfaceHit); // holes land on the props' drawn surfaces and move with them
     carrier = new PropCarrier(propSystem);
     // Rook's and each enemy's capsule in the physics world: walking into a prop shoves it.
     rookMover = propSystem.addMover(playerConfig.capsuleRadiusM, playerConfig.heightM, 'player');
@@ -667,6 +668,7 @@ const loop = new Loop(
       propSystem.update(stepSec);
     }
     propsView?.update();
+    bulletMarks.update();
     life.update(stepSec);
     propFx.update(stepSec);
     casings.update(stepSec);

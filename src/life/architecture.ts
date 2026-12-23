@@ -20,7 +20,7 @@ export const solid = (colour: string | number, metal = 0.2, rough = 0.7) => new 
 export const labMaterial = (name: string, fallback: string): THREE.Material => (typeof document === 'undefined' ? solid(fallback, 0.05, 0.9) : texturedMaterial(name));
 
 /** A light that is always on, or plays a pattern (src/life/life.ts), unlit by the scene. */
-function glow(colour: number, blink: Blink): THREE.MeshBasicMaterial {
+export function glow(colour: number, blink: Blink): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({ color: colour });
   material.userData.blink = blink;
   material.userData.phase = 0;

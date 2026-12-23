@@ -112,4 +112,13 @@ describe('equipment and services made in code (5.5g follow-up, decision 304)', (
     expect(size('coolant-hose').x).toBeGreaterThanOrEqual(equipmentSizeM.hoseLengthM);
     expect(size('coolant-hose').x).toBeLessThan(equipmentSizeM.hoseLengthM + 0.1);
   });
+
+  it('the test chamber is exactly the rig enclosure box, and the level puts it there (5.5g follow-up 2)', () => {
+    const chamber = size('test-chamber');
+    expect(chamber.x).toBeCloseTo(equipmentSizeM.chamberWidthM, 5);
+    expect(chamber.y).toBeCloseTo(equipmentSizeM.chamberHeightM, 5);
+    expect(chamber.z).toBeCloseTo(equipmentSizeM.chamberDepthM, 5);
+    const enclosure = chamberLevel.boxes.find((b) => b.model === 'code:test-chamber');
+    expect([enclosure?.widthM, enclosure?.heightM, enclosure?.depthM]).toEqual([equipmentSizeM.chamberWidthM, equipmentSizeM.chamberHeightM, equipmentSizeM.chamberDepthM]);
+  });
 });
