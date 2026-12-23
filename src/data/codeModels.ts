@@ -68,6 +68,13 @@ export const shapeDefs: readonly { name: string; label: string }[] = [
   { name: 'cable-tray', label: 'cable tray, 3 m' },
   { name: 'door-frame', label: 'heavy door frame (2 m by 2.5 m doorway)' },
   { name: 'wall-fin', label: 'concrete wall fin' },
+  // Equipment and services (5.5g follow-up, decision 304), built in src/life/equipment.ts.
+  { name: 'gas-cylinder-store', label: 'gas cylinders in a steel cage (1.5 m cube)' },
+  { name: 'coolant-tank', label: 'coolant tank in a steel cage (1.4 m by 2.4 m high)' },
+  { name: 'cable-riser', label: 'cable riser, rig top to the ceiling (4.12 m)' },
+  { name: 'cable-drop', label: 'cable riser, rack top to the ceiling (1.42 m)' },
+  { name: 'cable-cover', label: 'floor cable cover, 1 m' },
+  { name: 'coolant-hose', label: 'coolant hose, tank to the test rig (2.95 m)' },
 ];
 
 /** The architecture pieces' sizes, metres (5.5f): the level's grid and doorways decide them. */
@@ -97,9 +104,31 @@ export const architectureSizeM = {
   doorHeightM: 2.5,
   frameM: 0.2,
   frameDepthM: 0.42,
+  /** The frame stands this far clear of the doorway's sides and top, so no face of it lies on the wall's (they flickered). */
+  frameClearM: 0.01,
   finWidthM: 0.6,
   finHeightM: 4,
   finDepthM: 0.25,
+} as const;
+
+/** The equipment and services' sizes, metres (5.5g follow-up): each matches the box or the gap it is made for. */
+export const equipmentSizeM = {
+  /** The gas cylinder store's box. */
+  gasStoreM: 1.5,
+  /** The coolant tank's box: 1.4 m square, 2.4 m high. */
+  tankWidthM: 1.4,
+  tankHeightM: 2.4,
+  /** From the test rig's top (4 m) up to the hall's ceiling cable trays (8.12 m: their rods meet the ribs at 8.5 m). */
+  riserM: 4.12,
+  /** From the server racks' top (6.7 m) up to the same trays. */
+  dropM: 1.42,
+  /** A floor cable cover's length and width. */
+  coverLengthM: 1,
+  coverWidthM: 0.3,
+  /** The coolant hose: from the tank's side to the rig's west face, over the 1 m rig deck whose edge is 1.45 m along. */
+  hoseLengthM: 2.95,
+  hoseDeckAtM: 1.45,
+  hoseDeckHeightM: 1,
 } as const;
 
 /** Every code model's name without the prefix: the shapes, then the signs. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { architectureSizeM } from '../src/data/codeModels';
+import { architectureSizeM, equipmentSizeM } from '../src/data/codeModels';
 import { chamberLevel } from '../src/data/chamber';
 import { checkLevel, levelToJson, type LevelData, type LevelMarking } from '../src/level/levelData';
 import { pickAt } from '../src/level/levelEdit';
@@ -29,12 +29,12 @@ const level = (): LevelData => ({
 });
 
 describe('architecture made in code', () => {
-  it('a door frame leaves its whole doorway clear (2 m by 2.5 m): nothing narrows a door', () => {
-    const { doorWidthM, doorHeightM } = architectureSizeM;
+  it('a door frame leaves its whole doorway clear (2 m by 2.5 m) and stands clear of its sides (no flicker)', () => {
+    const { doorWidthM, doorHeightM, frameClearM } = architectureSizeM;
     for (const part of buildCodeModel('code:door-frame').parts) {
       const position = part.geometry.getAttribute('position');
       for (let i = 0; i < position.count; i++) {
-        const inside = Math.abs(position.getX(i)) < doorWidthM / 2 - 1e-6 && position.getY(i) < doorHeightM - 1e-6;
+        const inside = Math.abs(position.getX(i)) < doorWidthM / 2 + frameClearM - 1e-6 && position.getY(i) < doorHeightM + frameClearM - 1e-6;
         expect(inside, `a corner at ${position.getX(i)}, ${position.getY(i)}`).toBe(false);
       }
     }
@@ -91,5 +91,25 @@ describe('the chamber (5.5f)', () => {
     const upper = chamberLevel.boxes.filter((box) => box.kind === 'wall' && (box.yM ?? 0) >= 2.5 && /^(north|south|east|west)-wall/.test(box.id));
     expect(upper.length).toBeGreaterThan(0);
     expect(upper.every((box) => box.material === 'concrete')).toBe(true);
+  });
+});
+
+describe('equipment and services made in code (5.5g follow-up, decision 304)', () => {
+  const size = (name: string) => buildCodeModel(`code:${name}`).bounds.getSize(new Vector3());
+
+  it('the gas store and the coolant tank are exactly their boxes, so they draw at scale 1 and what is seen is what is hit', () => {
+    const gas = size('gas-cylinder-store');
+    for (const side of [gas.x, gas.y, gas.z]) expect(side).toBeCloseTo(equipmentSizeM.gasStoreM, 5);
+    const tank = size('coolant-tank');
+    expect(tank.x).toBeCloseTo(equipmentSizeM.tankWidthM, 5);
+    expect(tank.z).toBeCloseTo(equipmentSizeM.tankWidthM, 5);
+    expect(tank.y).toBeCloseTo(equipmentSizeM.tankHeightM, 5);
+  });
+
+  it('the risers reach from the rig and the racks to the ceiling trays, and the hose spans tank to rig', () => {
+    expect(size('cable-riser').y).toBeCloseTo(equipmentSizeM.riserM, 5);
+    expect(size('cable-drop').y).toBeCloseTo(equipmentSizeM.dropM, 5);
+    expect(size('coolant-hose').x).toBeGreaterThanOrEqual(equipmentSizeM.hoseLengthM);
+    expect(size('coolant-hose').x).toBeLessThan(equipmentSizeM.hoseLengthM + 0.1);
   });
 });

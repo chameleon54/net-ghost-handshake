@@ -50,13 +50,17 @@ export const photoReads = {
 
 /**
  * Makes a material's photos hide their repeat. The pictures in `reads` must all repeat every `tileM` metres; the slow
- * variation follows the first one's picture coordinates.
+ * variation follows the first one's picture coordinates. `detail` (a photo surface under a drawn picture, 5.5g follow-up):
+ * how much the photo's own light and dark (its roughness, against the picture's average) shows in the colour, so plaster
+ * or concrete reads in the paint and not only in the light.
  */
-export function breakRepetition(material: THREE.MeshStandardMaterial, tileM: readonly [number, number], reads: readonly string[] = photoReads.all): void {
+export function breakRepetition(material: THREE.MeshStandardMaterial, tileM: readonly [number, number], reads: readonly string[] = photoReads.all, detail = 0): void {
   const uv = (reads[0] ?? 'map, vMapUv').split(', ')[1];
   material.onBeforeCompile = (shader) => {
     let fragment = shader.fragmentShader.replace('#include <common>', `#include <common>\n${helpers(tileM)}`);
-    fragment = fragment.replace('#include <map_fragment>', `#include <map_fragment>\n  diffuseColor.rgb *= surfaceVariation(${uv});`);
+    // the smallest picture level (lod 10 of a 1024 px picture) is its average, so the detail brightens and darkens round 1
+    const photo = detail > 0 ? ` * (1.0 + ${f(detail * 2)} * (untiled(roughnessMap, vRoughnessMapUv).g - textureLod(roughnessMap, vRoughnessMapUv, 10.0).g))` : '';
+    fragment = fragment.replace('#include <map_fragment>', `#include <map_fragment>\n  diffuseColor.rgb *= surfaceVariation(${uv})${photo};`);
     for (const chunk of ['map_fragment', 'normal_fragment_maps', 'roughnessmap_fragment', 'metalnessmap_fragment']) {
       // the pieces are written out here (three fills in the rest later) so their picture reads can be swapped
       fragment = fragment.replace(`#include <${chunk}>`, (THREE.ShaderChunk as Record<string, string>)[chunk]);
@@ -64,6 +68,6 @@ export function breakRepetition(material: THREE.MeshStandardMaterial, tileM: rea
     for (const read of reads) fragment = fragment.replaceAll(`texture2D( ${read} )`, `untiled( ${read} )`);
     shader.fragmentShader = fragment;
   };
-  material.customProgramCacheKey = () => `untiled-${tileM.join('x')}-${reads.length}`;
+  material.customProgramCacheKey = () => `untiled-${tileM.join('x')}-${reads.length}-${detail}`;
 }
 

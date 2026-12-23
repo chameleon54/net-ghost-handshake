@@ -14,10 +14,10 @@ import type { Blink } from './codeModels';
 type Part = LoadedModel['parts'][number];
 
 /** A plain surface. */
-const solid = (colour: string | number, metal = 0.2, rough = 0.7) => new THREE.MeshStandardMaterial({ color: colour, roughness: rough, metalness: metal });
+export const solid = (colour: string | number, metal = 0.2, rough = 0.7) => new THREE.MeshStandardMaterial({ color: colour, roughness: rough, metalness: metal });
 
 /** One of the lab's materials (src/data/materials.ts) in the browser, so a fin matches the concrete walls; a plain colour in tests. */
-const labMaterial = (name: string, fallback: string): THREE.Material => (typeof document === 'undefined' ? solid(fallback, 0.05, 0.9) : texturedMaterial(name));
+export const labMaterial = (name: string, fallback: string): THREE.Material => (typeof document === 'undefined' ? solid(fallback, 0.05, 0.9) : texturedMaterial(name));
 
 /** A light that is always on, or plays a pattern (src/life/life.ts), unlit by the scene. */
 function glow(colour: number, blink: Blink): THREE.MeshBasicMaterial {
@@ -29,16 +29,16 @@ function glow(colour: number, blink: Blink): THREE.MeshBasicMaterial {
 }
 
 /** A box `w` x `h` x `d` with its middle at (x, y, z). */
-const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+export const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
 /** A cylinder along x, radius `r`, `length` long, its middle at (x, y, z). */
-const pipe = (r: number, length: number, x: number, y: number, z: number) => new THREE.CylinderGeometry(r, r, length, 12).rotateZ(Math.PI / 2).translate(x, y, z);
+export const pipe = (r: number, length: number, x: number, y: number, z: number) => new THREE.CylinderGeometry(r, r, length, 12).rotateZ(Math.PI / 2).translate(x, y, z);
 
 /**
  * Picture coordinates in metres, projected along each face's facing (as src/level/greybox.ts gives box faces), so a lab
  * material repeats at its real size on a fin or a rib however long it is.
  */
-function metreUvs(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+export function metreUvs(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   const position = geometry.getAttribute('position');
   const normal = geometry.getAttribute('normal');
   const uv = new Float32Array(position.count * 2);
@@ -54,7 +54,7 @@ function metreUvs(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** Pieces that share one material, merged into one part. */
-function part(material: THREE.Material, ...pieces: THREE.BufferGeometry[]): Part {
+export function part(material: THREE.Material, ...pieces: THREE.BufferGeometry[]): Part {
   const geometry = pieces.length === 1 ? pieces[0] : mergeGeometries(pieces, false);
   if (!geometry) throw new Error('architecture pieces could not be merged');
   return { geometry, material };
@@ -154,10 +154,12 @@ function cableTray(): Part[] {
 
 /**
  * A heavy frame round a doorway (after the Black Mesa test labs): hazard-striped jambs and a dark steel head, a little
- * proud of the wall on both sides. Its opening is exactly the doorway's (2 m by 2.5 m), so nothing is narrowed.
+ * proud of the wall on both sides. Its opening is the doorway's (2 m by 2.5 m) and 1 cm more all round, so nothing is
+ * narrowed and none of its faces lies on the wall's end (two faces in one place flicker).
  */
 function doorFrame(): Part[] {
-  const { doorWidthM: opening, doorHeightM: high, frameM: frame, frameDepthM: depth } = architectureSizeM;
+  const { doorWidthM: door, doorHeightM: doorHigh, frameM: frame, frameDepthM: depth, frameClearM: clear } = architectureSizeM;
+  const [opening, high] = [door + clear * 2, doorHigh + clear];
   const jambX = opening / 2 + frame / 2;
   const jambs = part(labMaterial('hazard', palette.warning), metreUvs(box(frame, high, depth, -jambX, high / 2, 0)), metreUvs(box(frame, high, depth, jambX, high / 2, 0)));
   const head = part(solid(palette.darkMetal, 0.5, 0.5), box(opening + frame * 2, frame * 1.5, depth, 0, high + (frame * 1.5) / 2, 0));

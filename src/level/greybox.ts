@@ -107,11 +107,14 @@ export function boxPieces(box: RoomBox & { modelYawDeg?: number }): { material: 
 /** Gives the drawn material for a name from src/data/materials.ts (the game's textured ones, src/level/materials.ts). */
 export type MaterialFor = (name: string) => THREE.Material;
 
-/** A flat piece of floor, its picture coordinates in metres so floor materials repeat at real size. */
-function floorPlane(widthM: number, depthM: number): THREE.BufferGeometry {
+/**
+ * A flat piece of floor centred at (xM, zM), its picture coordinates the world's metres (x, and z turned round), so floor
+ * materials repeat at real size and a patch's tiles line up with the floor's round it.
+ */
+export function floorPlane(widthM: number, depthM: number, xM = 0, zM = 0): THREE.BufferGeometry {
   const plane = new THREE.PlaneGeometry(widthM, depthM).rotateX(-Math.PI / 2);
   const uv = plane.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * widthM, uv.getY(i) * depthM);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * widthM + xM - widthM / 2, uv.getY(i) * depthM - zM - depthM / 2);
   return plane;
 }
 
@@ -178,7 +181,7 @@ export function buildGreybox(
   for (const zone of floors) {
     const patch = materialFor ? materialFor(floorMaterial[zone.surface]).clone() : new THREE.MeshStandardMaterial({ color: surfaceTints[zone.surface] });
     Object.assign(patch, { polygonOffset: true, polygonOffsetFactor: -0.5, polygonOffsetUnits: -0.5 });
-    const mesh = new THREE.Mesh(floorPlane(zone.widthM, zone.depthM), patch);
+    const mesh = new THREE.Mesh(floorPlane(zone.widthM, zone.depthM, zone.xM, zone.zM), patch);
     mesh.position.set(zone.xM, 0.003, zone.zM);
     group.add(mesh);
   }

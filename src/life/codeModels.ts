@@ -5,6 +5,7 @@ import { codePrefix, signDefs, signSizeM, type SignDef } from '../data/codeModel
 import { palette } from '../data/materials';
 import type { LoadedModel } from '../level/models';
 import { architectureParts } from './architecture';
+import { equipmentParts } from './equipment';
 
 // Builds the models made in code (5.5d, decision 299): the catalogue is src/data/codeModels.ts. Each comes out as a
 // `LoadedModel`, the same as a model file, so the level draws it as instances, and the editor and the asset browser show it
@@ -286,6 +287,8 @@ export function buildCodeModel(levelName: string): LoadedModel {
   }
   const architecture = architectureParts(name);
   if (architecture) return finish(architecture);
+  const equipment = equipmentParts(name);
+  if (equipment) return finish(equipment);
   const def = signDefs.find((candidate) => candidate.name === name);
   if (!def) throw new Error(`There is no model made in code called "${name}"`);
   return finish(sign(def));

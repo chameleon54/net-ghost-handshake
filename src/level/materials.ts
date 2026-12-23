@@ -59,7 +59,7 @@ function addSurface(material: THREE.MeshStandardMaterial, surface: NonNullable<M
   for (const texture of [normalMap, roughnessMap]) texture.repeat.set(1 / surface.tileM, 1 / surface.tileM);
   Object.assign(material, { normalMap, roughnessMap, roughness: 1 });
   material.normalScale.setScalar(surfaceConfig.surfaceBumpScale);
-  breakRepetition(material, [surface.tileM, surface.tileM], photoReads.surface);
+  breakRepetition(material, [surface.tileM, surface.tileM], photoReads.surface, surfaceConfig.surfaceDetailAmount);
 }
 
 /**

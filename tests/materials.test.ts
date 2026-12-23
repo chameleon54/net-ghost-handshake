@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { RoomBox } from '../src/data/greyboxRoom';
 import { defaultMaterial, materialDef, materialDefs, materialNames, suggestMaterial } from '../src/data/materials';
-import { boxGeometry, boxPieces, buildGreybox, faceSizesM, frontFace } from '../src/level/greybox';
+import { boxGeometry, boxPieces, buildGreybox, faceSizesM, floorPlane, frontFace } from '../src/level/greybox';
 import { checkLevel, LevelError, levelToJson } from '../src/level/levelData';
 
 // The lab's materials (5.5c Part 1, decision 290): repeating at real size, a front face for equipment, drawn per material.
@@ -131,5 +131,20 @@ describe('the format (version 7)', () => {
   it('writes and reads a material; an unknown one is refused', () => {
     expect(checkLevel(JSON.parse(levelToJson(checkLevel(level({ material: 'rack-front' }))))).boxes[0].material).toBe('rack-front');
     expect(() => checkLevel(level({ material: 'gold' }))).toThrow(LevelError);
+  });
+});
+
+describe('floor patches line up with the floor (5.5g follow-up)', () => {
+  // Each corner's picture coordinates, keyed by its place in the world: a patch and the floor must agree wherever both are.
+  const uvAt = (geometry: THREE.BufferGeometry, xM: number, zM: number) => {
+    const [position, uv] = [geometry.getAttribute('position'), geometry.getAttribute('uv')];
+    return Array.from({ length: position.count }, (_, i) => ({ x: position.getX(i) + xM, z: position.getZ(i) + zM, u: uv.getX(i), v: uv.getY(i) }));
+  };
+
+  it('a corner of a patch has the picture coordinates the floor has at that spot', () => {
+    for (const { x, z, u, v } of [...uvAt(floorPlane(36.2, 31.2), 0, 0), ...uvAt(floorPlane(9, 13, 10.5, 0.5), 10.5, 0.5)]) {
+      expect(u).toBeCloseTo(x, 5);
+      expect(v).toBeCloseTo(-z, 5);
+    }
   });
 });
