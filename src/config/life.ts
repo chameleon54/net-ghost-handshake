@@ -25,4 +25,8 @@ export const lifeConfig = {
   alarmFlashSec: 1.2,
   /** A screen that is knocked this far from where the level puts it goes dark (decision 299, answer 6 a). */
   screenDarkAfterMoveM: 0.05,
+  /** Security cameras (5.5g, decision 303) turn this far each way from where they point, degrees. */
+  cameraSweepDeg: 35,
+  /** One sweep there and back takes this long, seconds. */
+  cameraSweepSec: 14,
 };

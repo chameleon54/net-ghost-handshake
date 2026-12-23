@@ -27,6 +27,8 @@ export const propTriangleBudget = 2000;
 export const maxTexturePx = 1024;
 /** All of the lab's models together (decision 286: 8 MB of the 30 MB needed to start a wave). */
 export const levelModelsBudgetBytes = 8_000_000;
+/** All shared pictures together (5.5f, decision 300: kit trim sheets and photo materials, at most 1024 px, as WebP; 8 MB since decision 303), bytes. */
+export const sharedTexturesBudgetBytes = 8_000_000;
 
 export const isKitModel = (name: string): boolean => name.startsWith(kitPrefix) && name.length > kitPrefix.length;
 /** A model name a level may use: a game file, a kit being tried, or a model made in code (5.5d, `code:<name>`). */

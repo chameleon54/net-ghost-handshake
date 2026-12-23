@@ -17,12 +17,12 @@ import { isModelName, modelTurnsDeg } from './modelFit';
  * (`modelFit`); version 7 (5.5c, decision 290) gives a box a `material`; version 8 (5.5c Part 2, decision 291) lets a box
  * be `open` and adds the `dressing` list; version 9 (decision 296) lets decoration be tilted (`tiltDeg`); version 10 (decision 297) adds the "fill" fit and
  * `modelOverM`; version 11 (5.5d, decision 299) lets decoration be a model made in code (`code:<name>`) and adds the
- * `markings` list. An older file still loads (a version 1 file gets the ids, one before 8 an empty
+ * `markings` list; version 12 (5.5f, decision 300) lets a marking be painted on a wall (`onWall`). An older file still loads (a version 1 file gets the ids, one before 8 an empty
  * dressing list) and is written back as the current version.
  */
-export const levelFormatVersion = 11;
+export const levelFormatVersion = 12;
 /** Every version this game reads. */
-const readableVersions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, levelFormatVersion];
+const readableVersions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, levelFormatVersion];
 
 /** A box in the level: a wall or a piece of equipment. `id` is unique in the level; `label` says what it is ("prep bench A"). */
 export interface LevelBox extends RoomBox {
@@ -90,6 +90,12 @@ export interface LevelMarking {
   widthM: number;
   depthM: number;
   yawDeg: number;
+  /**
+   * Painted on a wall instead of the floor (format version 12, 5.5f): standing upright, `widthM` across and `depthM` up,
+   * the middle of its bottom edge at (xM, yM, zM), its face turned `yawDeg` left from facing south (+z, as decoration's
+   * front: on the north wall 0, the south wall 180, the west wall 90, the east wall -90). Left out: on the floor.
+   */
+  onWall?: boolean;
 }
 
 /** Where something stands and which way it faces, in degrees (0 = north, -z; 90 = west: positive turns left, as the player's yaw). */
@@ -147,7 +153,7 @@ export interface LevelData {
   boxes: LevelBox[];
   /** Decoration (format version 8): drawn only. */
   dressing: LevelDressing[];
-  /** Floor markings (format version 11): drawn only. */
+  /** Markings (format version 11; on walls too since 12): drawn only. */
   markings: LevelMarking[];
   coverAdd: CoverPoint[];
   coverRemove: CoverRemoval[];
@@ -322,6 +328,7 @@ function readMarking(r: Reader, value: unknown, path: string): LevelMarking {
     widthM: r.number(o.widthM, `${path}.widthM`, 'positive'),
     depthM: r.number(o.depthM, `${path}.depthM`, 'positive'),
     yawDeg: r.number(o.yawDeg, `${path}.yawDeg`),
+    ...(r.flag(o.onWall, `${path}.onWall`) ? { onWall: true } : {}),
   };
 }
 

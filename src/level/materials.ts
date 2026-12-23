@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { materialDef, palette, type MaterialDef } from '../data/materials';
+import { surfaceConfig } from '../config/surfaces';
+import { sharedTexture, sharedTextureUrl } from './models';
+import { breakRepetition, photoReads } from './surfaceShader';
 
 // Draws the lab's materials (5.5c Part 1, decision 290) on small canvases when the game starts: no texture files, a few KB
 // of memory each. The list and the colours are in src/data/materials.ts. Each picture repeats every `tileM` metres,
@@ -21,6 +24,11 @@ export function texturedMaterial(name: string): THREE.Material {
   const known = drawn.get(name);
   if (known) return known;
   const def = materialDef(name) ?? materialDef('metal-panel')!;
+  const fromFiles = def.files && fileMaterial(def, def.files);
+  if (fromFiles) {
+    drawn.set(name, fromFiles);
+    return fromFiles;
+  }
   const texture = new THREE.CanvasTexture(picture(def));
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -34,7 +42,39 @@ export function texturedMaterial(name: string): THREE.Material {
     ...(def.glow ? { emissive: 0xffffff, emissiveMap: texture, emissiveIntensity: glowStrength } : {}),
   });
   material.name = def.name;
+  if (def.surface) addSurface(material, def.surface);
   drawn.set(name, material);
+  return material;
+}
+
+/**
+ * Lays a photo's bumps and roughness under a drawn material (5.5g). The photo's pictures are copies of the shared ones
+ * (same image, so no extra memory), because they repeat at another size here than in their own material.
+ */
+function addSurface(material: THREE.MeshStandardMaterial, surface: NonNullable<MaterialDef['surface']>): void {
+  const normal = sharedTexture(`tex-${surface.name}-normal`, 'normalMap');
+  const orm = sharedTexture(`tex-${surface.name}-orm`, 'roughnessMap');
+  if (!normal || !orm) return;
+  const [normalMap, roughnessMap] = [normal.clone(), orm.clone()];
+  for (const texture of [normalMap, roughnessMap]) texture.repeat.set(1 / surface.tileM, 1 / surface.tileM);
+  Object.assign(material, { normalMap, roughnessMap, roughness: 1 });
+  material.normalScale.setScalar(surfaceConfig.surfaceBumpScale);
+  breakRepetition(material, [surface.tileM, surface.tileM], photoReads.surface);
+}
+
+/**
+ * A material made from picture files (5.5f): colour, normal and ORM pictures, each repeating every `tileM` metres. Null if
+ * a picture is missing, so the drawn pattern stands in.
+ */
+function fileMaterial(def: MaterialDef, files: NonNullable<MaterialDef['files']>): THREE.MeshStandardMaterial | null {
+  const map = sharedTexture(`tex-${files.name}-color`, 'map');
+  const normalMap = sharedTexture(`tex-${files.name}-normal`, 'normalMap');
+  const orm = sharedTexture(`tex-${files.name}-orm`, 'roughnessMap'); // green holds roughness, blue metalness
+  if (!map || !normalMap || !orm) return null;
+  for (const texture of [map, normalMap, orm]) texture.repeat.set(1 / def.tileM[0], 1 / def.tileM[1]);
+  const material = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: surfaceConfig.metalnessUntilReflections, color: files.tint });
+  material.name = def.name;
+  breakRepetition(material, def.tileM, files.regular ? photoReads.regular : photoReads.all);
   return material;
 }
 
@@ -44,6 +84,7 @@ export const madeMaterial = (name: string): THREE.Material | undefined => drawn.
 /** The material's picture as an image address, for the editor's Materials tab. */
 export function materialPictureUrl(name: string): string {
   const def = materialDef(name);
+  if (def?.files) return sharedTextureUrl(`tex-${def.files.name}-color`) ?? '';
   return def ? picture(def).toDataURL('image/png') : '';
 }
 

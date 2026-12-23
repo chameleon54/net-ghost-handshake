@@ -4,6 +4,7 @@ import { lifeConfig } from '../config/life';
 import { codePrefix, signDefs, signSizeM, type SignDef } from '../data/codeModels';
 import { palette } from '../data/materials';
 import type { LoadedModel } from '../level/models';
+import { architectureParts } from './architecture';
 
 // Builds the models made in code (5.5d, decision 299): the catalogue is src/data/codeModels.ts. Each comes out as a
 // `LoadedModel`, the same as a model file, so the level draws it as instances, and the editor and the asset browser show it
@@ -28,7 +29,7 @@ const colours = {
 const solid = (colour: string | number, metal = 0.2) => new THREE.MeshStandardMaterial({ color: colour, roughness: 0.7, metalness: metal });
 
 /** A light: drawn at full colour whatever the lighting (unlit), with the pattern src/life/life.ts plays on it. */
-function glow(colour: number, blink: Blink, phase = 0): THREE.MeshBasicMaterial {
+export function glow(colour: number, blink: Blink, phase = 0): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({ color: colour });
   material.userData.blink = blink;
   material.userData.phase = phase;
@@ -283,6 +284,8 @@ export function buildCodeModel(levelName: string): LoadedModel {
     case 'status-panel':
       return finish(statusLights(4, 3, [[colours.green, 'steady'], [colours.green, 'activity'], [colours.amber, 'slow'], [colours.green, 'steady'], [colours.red, 'quick'], [colours.green, 'activity']]));
   }
+  const architecture = architectureParts(name);
+  if (architecture) return finish(architecture);
   const def = signDefs.find((candidate) => candidate.name === name);
   if (!def) throw new Error(`There is no model made in code called "${name}"`);
   return finish(sign(def));

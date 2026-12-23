@@ -22,6 +22,11 @@ export type LevelItem = LevelBox | LevelSpot | LevelDressing | LevelMarking;
 
 /** A floor marking is picked as a slab this thick on its floor. */
 export const markingPickM = 0.03;
+
+/** A marking as the slab it is picked and outlined by: flat on its floor, or upright against its wall (5.5f). */
+export function markingSlab(marking: LevelMarking): LevelMarking & { heightM: number } {
+  return marking.onWall ? { ...marking, depthM: markingPickM, heightM: marking.depthM } : { ...marking, heightM: markingPickM };
+}
 /** What a new marking from the panel starts as: a strip of hazard tape 2 m long. */
 export const newMarking = { kind: 'hazard-tape', widthM: 2, depthM: 0.1, yawDeg: 0 } as const;
 
@@ -76,7 +81,7 @@ export function pickAt(level: LevelData, origin: Vec3, dir: Vec3, size?: Dressin
       bestM = m;
     }
   }
-  for (const marking of level.markings) consider(marking.id, rayTurnedBoxM(origin, dir, { ...marking, heightM: markingPickM }));
+  for (const marking of level.markings) consider(marking.id, rayTurnedBoxM(origin, dir, markingSlab(marking)));
   const marker = (spot: LevelSpot) => {
     const [min, max] = markerBounds(spot);
     return rayBoxM(origin, dir, min, max);

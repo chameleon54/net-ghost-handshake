@@ -1,25 +1,117 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { surfaceConfig } from '../config/surfaces';
 import { codePrefix } from '../data/codeModels';
 import { buildCodeModel } from '../life/codeModels';
+import { livenCamera } from '../life/cameras';
 import { livenScreen } from '../life/screens';
+import type { SharedSlot } from './kitCopy';
 import type { LevelBox, LevelDressing } from './levelData';
 import { dressingMatrix, isKitModel, kitFilesUrl, kitPrefix, modelMatrices } from './modelFit';
 
 // Loads the models boxes are drawn with and draws them (5.5b, decision 287). The fitting maths is in modelFit.ts. A model
 // that cannot load never stops the game: its boxes are drawn grey as before, and the console names it.
 
+/**
+ * How a moving part turns (5.5d): round `axis` through `centre`, in model units. With `sweepDeg` (5.5g) it swings that far
+ * each way and back once per turn instead of going round.
+ */
+export interface Spin {
+  centre: THREE.Vector3;
+  axis: THREE.Vector3;
+  turnsPerSec: number;
+  sweepDeg?: number;
+}
+
 /** A model as loaded: its meshes flattened into its own space (so each part can be instanced), its bounds and its size. */
 export interface LoadedModel {
   /** `spin` (models made in code, 5.5d): the part turns round `axis` through `centre`, in model units (fan blades, a beacon's beam). */
-  parts: { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[]; spin?: { centre: THREE.Vector3; axis: THREE.Vector3; turnsPerSec: number } }[];
+  parts: { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[]; spin?: Spin }[];
   bounds: THREE.Box3;
   triangles: number;
 }
 
 /** The game's own model files, by path (empty until 5.5b Part 2 copies the chosen kit's pieces in). */
 const gameModelUrls = import.meta.glob<string>('../assets/models/*.glb', { query: '?url', import: 'default', eager: true });
+
+/** The shared pictures (5.5f, decision 300): trim sheets many models paint from, stored once each. */
+const sharedTextureUrls = import.meta.glob<string>('../assets/textures/*.webp', { query: '?url', import: 'default', eager: true });
+const sharedTextures = new Map<string, THREE.Texture>();
+/** Pictures of colour (the rest hold numbers: normals, roughness, metalness), which are stored in sRGB. */
+const colourSlots: readonly string[] = ['map', 'emissiveMap'];
+
+/** A shared picture's address, or undefined if there is no such file. */
+export const sharedTextureUrl = (name: string): string | undefined => sharedTextureUrls[`../assets/textures/${name}.webp`];
+
+/**
+ * A shared picture, loaded once per kind of use; null if there is no such file. Marked so freeing a model keeps it. Also
+ * used by the materials made from picture files (src/level/materials.ts).
+ */
+export function sharedTexture(name: string, slot: string): THREE.Texture | null {
+  const url = sharedTextureUrl(name);
+  if (!url) return null;
+  const colour = colourSlots.includes(slot);
+  const key = `${name}|${colour}`;
+  let texture = sharedTextures.get(key);
+  if (!texture) {
+    texture = new THREE.TextureLoader().load(url);
+    texture.flipY = false; // glTF's picture coordinates start at the top
+    texture.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 4;
+    texture.userData.shared = true;
+    sharedTextures.set(key, texture);
+  }
+  return texture;
+}
+
+/**
+ * Puts the shared pictures back on a game model's materials (5.5f): each material names them in `userData.sharedMaps`
+ * (src/level/kitCopy.ts, `sharedMapsOf`). Browser only: tests read the files without drawing them.
+ */
+export function attachSharedTextures(root: THREE.Object3D): void {
+  if (typeof document === 'undefined') return;
+  root.traverse((object) => {
+    for (const material of [(object as THREE.Mesh).material ?? []].flat()) {
+      const maps = material.userData.sharedMaps as Record<string, string> | undefined;
+      if (!maps) continue;
+      for (const [slot, name] of Object.entries(maps)) {
+        const texture = sharedTexture(name, slot);
+        if (texture) (material as unknown as Record<string, THREE.Texture>)[slot] = texture;
+      }
+      // shortcut: metal shows black while nothing in the lab is there to reflect, so it is held down; remove with 5.6's reflections.
+      const standard = material as THREE.MeshStandardMaterial;
+      if (standard.metalness !== undefined) standard.metalness = Math.min(standard.metalness, surfaceConfig.metalnessUntilReflections);
+      material.needsUpdate = true;
+    }
+  });
+}
+
+/**
+ * A copy of a model with its pictures taken out and named instead (5.5f), for converting a .gltf: `maps` says which
+ * picture file each material uses (`sharedMapsOf`), `nameOf` gives a file's shared name. The model itself is not changed.
+ */
+export function withoutSharedTextures(model: LoadedModel, maps: Record<string, Partial<Record<SharedSlot, string>>>, nameOf: (file: string) => string): LoadedModel {
+  const copies = new Map<THREE.Material, THREE.Material>();
+  const strip = (material: THREE.Material): THREE.Material => {
+    const slots = maps[material.name];
+    if (!slots) return material;
+    let copy = copies.get(material);
+    if (!copy) {
+      copy = material.clone();
+      const named: Record<string, string> = {};
+      for (const [slot, file] of Object.entries(slots)) {
+        named[slot] = nameOf(file);
+        (copy as unknown as Record<string, THREE.Texture | null>)[slot] = null;
+      }
+      copy.userData = { ...copy.userData, sharedMaps: named };
+      copies.set(material, copy);
+    }
+    return copy;
+  };
+  return { ...model, parts: model.parts.map((part) => ({ ...part, material: Array.isArray(part.material) ? part.material.map(strip) : strip(part.material) })) };
+}
 
 /** Where a model's file is fetched from; null if there is no such file (a kit model outside the dev server, or a typo). */
 export function modelUrl(name: string): string | null {
@@ -51,7 +143,7 @@ export function disposeModel(model: LoadedModel): void {
     part.geometry.dispose();
     for (const material of [part.material].flat()) {
       if (material.userData.screen) continue; // a screen's picture is shared with the game's screens (5.5d)
-      for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture && !value.userData.shared) value.dispose(); // shared pictures stay (5.5f)
       material.dispose();
     }
   }
@@ -63,7 +155,8 @@ export async function loadModelOnce(name: string): Promise<LoadedModel> {
   const url = modelUrl(name);
   if (!url) throw new Error(`There is no model file for "${name}"`);
   const root = /\.obj$/i.test(url) ? await loadObj(url) : /\.fbx$/i.test(url) ? await loadFbx(url) : (await new GLTFLoader().loadAsync(url)).scene;
-  return livenScreen(name, flattenModel(root)); // a screen's display gets its moving picture (5.5d)
+  if (!isKitModel(name)) attachSharedTextures(root); // a copied .gltf's pictures (5.5f)
+  return livenCamera(name, livenScreen(name, flattenModel(root))); // a screen's display gets its moving picture (5.5d); a camera sweeps (5.5g)
 }
 
 /**
@@ -125,6 +218,7 @@ export function flattenModel(root: THREE.Object3D): LoadedModel {
     // Props never animate, and an instanced mesh has no morph weights: drawing one with morph targets throws and stops
     // the game (a Lab Assets extinguisher has one). So the model is kept in its rest shape.
     geometry.morphAttributes = {};
+    geometry.morphTargetsRelative = false; // goes with the morph targets just dropped (pieces are merged by material)
     geometry.applyMatrix4(mesh.matrixWorld);
     geometry.computeBoundingBox();
     model.bounds.union(geometry.boundingBox!);
@@ -132,7 +226,35 @@ export function flattenModel(root: THREE.Object3D): LoadedModel {
     model.triangles += (geometry.index?.count ?? geometry.getAttribute('position').count) / 3;
   });
   if (model.parts.length === 0) throw new Error('The file has no meshes');
+  model.parts = mergedByMaterial(model.parts);
   return model;
+}
+
+/**
+ * Pieces of a model that share one material, merged into one (5.5g): each part is drawn once per kind of model, so a model
+ * cut into 147 pieces of 5 materials (a kit's capsule) would cost 147 draws where 5 do. Pieces whose attributes differ,
+ * and pieces with several materials, stay apart.
+ */
+function mergedByMaterial(parts: LoadedModel['parts']): LoadedModel['parts'] {
+  const groups = new Map<string, LoadedModel['parts']>();
+  const kept: LoadedModel['parts'] = [];
+  const ids = new Map<THREE.Material, number>();
+  for (const part of parts) {
+    if (Array.isArray(part.material) || part.spin) {
+      kept.push(part);
+      continue;
+    }
+    if (!ids.has(part.material)) ids.set(part.material, ids.size);
+    const g = part.geometry;
+    const key = `${ids.get(part.material)}|${g.index ? 'indexed' : 'flat'}|${Object.keys(g.attributes).sort().join(',')}`;
+    groups.set(key, [...(groups.get(key) ?? []), part]);
+  }
+  for (const group of groups.values()) {
+    const merged = group.length > 1 ? mergeGeometries(group.map((part) => part.geometry), false) : null;
+    if (merged) kept.push({ geometry: merged, material: group[0].material });
+    else kept.push(...group);
+  }
+  return kept;
 }
 
 /**

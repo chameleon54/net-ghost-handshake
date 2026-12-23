@@ -216,6 +216,9 @@ const maxCopyBytes = maxLevelBytes + 32_000_000;
 /** "glTF", the first four bytes of every .glb. */
 const glbMagic = 0x46546c67;
 const modelsFolder = 'src/assets/models';
+/** Shared pictures (5.5f, decision 300): a converted .gltf's trim sheets, stored once each, shrunk, as WebP (assets.md). */
+const texturesFolder = 'src/assets/textures';
+const sharedTextureName = /^tex-[a-z0-9-]+$/;
 type KitCopyModule = typeof import('./src/level/kitCopy');
 type LevelDataModule = typeof import('./src/level/levelData');
 
@@ -239,15 +242,17 @@ function kits(): Plugin {
           if (body.length > maxCopyBytes) return answer(413, 'The level and its converted models are too big.');
           const environment = server.environments.ssr;
           if (!isRunnableDevEnvironment(environment)) return answer(500, 'The dev server cannot run the level checker.');
-          const { creditsWithCopies, needsConversion, planKitCopy } = await environment.runner.import<KitCopyModule>('/src/level/kitCopy.ts');
+          const { creditsWithCopies, needsConversion, planKitCopy, creditedPacks } = await environment.runner.import<KitCopyModule>('/src/level/kitCopy.ts');
           const { checkLevel, levelToJson } = await environment.runner.import<LevelDataModule>('/src/level/levelData.ts');
           const { levelSaveRequest } = await environment.runner.import<LevelSaveModule>('/src/level/levelSave.ts');
           let plan: ReturnType<typeof planKitCopy>;
           let converted: Record<string, string>;
+          let textures: Record<string, { from: string; data: string }>;
           try {
-            const sent = JSON.parse(body) as { level: unknown; converted?: Record<string, string> };
+            const sent = JSON.parse(body) as { level: unknown; converted?: Record<string, string>; textures?: Record<string, { from: string; data: string }> };
             plan = planKitCopy(checkLevel(sent.level));
             converted = sent.converted ?? {};
+            textures = sent.textures ?? {};
           } catch (error) {
             return answer(400, `The level does not pass the checker: ${String(error)}`);
           }
@@ -268,13 +273,30 @@ function kits(): Plugin {
             if (before && !before.equals(data)) return answer(409, `${copy.to}.glb already exists with different content (from another file of the same name): rename one first.`);
             written.set(copy.to, data);
           }
+          // Shared pictures: a tex- name, from a credited pack, WebP bytes (the editor shrinks them).
+          const pictures = new Map<string, Buffer>();
+          for (const [name, picture] of Object.entries(textures)) {
+            if (!sharedTextureName.test(name) || !creditedPacks.includes(picture.from.split('/')[0])) return answer(400, `Shared picture ${name} has a bad name or comes from a pack that is not credited.`);
+            const data = Buffer.from(picture.data, 'base64');
+            if (data.length < 12 || data.toString('latin1', 0, 4) !== 'RIFF' || data.toString('latin1', 8, 12) !== 'WEBP') return answer(400, `Shared picture ${name} is not a WebP picture.`);
+            pictures.set(name, data);
+          }
           mkdirSync(target, { recursive: true });
           for (const [name, data] of written) writeFileSync(join(target, `${name}.glb`), data);
+          if (pictures.size > 0) mkdirSync(join(server.config.root, texturesFolder), { recursive: true });
+          for (const [name, data] of pictures) writeFileSync(join(server.config.root, texturesFolder, `${name}.webp`), data);
           const creditsFile = join(server.config.root, 'CREDITS.md');
-          if (existsSync(creditsFile)) writeFileSync(creditsFile, creditsWithCopies(readFileSync(creditsFile, 'utf8'), plan.copies));
+          // Credited by where the picture really is (the MegaKit's models name them beside themselves; they are in Textures/).
+          const realPath = (from: string) => {
+            const named = resolve(root, from);
+            const found = existsSync(named) ? named : textureElsewhereInKit(root, named);
+            return found ? relative(root, found).split('\\').join('/') : from;
+          };
+          const pictureCopies = Object.entries(textures).map(([to, picture]) => ({ from: realPath(picture.from), to }));
+          if (existsSync(creditsFile)) writeFileSync(creditsFile, creditsWithCopies(creditsWithCopies(readFileSync(creditsFile, 'utf8'), plan.copies), pictureCopies, '.webp'));
           writeFileSync(join(server.config.root, levelsFolder, saved.fileName), saved.text);
           res.setHeader('content-type', 'application/json');
-          res.end(JSON.stringify({ copied: [...written.keys()], refused: plan.refused }));
+          res.end(JSON.stringify({ copied: [...written.keys(), ...[...pictures.keys()].map((name) => `${name}.webp`)], refused: plan.refused }));
         });
       });
       server.middlewares.use(kitListUrl, (_req, res) => {

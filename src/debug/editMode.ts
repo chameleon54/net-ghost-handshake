@@ -17,7 +17,7 @@ import {
   addEquipment,
   addMarker,
   addMarking,
-  markingPickM,
+  markingSlab,
   boxPresets,
   dressingBox,
   dressingLabel,
@@ -43,9 +43,9 @@ import {
   type Pick,
 } from '../level/levelEdit';
 import { applyHandleDrag, closestOnAxis, layoutGizmo, minBoxSizeM, pickHandle, ringAngle, type GizmoHandle } from '../level/gizmo';
-import { boxSizeFittedToModel, dressingMatrix, kitCopyUrl, kitListUrl, kitPrefix, maxTexturePx, modelMatrices, modelSizeM, propTriangleBudget, tiltedBounds } from '../level/modelFit';
-import { creditedPacks, gameModelName, modelUnitM, needsConversion } from '../level/kitCopy';
-import { drawsModel, loadModel, modelToGlb, type LoadedModel } from '../level/models';
+import { boxSizeFittedToModel, dressingMatrix, kitCopyUrl, kitFilesUrl, kitListUrl, kitPrefix, maxTexturePx, modelMatrices, modelSizeM, propTriangleBudget, tiltedBounds } from '../level/modelFit';
+import { creditedPacks, fbxPictureCandidates, gameModelName, isDirectXNormal, modelUnitM, needsConversion, sharedMapsOf, textureGameName, type SharedSlot } from '../level/kitCopy';
+import { drawsModel, loadModel, modelToGlb, withoutSharedTextures, type LoadedModel } from '../level/models';
 import { normalYawDeg } from '../level/boxShape';
 import { levelNameHeader, levelSaveUrl } from '../level/levelSave';
 import { Navigation } from '../level/navigation';
@@ -498,19 +498,29 @@ export class EditMode {
    */
   private async copyKitModels(): Promise<void> {
     try {
-      // FBX files from credited packs are converted to .glb here first (decision 295); the dev server writes those bytes.
+      // FBX and glTF files from credited packs are converted to .glb here first (decisions 295 and 300); the dev server
+      // writes those bytes. A glTF's pictures are taken out and sent once each, shrunk, as shared pictures (5.5f); so are an
+      // FBX's PBR pictures (5.5g), its DirectX normal maps flipped.
       const converted: Record<string, string> = {};
-      const fbx = new Set([...this.data.boxes, ...this.data.dressing].map((item) => item.model ?? '').filter((model) => model.startsWith(kitPrefix) && needsConversion(model)));
-      for (const model of fbx) {
+      const textures: Record<string, { from: string; data: string }> = {};
+      const toConvert = new Set([...this.data.boxes, ...this.data.dressing].map((item) => item.model ?? '').filter((model) => model.startsWith(kitPrefix) && needsConversion(model)));
+      for (const model of toConvert) {
         const path = model.slice(kitPrefix.length);
         if (!creditedPacks.includes(path.split('/')[0])) continue; // refused by the copy plan, with the reason
         this.message = `converting ${path}...`;
-        const bytes = new Uint8Array(await modelToGlb(await loadModel(model)));
-        let text = '';
-        for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-        converted[path] = btoa(text);
+        let loaded = await loadModel(model);
+        const folder = path.split('/').slice(0, -1).join('/');
+        let maps: Record<string, Partial<Record<SharedSlot, string>>> = {};
+        if (/\.gltf$/i.test(path)) maps = sharedMapsOf(await (await fetch(kitFileUrl(path))).json());
+        if (/\.fbx$/i.test(path)) ({ model: loaded, maps } = await fbxSharedPictures(loaded, folder));
+        loaded = withoutSharedTextures(loaded, maps, textureGameName);
+        for (const file of new Set(Object.values(maps).flatMap((slots) => Object.values(slots)))) {
+          const name = textureGameName(file);
+          if (!textures[name]) textures[name] = { from: `${folder}/${file}`, data: await shrunkWebpBase64(kitFileUrl(`${folder}/${file}`), isDirectXNormal(file)) };
+        }
+        converted[path] = base64(new Uint8Array(await modelToGlb(loaded)));
       }
-      const body = JSON.stringify({ level: this.data, converted });
+      const body = JSON.stringify({ level: this.data, converted, textures });
       const response = await fetch(kitCopyUrl, { method: 'POST', headers: { [levelNameHeader]: this.data.name, 'content-type': 'application/json' }, body });
       if (!response.ok) {
         this.message = `not copied: ${await response.text()}`;
@@ -684,7 +694,7 @@ export class EditMode {
       mesh.userData.sharedMaterial = true; // the kind's material is shared with the game's markings
       holder.add(mesh);
     }
-    if (selected) holder.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeometry({ ...marking, kind: 'prop', heightM: markingPickM })), new THREE.LineBasicMaterial({ color: colours.selected })));
+    if (selected) holder.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeometry({ ...markingSlab(marking), kind: 'prop' })), new THREE.LineBasicMaterial({ color: colours.selected })));
     return holder;
   }
 
@@ -972,6 +982,8 @@ export class EditMode {
       }
     } else if (where.list === 'markings' && ids.every((id) => locate(this.data, id)?.list === 'markings')) {
       this.fieldControllers.push(folder.add(values, 'kind', markingKinds).onChange((v: string) => set('kind', v)));
+      values.onWall = (item as LevelMarking).onWall ?? false;
+      this.fieldControllers.push(folder.add(values, 'onWall').name('on a wall (depthM is its height)').onChange((v: boolean) => set('onWall', v ? true : undefined)));
       for (const field of ['widthM', 'depthM']) this.fieldControllers.push(numberField(field, 0.05).onFinishChange((v: number) => set(field, Math.max(v, 0.01))));
       if (!many) {
         for (const field of ['xM', 'yM', 'zM']) number(field);
@@ -1017,7 +1029,7 @@ function describe(level: LevelData, pick: Pick, item: LevelBox | LevelSpot | Lev
   }
   if (list === 'markings') {
     const marking = item as LevelMarking;
-    return `floor marking ${marking.kind} [${marking.id}] ${at}, ${tidy('M', marking.widthM)} x ${tidy('M', marking.depthM)} m, ${tidy('M', marking.yM)} m up, turned ${tidy('Deg', marking.yawDeg)} deg`;
+    return `${marking.onWall ? 'wall' : 'floor'} marking ${marking.kind} [${marking.id}] ${at}, ${tidy('M', marking.widthM)} x ${tidy('M', marking.depthM)} m, ${tidy('M', marking.yM)} m up, turned ${tidy('Deg', marking.yawDeg)} deg`;
   }
   const facing = `facing ${tidy('Deg', (item as LevelSpot).yawDeg)} deg`;
   if (list === 'start') return `Rook's start ${at}, ${facing}`;
@@ -1079,4 +1091,72 @@ function disposeMesh(object: THREE.Object3D): void {
   const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
   if (Array.isArray(material)) material.forEach((m) => m.dispose());
   else material?.dispose();
+}
+
+/** A kit file's address on the dev server. */
+const kitFileUrl = (path: string): string => kitFilesUrl + path.split('/').map(encodeURIComponent).join('/');
+
+/** Bytes as base64 text, in slices (a spread of a whole model would overflow the call stack). */
+function base64(bytes: Uint8Array): string {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+/** Quality of the shrunk pictures (5.5f): high enough that normal maps keep their fine detail. */
+const sharedPictureQuality = 0.9;
+
+/**
+ * A kit picture shrunk to at most `maxTexturePx` and written as WebP (assets.md), as base64 (5.5f). Read without colour conversion,
+ * so normal and roughness maps keep their numbers. `flipGreen` turns a DirectX normal map into three.js's kind (5.5g).
+ */
+async function shrunkWebpBase64(url: string, flipGreen = false): Promise<string> {
+  const image = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const scale = Math.min(1, maxTexturePx / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+  const g = canvas.getContext('2d')!;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(image, 0, 0, canvas.width, canvas.height);
+  if (flipGreen) {
+    // a DirectX normal map: its green channel points down where three.js expects up
+    const pixels = g.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 1; i < pixels.data.length; i += 4) pixels.data[i] = 255 - pixels.data[i];
+    g.putImageData(pixels, 0, 0);
+  }
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/webp', sharedPictureQuality));
+  if (!blob) throw new Error(`could not shrink ${url}`);
+  return base64(new Uint8Array(await blob.arrayBuffer()));
+}
+
+/**
+ * An FBX model's PBR pictures as shared pictures (5.5g, decision 303): for each material painted from a colour picture named
+ * the PBR way, the pictures found beside it (`fbxPictureCandidates`; the dev server answers whether each exists), and the
+ * material swapped for a standard one so roughness, metalness and glow work once the game puts the pictures back. A model
+ * with no such picture comes back as it was.
+ */
+async function fbxSharedPictures(model: LoadedModel, folder: string): Promise<{ model: LoadedModel; maps: Record<string, Partial<Record<SharedSlot, string>>> }> {
+  const maps: Record<string, Partial<Record<SharedSlot, string>>> = {};
+  const swapped = new Map<THREE.Material, THREE.Material>();
+  const exists = async (file: string) => (await fetch(kitFileUrl(`${folder}/${file}`), { method: 'HEAD' })).ok;
+  for (const material of model.parts.flatMap((part) => [part.material].flat())) {
+    const source = ((material as THREE.MeshPhongMaterial).map?.image as HTMLImageElement | undefined)?.src;
+    if (!source || swapped.has(material)) continue;
+    const colourFile = decodeURIComponent(source.split('/').pop() ?? '');
+    const slots: Partial<Record<SharedSlot, string>> = {};
+    for (const [slot, files] of Object.entries(fbxPictureCandidates(colourFile)) as [SharedSlot, string[]][]) {
+      for (const file of files) {
+        if (!(await exists(file))) continue;
+        slots[slot] = file;
+        break;
+      }
+    }
+    if (!slots.map) continue;
+    const standard = new THREE.MeshStandardMaterial({ name: material.name, roughness: 1, metalness: slots.metalnessMap ? 1 : 0, emissive: slots.emissiveMap ? 0xffffff : 0x000000 });
+    swapped.set(material, standard);
+    maps[material.name] = slots;
+  }
+  const swap = (material: THREE.Material) => swapped.get(material) ?? material;
+  return { model: { ...model, parts: model.parts.map((part) => ({ ...part, material: Array.isArray(part.material) ? part.material.map(swap) : swap(part.material) })) }, maps };
 }

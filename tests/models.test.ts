@@ -264,3 +264,21 @@ describe('the committed level files', () => {
     });
   }
 });
+
+describe('pieces sharing a material are merged (5.5g, decision 303)', () => {
+  it('draws one part per material, keeping every triangle', () => {
+    const steel = new THREE.MeshStandardMaterial();
+    const paint = new THREE.MeshStandardMaterial();
+    const root = new THREE.Group();
+    for (const [x, material] of [[0, steel], [1, steel], [2, steel], [3, paint]] as const) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), material);
+      mesh.position.x = x;
+      root.add(mesh);
+    }
+    const model = flattenModel(root);
+    expect(model.parts).toHaveLength(2);
+    expect(model.triangles).toBe(4 * 12);
+    const steelPart = model.parts.find((part) => part.material === steel)!;
+    expect(steelPart.geometry.index!.count / 3).toBe(3 * 12);
+  });
+});

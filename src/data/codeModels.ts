@@ -58,7 +58,49 @@ export const shapeDefs: readonly { name: string; label: string }[] = [
   { name: 'eyewash', label: 'eyewash station' },
   { name: 'status-lights', label: 'status light strip (blinks)' },
   { name: 'status-panel', label: 'status light panel (blinks)' },
+  // The building's structure (5.5f, decision 300), built in src/life/architecture.ts.
+  { name: 'ceiling-coffers', label: 'coffered ceiling, 6 m square (hangs under the slab)' },
+  { name: 'truss', label: 'steel roof truss, 6 m' },
+  { name: 'pendant-light', label: 'hanging strip light' },
+  { name: 'pendant-light-flicker', label: 'hanging strip light, flickering' },
+  { name: 'duct', label: 'air duct, 3 m' },
+  { name: 'pipe-run', label: 'wall pipes, 3 m' },
+  { name: 'cable-tray', label: 'cable tray, 3 m' },
+  { name: 'door-frame', label: 'heavy door frame (2 m by 2.5 m doorway)' },
+  { name: 'wall-fin', label: 'concrete wall fin' },
 ];
+
+/** The architecture pieces' sizes, metres (5.5f): the level's grid and doorways decide them. */
+export const architectureSizeM = {
+  /** A ceiling square, its ribs' spacing, width and depth: the hall's 30 m by 24 m takes 5 by 4 squares. */
+  cofferM: 6,
+  cofferSpacingM: 2,
+  cofferRibM: 0.3,
+  cofferRibDepthM: 0.5,
+  trussLengthM: 6,
+  trussHeightM: 0.9,
+  lightLengthM: 1.5,
+  /** How far a light hangs below what holds it (the wires). */
+  lightDropM: 0.8,
+  ductLengthM: 3,
+  ductWidthM: 0.7,
+  ductHeightM: 0.45,
+  ductRodM: 0.4,
+  pipeLengthM: 3,
+  /** From the wall to the front of the pipes. */
+  pipeDepthM: 0.25,
+  trayLengthM: 3,
+  trayWidthM: 0.4,
+  trayRodM: 0.3,
+  /** The chamber's doorways (layout.md): 2 m wide, 2.5 m high, in 0.3 m walls. */
+  doorWidthM: 2,
+  doorHeightM: 2.5,
+  frameM: 0.2,
+  frameDepthM: 0.42,
+  finWidthM: 0.6,
+  finHeightM: 4,
+  finDepthM: 0.25,
+} as const;
 
 /** Every code model's name without the prefix: the shapes, then the signs. */
 export const codeModelNames: readonly string[] = [...shapeDefs.map((def) => def.name), ...signDefs.map((def) => def.name)];
@@ -73,6 +115,9 @@ export function codeModelLabel(name: string): string {
   return sign ? `${sign.style} sign: ${sign.lines.join(' ')}` : name;
 }
 
-/** Floor markings (5.5d, the level's `markings` list): hazard tape round equipment, walkway lines, keep-clear boxes. */
-export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear'] as const;
+/**
+ * Markings (5.5d, the level's `markings` list): hazard tape round equipment, walkway lines, keep-clear boxes; since 5.5f
+ * (decision 300) also paint on walls (a dark band, skirting) and grime (stains, leak streaks under pipes, scuffs, dust).
+ */
+export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear', 'wall-band', 'skirting', 'stain', 'leak', 'scuff', 'dust'] as const;
 export type MarkingKind = (typeof markingKinds)[number];

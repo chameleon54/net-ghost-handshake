@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { Box3, Matrix4, MeshBasicMaterial, PlaneGeometry, Vector3, type InstancedMesh } from 'three';
+import { Box3, BoxGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Vector3, type InstancedMesh } from 'three';
 import { lifeConfig } from '../src/config/life';
 import { codeModelNames, codePrefix, signDefs } from '../src/data/codeModels';
 import { checkLevel, levelToJson, type LevelData, type LevelDressing } from '../src/level/levelData';
 import { addMarking, listGroups, locate, markingsGroupName, moveBy, pickAt, remove } from '../src/level/levelEdit';
 import { propTriangleBudget } from '../src/level/modelFit';
-import { drawDressing, type LoadedModel } from '../src/level/models';
+import { drawDressing, flattenModel, type LoadedModel } from '../src/level/models';
+import { livenCamera } from '../src/life/cameras';
 import { buildCodeModel } from '../src/life/codeModels';
 import { blinkLevel, Life } from '../src/life/life';
 import { PropBody } from '../src/props/propBody';
@@ -118,5 +119,22 @@ describe('signs of life (5.5d)', () => {
     expect(moved.markings[1]).toMatchObject({ xM: -1, yM: 4.5 });
     expect(listGroups(moved, '').find((group) => group.name === markingsGroupName)?.entries.map((entry) => entry.id)).toEqual(['tape', added.pick]);
     expect(remove(moved, added.pick)!.markings.map((marking) => marking.id)).toEqual(['tape']);
+  });
+});
+
+describe('security cameras (5.5g, decision 303)', () => {
+  const box = () => new Mesh(new BoxGeometry(14, 28, 39), new MeshStandardMaterial());
+
+  it('sweep round their wall plate (the +z end) and get a blinking red light', () => {
+    const camera = livenCamera('prop-securitycamera', flattenModel(box()));
+    expect(camera.parts.every((part) => part.spin?.sweepDeg === lifeConfig.cameraSweepDeg)).toBe(true);
+    expect(camera.parts[0].spin!.centre.z).toBeCloseTo(19.5);
+    const light = camera.parts[camera.parts.length - 1].material as MeshBasicMaterial;
+    expect(light.userData.blink).toBe('slow');
+  });
+
+  it('leave other models alone', () => {
+    const model = flattenModel(box());
+    expect(livenCamera('prop-router', model)).toBe(model);
   });
 });

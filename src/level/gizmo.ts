@@ -1,6 +1,6 @@
 import { dirToWorld, worldBounds } from './boxShape';
 import type { LevelBox, LevelData } from './levelData';
-import { dressingBox, locate, markerHeightM, markerWidthM, markingPickM, moveMany, picked, rayBoxM, turnByMany, type Pick } from './levelEdit';
+import { dressingBox, locate, markerHeightM, markerWidthM, markingSlab, moveMany, picked, rayBoxM, turnByMany, type Pick } from './levelEdit';
 import type { LevelDressing, LevelMarking } from './levelData';
 
 // The maths of the editor's arrows and handles (milestone 5.2c, decision 285): where they are, which one the dot is aimed
@@ -115,7 +115,7 @@ export function selectionBounds(level: LevelData, ids: readonly Pick[]): { min: 
     } else if (list === 'dressing') {
       ({ min: lo, max: hi } = worldBounds(dressingBox(item as LevelDressing))); // its stand-in cube: the arrows only need a centre
     } else if (list === 'markings') {
-      ({ min: lo, max: hi } = worldBounds({ ...(item as LevelMarking), heightM: markingPickM }));
+      ({ min: lo, max: hi } = worldBounds(markingSlab(item as LevelMarking)));
     } else {
       lo = { x: item.xM - markerWidthM / 2, y: 0, z: item.zM - markerWidthM / 2 };
       hi = { x: item.xM + markerWidthM / 2, y: markerHeightM, z: item.zM + markerWidthM / 2 };

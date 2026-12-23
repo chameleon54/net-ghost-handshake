@@ -8,6 +8,8 @@ export interface GlbFacts {
   texturePx: number[];
   /** Pictures that are not PNG inside the file (their size is not read), or that live in another file (a .glb copied alone would lose them). */
   otherImages: string[];
+  /** The shared pictures its materials name (5.5f: `extras.sharedMaps`, put back when the game loads it). */
+  sharedMaps: string[];
 }
 
 interface GltfJson {
@@ -16,6 +18,7 @@ interface GltfJson {
   nodes?: { mesh?: number }[];
   images?: { uri?: string; bufferView?: number; mimeType?: string }[];
   bufferViews?: { byteOffset?: number; byteLength: number }[];
+  materials?: { extras?: { sharedMaps?: Record<string, string> } }[];
 }
 
 const glbMagic = 0x46546c67; // "glTF"
@@ -56,5 +59,6 @@ export function glbFacts(bytes: Uint8Array): GlbFacts {
     const start = binStart + (part.byteOffset ?? 0);
     texturePx.push(Math.max(view.getUint32(start + pngWidthAt, false), view.getUint32(start + pngWidthAt + 4, false)));
   });
-  return { triangles, texturePx, otherImages };
+  const sharedMaps = [...new Set((gltf.materials ?? []).flatMap((material) => Object.values(material.extras?.sharedMaps ?? {})))];
+  return { triangles, texturePx, otherImages, sharedMaps };
 }

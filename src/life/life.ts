@@ -21,6 +21,8 @@ interface Spinner {
   centre: THREE.Vector3;
   axis: THREE.Vector3;
   turnsPerSec: number;
+  /** A swinging part (a security camera): how far each way, degrees. */
+  sweepDeg?: number;
   /** Where in its turn it starts, so two fans side by side are out of step. */
   startTurn: number;
 }
@@ -89,7 +91,8 @@ export class Life {
     this.timeSec += dtSec;
     const t = this.timeSec;
     for (const spinner of this.spinners) {
-      const angle = (spinner.startTurn + t * spinner.turnsPerSec) * Math.PI * 2;
+      const turn = (spinner.startTurn + t * spinner.turnsPerSec) * Math.PI * 2;
+      const angle = spinner.sweepDeg === undefined ? turn : THREE.MathUtils.degToRad(spinner.sweepDeg) * Math.sin(turn);
       // Turned round its centre: move the centre to the origin, turn, move back; then placed as the piece is.
       this.turn.makeTranslation(spinner.centre.x, spinner.centre.y, spinner.centre.z);
       this.turn.multiply(this.step.makeRotationAxis(spinner.axis, angle));
