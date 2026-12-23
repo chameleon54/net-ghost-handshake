@@ -51,6 +51,9 @@ import type { NoiseKind } from './stealth/noise';
 import { BulletMarks } from './fx/bulletMarks';
 import { Tracers } from './fx/tracers';
 import { GlassFx } from './fx/glassFx';
+import { PropFx } from './fx/propFx';
+import { PropSystem } from './props/props';
+import { PropsView } from './props/propsView';
 import { ImpactSparks } from './fx/impactSparks';
 import { Exposure, type Glimpse } from './player/exposure';
 import { pistolConfig } from './config/pistol';
@@ -109,7 +112,8 @@ const levelFloor = levelLayout(levelData);
 // grey (and an open one stays solid), decoration whose model cannot load is not drawn.
 const levelModels = await loadLevelModels(levelData.boxes, levelData.dressing);
 const level = buildGreybox(levelData.boxes, levelFloor, new Set(modelledBoxes(levelData.boxes, levelModels)), texturedMaterial, openShapes(levelData.boxes, levelModels));
-const levelModelMeshes = [...drawBoxModels(levelData.boxes, levelModels), ...drawDressing(levelData.dressing, levelModels)];
+const dressingDrawing = drawDressing(levelData.dressing, levelModels);
+const levelModelMeshes = [...drawBoxModels(levelData.boxes, levelModels), ...dressingDrawing.meshes];
 if (levelModelMeshes.length > 0) level.group.add(...levelModelMeshes);
 level.boxMeshes.push(...levelModelMeshes); // hidden with the grey boxes while the editor draws its own copy
 scene.add(level.group);
@@ -357,6 +361,10 @@ const tracers = new Tracers(scene, weaponEvents);
 // Breakable glass (5.4): bullets and blasts crack and shatter panes; the effects show it, the sound and the noise follow.
 const glassSystem = new GlassSystem(weaponEvents, level, navigation);
 const glassFx = new GlassFx(scene, weaponEvents, level.glassMeshes);
+// Props that react to shots (5.5e): bullets and blasts push, topple and break the decoration; the view draws where it went.
+const propSystem = new PropSystem(weaponEvents, levelData.dressing, levelModels, level.collision);
+const propsView = new PropsView(propSystem, dressingDrawing.slots);
+const propFx = new PropFx(scene, weaponEvents);
 const impactSparks = new ImpactSparks(scene, weaponEvents);
 const barrelSmoke = new BarrelSmoke(scene, camera, viewmodel.muzzles.rifle);
 // Sound: the audio system starts from the Play click (browser rule); the weapon sounds listen to the weapon events.
@@ -491,6 +499,8 @@ function restart(): void {
   bulletMarks.clear();
   glassSystem.reset();
   glassFx.clear();
+  propSystem.reset();
+  propFx.clear();
   tracers.clear();
   impactSparks.clear();
   exposure.reset();
@@ -602,6 +612,9 @@ const loop = new Loop(
     tracers.update(stepSec);
     impactSparks.update(stepSec);
     glassFx.update(stepSec);
+    propSystem.update(stepSec);
+    propsView.update();
+    propFx.update(stepSec);
     casings.update(stepSec);
     weaponSounds.update(stepSec);
     audio.update(stepSec);

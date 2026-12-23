@@ -66,7 +66,7 @@ describe('the level data format (5.2)', () => {
     const noSpeakers: Partial<LevelData> = small();
     delete noSpeakers.speakers;
     expect(problemsOf(noSpeakers)).toEqual(['speakers must be a list']);
-    expect(problemsOf({ ...small(), formatVersion: 9 })).toEqual(['formatVersion must be one of 1, 2, 3, 4, 5, 6, 7, 8 (this game reads all of them)']);
+    expect(problemsOf({ ...small(), formatVersion: 11 })).toEqual(['formatVersion must be one of 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 (this game reads all of them)']);
   });
 
   it('keeps optional fields out unless the file has them, and rounds editing dust off distances', () => {
@@ -199,9 +199,9 @@ describe('ids and dragging (5.2b, decision 281)', () => {
     for (const spot of [old.start, ...old.dummies, ...old.spawns]) delete (spot as Partial<typeof spot>).id;
     old.boxes[0].id = 'spawn-1'; // a box already holds the name a spawn would get
     const checked = checkLevel(old);
-    expect(checked.formatVersion).toBe(8);
+    expect(checked.formatVersion).toBe(10);
     expect([checked.start.id, checked.dummies[0].id, checked.spawns[0].id]).toEqual(['start', 'dummy-1', 'spawn-2']);
-    expect(levelToJson(checked)).toContain('"formatVersion": 8');
+    expect(levelToJson(checked)).toContain('"formatVersion": 10');
   });
 
   it('two items with one id are a problem, boxes and markers alike', () => {

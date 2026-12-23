@@ -29,6 +29,8 @@ const clinkMinVolume = 0.2;
 const grenadeBounceMinGapSec = 0.05;
 const bounceSpeedForFullVolumeMps = 6;
 const bounceMinVolume = 0.25;
+const propShatterVolume = 0.5; // a flask is smaller than a window: quieter...
+const propShatterRate = 1.4; // ...and higher
 
 interface Scheduled {
   inSec: number;
@@ -130,6 +132,15 @@ export class WeaponSounds {
     // Glass (5.4): a crack for each bullet through a whole pane, the shatter when it breaks, both from where it was hit.
     events.on('glass:cracked', ({ position }) => this.player.play('glass-crack', { position, rate: this.rate(), note: 'glass cracks' }));
     events.on('glass:broken', ({ position }) => this.player.play('glass-break', { position, rate: this.rate(), note: 'glass shatters' }));
+    // Props (5.5e), with sounds the game already has until 7d: a thud when one lands (louder the faster), a small shatter for
+    // glassware. A paper stack bursting is quiet: the bullet's own impact covers it.
+    events.on('prop:landed', ({ position, speedMps }) => {
+      const volume = Math.min(Math.max(speedMps / bounceSpeedForFullVolumeMps, bounceMinVolume), 1);
+      this.player.play('land-soft', { position, volume, rate: this.rate(), note: 'a prop lands' });
+    });
+    events.on('prop:broken', ({ position, kind }) => {
+      if (kind === 'glass') this.player.play('glass-break', { position, volume: propShatterVolume, rate: this.rate() * propShatterRate, note: 'glassware shatters' });
+    });
     events.on('grenade:pin', () => this.play('grenade-pin'));
     events.on('grenade:thrown', () => this.play('grenade-throw'));
     events.on('grenade:bounced', ({ position, speedMps }) => {

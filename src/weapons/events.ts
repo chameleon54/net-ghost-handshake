@@ -109,6 +109,13 @@ export type WeaponEvents = {
   'glass:cracked': { pane: GlassPane; position: Vector3; hits: number };
   /** A pane shattered (5.4). `position` is where it was hit (a reused vector), `direction` the way the bullet or blast came from it. */
   'glass:broken': { pane: GlassPane; position: Vector3; direction: Vector3; by: 'player' | 'enemy' | 'blast' };
+  /** A piece of decoration hit the ground at `speedMps` (5.5e), at `position` (a reused vector). `by` set it moving. */
+  'prop:landed': { position: Vector3; speedMps: number; by: 'player' | 'enemy' | 'blast' };
+  /**
+   * Glassware shattered or a paper stack burst (5.5e) at `position` (a reused vector), flung along `direction`; `floorY`
+   * is the ground under it, where its pieces come to rest. The piece is gone until a restart.
+   */
+  'prop:broken': { position: Vector3; direction: Vector3; floorY: number; kind: 'glass' | 'paper'; by: 'player' | 'enemy' | 'blast' };
   /** A blast hurt the player by `damage` (the health system has already taken it). */
   'player:blast': { damage: number; distanceM: number };
   /** The player took damage; `health` is what is left. The screen effects (3.3) and PP's lines (phase 6) listen. */

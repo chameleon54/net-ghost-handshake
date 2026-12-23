@@ -6,7 +6,7 @@ import { buildGreybox } from '../src/level/greybox';
 import { modelUnitM, planKitCopy } from '../src/level/kitCopy';
 import { checkLevel, LevelError, levelToJson, type LevelBox, type LevelData } from '../src/level/levelData';
 import { addDressing, addEquipment, duplicateMany, listGroups, dressingGroupName, moveMany, pickAt, picked, removeMany, turnMany } from '../src/level/levelEdit';
-import { dressingMatrix, modelSizeM } from '../src/level/modelFit';
+import { dressingMatrix, modelSizeM, tiltedBounds } from '../src/level/modelFit';
 import { drawDressing, flattenModel, openShape, openShapes, type LoadedModel } from '../src/level/models';
 
 // 5.5c Part 2 (decision 291): decoration (the `dressing` list, drawn only) and open boxes (bullets and sight meet the
@@ -134,13 +134,29 @@ describe('decoration', () => {
     expect(modelSizeM(bounds, 0.01, 90)).toEqual({ widthM: expect.closeTo(0.2), heightM: expect.closeTo(0.5), depthM: expect.closeTo(0.62) });
   });
 
+  it('tilted (decision 296), lies on its side resting on its spot, and keeps the tilt in the file', () => {
+    const bounds = new THREE.Box3(new THREE.Vector3(-20, 0, -20), new THREE.Vector3(20, 80, 20)); // a stool, 0.8 m tall
+    const item = { xM: 2, yM: 0, zM: -3, yawDeg: 0, scale: 0.01, tiltDeg: 90 };
+    const drawn = bounds.clone().applyMatrix4(dressingMatrix(item, bounds));
+    expect(drawn.min.y).toBeCloseTo(0);
+    expect(drawn.max.y).toBeCloseTo(0.4); // its width is now its height
+    expect(drawn.max.x - drawn.min.x).toBeCloseTo(0.8);
+    expect(drawn.getCenter(new THREE.Vector3()).x).toBeCloseTo(2);
+    expect(modelSizeM(tiltedBounds(bounds, 90), 0.01)).toEqual({ widthM: expect.closeTo(0.8), heightM: expect.closeTo(0.4), depthM: expect.closeTo(0.4) });
+    const tilted = level({ dressing: [{ ...level().dressing[0], tiltDeg: 90 }] });
+    expect(checkLevel(JSON.parse(levelToJson(tilted))).dressing[0].tiltDeg).toBe(90);
+    expect(levelToJson(level({ dressing: [{ ...level().dressing[0], tiltDeg: 0 }] }))).not.toContain('tiltDeg'); // upright: left out
+  });
+
   it('is drawn as instances, and left out when its model did not load', () => {
     const model = shelvesModel();
     const two = [...level().dressing, { ...level().dressing[0], id: 'flask-2', xM: 1 }];
-    const meshes = drawDressing(two, new Map([['prop-flask', model]]));
+    const { meshes, slots } = drawDressing(two, new Map([['prop-flask', model]]));
     expect(meshes).toHaveLength(model.parts.length);
     expect(meshes[0].count).toBe(2);
-    expect(drawDressing(two, new Map())).toEqual([]);
+    expect(slots.map((slot) => slot?.index)).toEqual([0, 1]); // where each piece's copy is (5.5e)
+    expect(slots[1]!.meshes).toEqual(meshes);
+    expect(drawDressing(two, new Map())).toEqual({ meshes: [], slots: [null, null] });
   });
 
   it('takes its pack unit when placed: Lab Assets in centimetres, others in metres', () => {

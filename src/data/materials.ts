@@ -23,7 +23,7 @@ export const palette = {
 } as const;
 
 /** How a material's picture is drawn (src/level/materials.ts paints each). */
-export type Pattern = 'panels' | 'tiles' | 'plates' | 'plain' | 'stripes' | 'screen' | 'rack' | 'lockers' | 'fridge' | 'hood';
+export type Pattern = 'panels' | 'tiles' | 'plates' | 'plain' | 'stripes' | 'screen' | 'rack' | 'lockers' | 'fridge' | 'hood' | 'case' | 'cage' | 'cylinders';
 
 export interface MaterialDef {
   name: string;
@@ -56,6 +56,12 @@ export const materialDefs: readonly MaterialDef[] = [
   { name: 'lockers-front', label: 'lockers front', pattern: 'lockers', tileM: [0.5, 1.9], base: palette.metal, line: palette.metalLine, front: { rest: 'metal-panel' } },
   { name: 'fridge-front', label: 'fridge front', pattern: 'fridge', tileM: [0.8, 1.9], base: palette.labWhite, line: palette.labSeam, front: { rest: 'lab-wall' } },
   { name: 'hood-front', label: 'fume hood front', pattern: 'hood', tileM: [1.5, 2.2], base: palette.labWhite, line: palette.labSeam, front: { rest: 'lab-wall' } },
+  // Decision 296: the plain equipment of the first three zones. A case tile is one case, so a big box reads as a stack.
+  { name: 'flight-case', label: 'flight cases (stacked)', pattern: 'case', tileM: [0.75, 0.85], base: palette.darkMetal, line: palette.labSeam },
+  { name: 'sample-crate', label: 'plastic crates (stacked)', pattern: 'case', tileM: [1, 0.5], base: palette.labWhite, line: palette.metal },
+  { name: 'coolant-tank', label: 'tank in a steel cage', pattern: 'cage', tileM: [0.7, 0.6], base: palette.labWhite, line: palette.metal },
+  { name: 'gas-cage', label: 'gas cylinders behind bars', pattern: 'cylinders', tileM: [0.5, 1.5], base: palette.darkMetal, line: palette.metal },
+  { name: 'steel-plates', label: 'riveted steel plates', pattern: 'plates', tileM: [1, 1], base: palette.darkMetal, line: palette.metalLine },
 ];
 
 export const materialNames: readonly string[] = materialDefs.map((def) => def.name);

@@ -14,12 +14,13 @@ import { isModelName, modelTurnsDeg } from './modelFit';
  * a `group`; version 4 (5.5a, decision 286) lets a box be turned (`yawDeg`); version 5 (5.5b, decision 287) lets a box be
  * drawn as a model (`model`, `modelYawDeg`); version 6 (5.5b Part 2, decision 289) lets the model repeat along the box
  * (`modelFit`); version 7 (5.5c, decision 290) gives a box a `material`; version 8 (5.5c Part 2, decision 291) lets a box
- * be `open` and adds the `dressing` list. An older file still loads (a version 1 file gets the ids, one before 8 an empty
+ * be `open` and adds the `dressing` list; version 9 (decision 296) lets decoration be tilted (`tiltDeg`); version 10 (decision 297) adds the "fill" fit and
+ * `modelOverM`. An older file still loads (a version 1 file gets the ids, one before 8 an empty
  * dressing list) and is written back as the current version.
  */
-export const levelFormatVersion = 8;
+export const levelFormatVersion = 10;
 /** Every version this game reads. */
-const readableVersions = [1, 2, 3, 4, 5, 6, 7, levelFormatVersion];
+const readableVersions = [1, 2, 3, 4, 5, 6, 7, 8, 9, levelFormatVersion];
 
 /** A box in the level: a wall or a piece of equipment. `id` is unique in the level; `label` says what it is ("prep bench A"). */
 export interface LevelBox extends RoomBox {
@@ -35,8 +36,13 @@ export interface LevelBox extends RoomBox {
   model?: string;
   /** The model turned inside its box: 90, 180 or 270 degrees, positive left. Left out: 0. */
   modelYawDeg?: number;
-  /** "repeat": copies of the model side by side along the box's longest side (a counter unit along a bench). Left out: one copy, scaled evenly. */
-  modelFit?: 'repeat';
+  /**
+   * "repeat": copies of the model side by side along the box's longest side (a counter unit along a bench). "fill"
+   * (decision 297): the same, each copy stretched to fill the box exactly. Left out: one copy, scaled evenly.
+   */
+  modelFit?: 'repeat' | 'fill';
+  /** With "fill": how far the model rises above the box, metres (a sink's taps), so the box's top is its work top. Left out: 0. */
+  modelOverM?: number;
   /**
    * An open piece (5.5c Part 2): a model with gaps, such as shelves with no back. It still blocks walking and routes as its
    * box, but bullets, enemy sight and grenades meet the model's own triangles, so they pass its gaps; it is never cover.
@@ -58,6 +64,8 @@ export interface LevelDressing {
   yM: number;
   zM: number;
   yawDeg: number;
+  /** Rolled round the model's own front-to-back axis, degrees (90: on its side), resting on yM; left out: upright. */
+  tiltDeg?: number;
   scale: number;
   /** What it is ("flask"); left out: the model's name stands in. */
   label?: string;
@@ -235,7 +243,8 @@ function readBox(r: Reader, value: unknown, path: string): LevelBox {
   const group = r.optional(o.group, () => r.text(o.group, `${path}.group`));
   const model = r.optional(o.model, () => r.text(o.model, `${path}.model`));
   const modelYawDeg = r.optional(o.modelYawDeg, () => r.number(o.modelYawDeg, `${path}.modelYawDeg`));
-  const modelFit = r.optional(o.modelFit, () => r.oneOf(o.modelFit, `${path}.modelFit`, ['repeat'] as const));
+  const modelFit = r.optional(o.modelFit, () => r.oneOf(o.modelFit, `${path}.modelFit`, ['repeat', 'fill'] as const));
+  const modelOverM = r.optional(o.modelOverM, () => r.number(o.modelOverM, `${path}.modelOverM`, 'not negative'));
   const material = r.optional(o.material, () => r.oneOf(o.material, `${path}.material`, materialNames));
   const open = r.flag(o.open, `${path}.open`);
   if (model !== undefined && !isModelName(model)) r.problems.push(`${path}.model must be "prop-<name>" (a game model) or "kit:<folder>/<file>" (a kit being tried)`);
@@ -252,6 +261,7 @@ function readBox(r: Reader, value: unknown, path: string): LevelBox {
   if (model !== undefined) box.model = model;
   if (modelYawDeg) box.modelYawDeg = modelYawDeg; // 0 is left out
   if (modelFit !== undefined) box.modelFit = modelFit;
+  if (modelOverM !== undefined && modelOverM > 0) box.modelOverM = modelOverM;
   if (material !== undefined) box.material = material;
   if (open) box.open = true; // false is left out
   if (open && model === undefined) r.problems.push(`${path} is open but has no model (the model's shape is what bullets meet)`);
@@ -270,6 +280,8 @@ function readDressing(r: Reader, value: unknown, path: string): LevelDressing {
     yawDeg: r.number(o.yawDeg, `${path}.yawDeg`),
     scale: r.number(o.scale, `${path}.scale`, 'positive'),
   };
+  const tiltDeg = r.optional(o.tiltDeg, () => r.number(o.tiltDeg, `${path}.tiltDeg`));
+  if (tiltDeg !== undefined && tiltDeg !== 0) item.tiltDeg = tiltDeg;
   if (!isModelName(item.model)) r.problems.push(`${path}.model must be "prop-<name>" (a game model) or "kit:<folder>/<file>" (a kit being tried)`);
   const label = r.optional(o.label, () => r.text(o.label, `${path}.label`));
   const group = r.optional(o.group, () => r.text(o.group, `${path}.group`));

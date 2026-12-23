@@ -48,6 +48,13 @@ export class NoiseReporter {
     events.on('glass:broken', ({ position, by }) => {
       if (by !== 'enemy') this.at('glass-break', position, noiseConfig.glassBreakM);
     });
+    // Props (5.5e): a fall and a break are heard, unless an enemy's bullet caused them.
+    events.on('prop:landed', ({ position, by }) => {
+      if (by !== 'enemy') this.at('prop-fall', position, noiseConfig.propFallM);
+    });
+    events.on('prop:broken', ({ position, kind, by }) => {
+      if (by !== 'enemy') this.at('prop-break', position, kind === 'glass' ? noiseConfig.propGlassBreakM : noiseConfig.propPaperM);
+    });
   }
 
   private fromPlayer(kind: NoiseKind, radiusM: number): void {

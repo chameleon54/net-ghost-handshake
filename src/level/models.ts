@@ -153,29 +153,43 @@ export function modelledBoxes(boxes: readonly LevelBox[], models: ReadonlyMap<st
   return boxes.filter((box) => drawsModel(box) && models.has(box.model!));
 }
 
-/** Instanced meshes, one per part of each model, each part drawn at every matrix its model has. */
-function instanced(placed: Map<string, THREE.Matrix4[]>, models: ReadonlyMap<string, LoadedModel>): THREE.InstancedMesh[] {
-  const meshes: THREE.InstancedMesh[] = [];
+/** Instanced meshes, one per part of each model, each part drawn at every matrix its model has; by model name. */
+function instanced(placed: Map<string, THREE.Matrix4[]>, models: ReadonlyMap<string, LoadedModel>): Map<string, THREE.InstancedMesh[]> {
+  const meshes = new Map<string, THREE.InstancedMesh[]>();
   for (const [name, matrices] of placed) {
-    for (const part of models.get(name)!.parts) {
-      const mesh = new THREE.InstancedMesh(part.geometry, part.material, matrices.length);
-      matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere(); // over all the instances, so the whole set is culled correctly
-      meshes.push(mesh);
-    }
+    meshes.set(
+      name,
+      models.get(name)!.parts.map((part) => {
+        const mesh = new THREE.InstancedMesh(part.geometry, part.material, matrices.length);
+        matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere(); // over all the instances, so the whole set is culled correctly
+        return mesh;
+      }),
+    );
   }
   return meshes;
 }
 
+/** The decoration as drawn: its meshes, and for each piece of the level's list where its copy is (null: its model did not load). */
+export interface DressingDrawing {
+  meshes: THREE.InstancedMesh[];
+  /** Per piece: the meshes of its model's parts and its copy's number in each, so a moved piece can be drawn where it is (5.5e). */
+  slots: ({ meshes: THREE.InstancedMesh[]; index: number } | null)[];
+}
+
 /** The decoration drawn (5.5c Part 2): as instances, like the boxes' models, so twenty flasks cost what one costs. One whose model did not load is left out. */
-export function drawDressing(dressing: readonly LevelDressing[], models: ReadonlyMap<string, LoadedModel>): THREE.InstancedMesh[] {
+export function drawDressing(dressing: readonly LevelDressing[], models: ReadonlyMap<string, LoadedModel>): DressingDrawing {
   const placed = new Map<string, THREE.Matrix4[]>();
-  for (const item of dressing) {
+  const copies = dressing.map((item) => {
     const model = models.get(item.model);
-    if (model) placed.set(item.model, [...(placed.get(item.model) ?? []), dressingMatrix(item, model.bounds)]);
-  }
-  return instanced(placed, models);
+    if (!model) return null;
+    const matrices = placed.get(item.model) ?? [];
+    placed.set(item.model, matrices);
+    return { model: item.model, index: matrices.push(dressingMatrix(item, model.bounds)) - 1 };
+  });
+  const byModel = instanced(placed, models);
+  return { meshes: [...byModel.values()].flat(), slots: copies.map((copy) => copy && { meshes: byModel.get(copy.model)!, index: copy.index }) };
 }
 
 /** A geometry with only its positions and no index, so the pieces of the bullet shape all merge (mergeGeometries needs them alike). */
@@ -192,7 +206,7 @@ export function positionsOnly(geometry: THREE.BufferGeometry): THREE.BufferGeome
  */
 export function openShape(box: LevelBox, model: LoadedModel): THREE.BufferGeometry {
   const pieces: THREE.BufferGeometry[] = [];
-  for (const matrix of modelMatrices(box, model.bounds, box.modelYawDeg ?? 0, box.modelFit)) {
+  for (const matrix of modelMatrices(box, model.bounds, box.modelYawDeg ?? 0, box.modelFit, box.modelOverM)) {
     for (const part of model.parts) pieces.push(positionsOnly(part.geometry).applyMatrix4(matrix));
   }
   const merged = mergeGeometries(pieces, false);
@@ -210,7 +224,7 @@ export function drawBoxModels(boxes: readonly LevelBox[], models: ReadonlyMap<st
   const placed = new Map<string, THREE.Matrix4[]>();
   for (const box of modelledBoxes(boxes, models)) {
     const model = models.get(box.model!)!;
-    placed.set(box.model!, [...(placed.get(box.model!) ?? []), ...modelMatrices(box, model.bounds, box.modelYawDeg ?? 0, box.modelFit)]);
+    placed.set(box.model!, [...(placed.get(box.model!) ?? []), ...modelMatrices(box, model.bounds, box.modelYawDeg ?? 0, box.modelFit, box.modelOverM)]);
   }
-  return instanced(placed, models);
+  return [...instanced(placed, models).values()].flat();
 }

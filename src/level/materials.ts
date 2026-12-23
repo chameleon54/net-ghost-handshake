@@ -163,4 +163,39 @@ const painters: Record<MaterialDef['pattern'], Painter> = {
     g.fillRect(w * 0.5 - 2, h * 0.62, 4, h * 0.36); // two cupboard doors below
     edge(g, w, h, def.line, 5);
   },
+  case(g, w, h, def) {
+    g.fillStyle = def.base;
+    g.fillRect(0, 0, w, h);
+    edge(g, w, h, def.line, 8); // the metal trim round the case's edge
+    g.fillStyle = def.line;
+    const cap = Math.min(w, h) * 0.12; // corner caps
+    for (const [x, y] of [[0, 0], [w - cap, 0], [0, h - cap], [w - cap, h - cap]]) g.fillRect(x, y, cap, cap);
+    g.fillRect(0, h * 0.3, w, 4); // the lid's seam
+    for (const x of [0.25, 0.7]) g.fillRect(w * x, h * 0.25, w * 0.08, h * 0.12); // two latches across it
+    g.fillRect(w * 0.42, h * 0.6, w * 0.16, h * 0.05); // a handle
+  },
+  cage(g, w, h, def) {
+    g.fillStyle = def.base;
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = def.line; // the steel bars round a tank: a grid, one square per tile, its edges shared with the next
+    g.fillRect(0, 0, w, 6);
+    g.fillRect(0, 0, 6, h);
+    g.fillRect(w / 2 - 2, 0, 4, h);
+    g.fillRect(0, h / 2 - 2, w, 4);
+  },
+  cylinders(g, w, h, def) {
+    g.fillStyle = def.base;
+    g.fillRect(0, 0, w, h);
+    const shade = g.createLinearGradient(w * 0.15, 0, w * 0.85, 0); // light across the middle, so the cylinder looks round
+    shade.addColorStop(0, palette.metal);
+    shade.addColorStop(0.4, palette.labWhite);
+    shade.addColorStop(1, palette.metal);
+    g.fillStyle = shade;
+    g.fillRect(w * 0.15, h * 0.1, w * 0.7, h * 0.9); // one cylinder per tile
+    g.fillStyle = palette.warning; // its coloured shoulder
+    g.fillRect(w * 0.15, h * 0.1, w * 0.7, h * 0.08);
+    g.fillStyle = def.line; // the store's bars in front
+    for (const y of [0.35, 0.7]) g.fillRect(0, h * y, w, 5);
+    g.fillRect(0, 0, 4, h);
+  },
 };

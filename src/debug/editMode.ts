@@ -39,7 +39,7 @@ import {
   type Pick,
 } from '../level/levelEdit';
 import { applyHandleDrag, closestOnAxis, layoutGizmo, minBoxSizeM, pickHandle, ringAngle, type GizmoHandle } from '../level/gizmo';
-import { boxSizeFittedToModel, dressingMatrix, kitCopyUrl, kitListUrl, kitPrefix, maxTexturePx, modelMatrices, modelSizeM, propTriangleBudget } from '../level/modelFit';
+import { boxSizeFittedToModel, dressingMatrix, kitCopyUrl, kitListUrl, kitPrefix, maxTexturePx, modelMatrices, modelSizeM, propTriangleBudget, tiltedBounds } from '../level/modelFit';
 import { creditedPacks, gameModelName, modelUnitM, needsConversion } from '../level/kitCopy';
 import { drawsModel, loadModel, modelToGlb, type LoadedModel } from '../level/models';
 import { normalYawDeg } from '../level/boxShape';
@@ -171,7 +171,7 @@ export class EditMode {
       this.requestModel(item.model);
       return null;
     }
-    return modelSizeM(model.bounds, item.scale);
+    return modelSizeM(tiltedBounds(model.bounds, item.tiltDeg), item.scale);
   };
 
   constructor(private readonly parts: Parts) {
@@ -659,7 +659,7 @@ export class EditMode {
       return boxMesh(box, selected);
     }
     const holder = new THREE.Group();
-    for (const matrix of modelMatrices(box, model.bounds, box.modelYawDeg ?? 0, box.modelFit)) holder.add(...modelPartMeshes(model, matrix));
+    for (const matrix of modelMatrices(box, model.bounds, box.modelYawDeg ?? 0, box.modelFit, box.modelOverM)) holder.add(...modelPartMeshes(model, matrix));
     holder.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeometry(box)), new THREE.LineBasicMaterial({ color: selected ? colours.selected : colours.outline })));
     return holder;
   }
@@ -891,7 +891,8 @@ export class EditMode {
       values.surface = box.surface ?? 'default';
       values.glass = box.glass ?? false;
       values.group = box.group ?? '';
-      values.repeat = box.modelFit === 'repeat';
+      values.fit = box.modelFit ?? 'even';
+      values.modelOverM = tidy('modelOverM', box.modelOverM ?? 0);
       values.yawDeg = tidy('yawDeg', box.yawDeg ?? 0);
       if (!many) {
         this.fieldControllers.push(folder.add(values, 'label').onFinishChange((v: string) => set('label', v)));
@@ -899,7 +900,8 @@ export class EditMode {
       this.fieldControllers.push(folder.add(values, 'group').name('group (a folder in the list)').onFinishChange((v: string) => set('group', v.trim() === '' ? undefined : v.trim())));
       this.fieldControllers.push(folder.add(values, 'kind', ['prop', 'wall']).onChange((v: string) => set('kind', v)));
       this.fieldControllers.push(folder.add({ go: () => this.turnModels() }, 'go').name('Turn the model or front 90 deg in its box'));
-      this.fieldControllers.push(folder.add(values, 'repeat').name('Repeat the model along the long side').onChange((v: boolean) => set('modelFit', v ? 'repeat' : undefined)));
+      this.fieldControllers.push(folder.add(values, 'fit', ['even', 'repeat', 'fill']).name('model fit (fill: stretched to the box)').onChange((v: string) => set('modelFit', v === 'even' ? undefined : v)));
+      this.fieldControllers.push(numberField('modelOverM', 0.01).name('model rises above the box (m, fill)').onFinishChange((v: number) => set('modelOverM', v > 0 ? v : undefined)));
       this.fieldControllers.push(folder.add({ go: () => this.fitBoxesToModels() }, 'go').name('Fit the box to its model'));
       this.fieldControllers.push(folder.add({ go: () => this.clearModels() }, 'go').name('No model (grey box)'));
       if (!many) {
@@ -941,6 +943,8 @@ export class EditMode {
       if (!many) {
         for (const field of ['xM', 'yM', 'zM']) number(field);
         this.fieldControllers.push(numberField('yawDeg', 5).name('yawDeg (turned, left)').onFinishChange((v: number) => set('yawDeg', normalYawDeg(v))));
+        values.tiltDeg = tidy('tiltDeg', item.tiltDeg ?? 0);
+        this.fieldControllers.push(numberField('tiltDeg', 5).name('tiltDeg (rolled; 90: on its side)').onFinishChange((v: number) => set('tiltDeg', normalYawDeg(v) || undefined)));
       }
     } else if (!many) {
       number('xM');
@@ -978,7 +982,7 @@ function describe(level: LevelData, pick: Pick, item: LevelBox | LevelSpot | Lev
   }
   if (list === 'dressing') {
     const piece = item as LevelDressing;
-    return `decoration ${dressingLabel(piece)} [${piece.id}] (${piece.model}) ${at}, ${tidy('M', piece.yM)} m up, turned ${tidy('Deg', piece.yawDeg)} deg, scale ${piece.scale}`;
+    return `decoration ${dressingLabel(piece)} [${piece.id}] (${piece.model}) ${at}, ${tidy('M', piece.yM)} m up, turned ${tidy('Deg', piece.yawDeg)} deg${piece.tiltDeg ? `, tilted ${tidy('Deg', piece.tiltDeg)} deg` : ''}, scale ${piece.scale}`;
   }
   const facing = `facing ${tidy('Deg', (item as LevelSpot).yawDeg)} deg`;
   if (list === 'start') return `Rook's start ${at}, ${facing}`;

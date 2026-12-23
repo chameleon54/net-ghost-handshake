@@ -114,6 +114,26 @@ describe('repeating a model along its box (5.5b Part 2)', () => {
     expect(modelMatrices(desk, unit, 90, 'repeat')).toHaveLength(4);
   });
 
+  it('"fill" (decision 297) stretches the copies to the box exactly; the count keeps each near its own shape', () => {
+    const console2m: RoomBox = { kind: 'prop', xM: 0, zM: 0, widthM: 2, depthM: 1, heightM: 1 };
+    const counter = new THREE.Box3(new THREE.Vector3(-0.31, 0, -0.38), new THREE.Vector3(0.31, 0.7, 0.38)); // 0.62 x 0.7 x 0.76
+    const matrices = modelMatrices(console2m, counter, 0, 'fill');
+    expect(matrices).toHaveLength(2); // stretched about 1.37 across, a 0.62 unit is 0.85 long: 2 copies of 1 m
+    const corners = cornersInBox(console2m, matrices);
+    const span = (pick: (c: THREE.Vector3) => number) => [Math.min(...corners.map(pick)), Math.max(...corners.map(pick))];
+    expect(span((c) => c.x).map((v) => +v.toFixed(6))).toEqual([-1, 1]);
+    expect(span((c) => c.y).map((v) => +v.toFixed(6))).toEqual([0, 1]);
+    expect(span((c) => c.z).map((v) => +v.toFixed(6))).toEqual([-0.5, 0.5]);
+    // A sink's taps rise above: with modelOverM the whole model is 1.5 m tall, so its work top can sit at the box's 1 m.
+    const sinkTop = cornersInBox(console2m, modelMatrices(console2m, counter, 0, 'fill', 0.5)).map((c) => c.y);
+    expect(Math.max(...sinkTop)).toBeCloseTo(1.5);
+    // Turned a quarter inside a desk that runs along z, the unit's depth stretches across the desk's width.
+    const desk: RoomBox = { kind: 'prop', xM: 0, zM: 0, widthM: 0.8, depthM: 2.4, heightM: 1.1 };
+    const deskCorners = cornersInBox(desk, modelMatrices(desk, counter, 90, 'fill'));
+    expect(Math.max(...deskCorners.map((c) => c.x))).toBeCloseTo(0.4);
+    expect(Math.max(...deskCorners.map((c) => c.z))).toBeCloseTo(1.2);
+  });
+
   it('stacks up a tall box, each copy standing on the one below', () => {
     const cube = new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5));
     const tall: RoomBox = { kind: 'prop', xM: 0, zM: 0, widthM: 0.6, depthM: 0.6, heightM: 2.4, yM: 1 };
@@ -233,11 +253,12 @@ describe('the committed level files', () => {
   it('there are level files to check', () => expect(Object.keys(levelFiles).length).toBeGreaterThan(0));
   for (const [file, raw] of Object.entries(levelFiles)) {
     it(`${file} only uses game models that exist (a kit being tried must not be committed)`, () => {
-      for (const box of checkLevel(raw).boxes) {
-        if (box.model === undefined) continue;
-        expect(isKitModel(box.model), `${box.id} uses a kit file: ${box.model}`).toBe(false);
-        expect(gameModelPattern.test(box.model)).toBe(true);
-        expect(`../src/assets/models/${box.model}.glb` in gameModels, `${box.id}: src/assets/models/${box.model}.glb is missing`).toBe(true);
+      const level = checkLevel(raw);
+      for (const { id, model } of [...level.boxes, ...level.dressing]) { // decoration too (decision 296)
+        if (model === undefined) continue;
+        expect(isKitModel(model), `${id} uses a kit file: ${model}`).toBe(false);
+        expect(gameModelPattern.test(model)).toBe(true);
+        expect(`../src/assets/models/${model}.glb` in gameModels, `${id}: src/assets/models/${model}.glb is missing`).toBe(true);
       }
     });
   }
