@@ -38,6 +38,9 @@ export function texturedMaterial(name: string): THREE.Material {
   return material;
 }
 
+/** The material for a name if some box or floor already uses it, else undefined (src/life/life.ts animates only those). */
+export const madeMaterial = (name: string): THREE.Material | undefined => drawn.get(name);
+
 /** The material's picture as an image address, for the editor's Materials tab. */
 export function materialPictureUrl(name: string): string {
   const def = materialDef(name);
@@ -56,6 +59,22 @@ function picture(def: MaterialDef): HTMLCanvasElement {
   painters[def.pattern](g, canvas.width, canvas.height, def);
   pictures.set(def.name, canvas);
   return canvas;
+}
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The server units on a rack picture `w` by `h` pixels: each unit's slot and its status light (src/life/life.ts makes the lights blink). */
+export function rackUnits(w: number, h: number): { slot: Rect; light: Rect; accent: boolean }[] {
+  const rows = 14;
+  return Array.from({ length: rows }, (_, row) => {
+    const y = h * (0.04 + (row * 0.92) / rows);
+    return { slot: { x: w * 0.1, y, w: w * 0.8, h: h * 0.045 }, light: { x: w * 0.82, y: y + h * 0.012, w: w * 0.04, h: h * 0.02 }, accent: row % 3 === 0 };
+  });
 }
 
 type Painter = (g: CanvasRenderingContext2D, w: number, h: number, def: MaterialDef) => void;
@@ -123,13 +142,11 @@ const painters: Record<MaterialDef['pattern'], Painter> = {
   rack(g, w, h, def) {
     g.fillStyle = def.base;
     g.fillRect(0, 0, w, h);
-    const rows = 14; // server units, each with a slot and a status light
-    for (let row = 0; row < rows; row++) {
-      const y = h * (0.04 + (row * 0.92) / rows);
+    for (const unit of rackUnits(w, h)) {
       g.fillStyle = def.line;
-      g.fillRect(w * 0.1, y, w * 0.8, h * 0.045);
-      g.fillStyle = row % 3 === 0 ? palette.accent : palette.light;
-      g.fillRect(w * 0.82, y + h * 0.012, w * 0.04, h * 0.02);
+      g.fillRect(unit.slot.x, unit.slot.y, unit.slot.w, unit.slot.h);
+      g.fillStyle = unit.accent ? palette.accent : palette.light;
+      g.fillRect(unit.light.x, unit.light.y, unit.light.w, unit.light.h);
     }
     edge(g, w, h, palette.metal, 6);
   },

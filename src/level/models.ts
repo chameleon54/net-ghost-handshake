@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { codePrefix } from '../data/codeModels';
+import { buildCodeModel } from '../life/codeModels';
+import { livenScreen } from '../life/screens';
 import type { LevelBox, LevelDressing } from './levelData';
 import { dressingMatrix, isKitModel, kitFilesUrl, kitPrefix, modelMatrices } from './modelFit';
 
@@ -9,7 +12,8 @@ import { dressingMatrix, isKitModel, kitFilesUrl, kitPrefix, modelMatrices } fro
 
 /** A model as loaded: its meshes flattened into its own space (so each part can be instanced), its bounds and its size. */
 export interface LoadedModel {
-  parts: { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] }[];
+  /** `spin` (models made in code, 5.5d): the part turns round `axis` through `centre`, in model units (fan blades, a beacon's beam). */
+  parts: { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[]; spin?: { centre: THREE.Vector3; axis: THREE.Vector3; turnsPerSec: number } }[];
   bounds: THREE.Box3;
   triangles: number;
 }
@@ -46,6 +50,7 @@ export function disposeModel(model: LoadedModel): void {
   for (const part of model.parts) {
     part.geometry.dispose();
     for (const material of [part.material].flat()) {
+      if (material.userData.screen) continue; // a screen's picture is shared with the game's screens (5.5d)
       for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
       material.dispose();
     }
@@ -54,10 +59,11 @@ export function disposeModel(model: LoadedModel): void {
 
 /** Loads a model without keeping it (the editor's asset browser draws a picture of it, then frees it with `disposeModel`). */
 export async function loadModelOnce(name: string): Promise<LoadedModel> {
+  if (name.startsWith(codePrefix)) return buildCodeModel(name); // made in code (5.5d): no file
   const url = modelUrl(name);
   if (!url) throw new Error(`There is no model file for "${name}"`);
   const root = /\.obj$/i.test(url) ? await loadObj(url) : /\.fbx$/i.test(url) ? await loadFbx(url) : (await new GLTFLoader().loadAsync(url)).scene;
-  return flattenModel(root);
+  return livenScreen(name, flattenModel(root)); // a screen's display gets its moving picture (5.5d)
 }
 
 /**
@@ -153,6 +159,8 @@ export function modelledBoxes(boxes: readonly LevelBox[], models: ReadonlyMap<st
   return boxes.filter((box) => drawsModel(box) && models.has(box.model!));
 }
 
+const lit = new THREE.Color(1, 1, 1);
+
 /** Instanced meshes, one per part of each model, each part drawn at every matrix its model has; by model name. */
 function instanced(placed: Map<string, THREE.Matrix4[]>, models: ReadonlyMap<string, LoadedModel>): Map<string, THREE.InstancedMesh[]> {
   const meshes = new Map<string, THREE.InstancedMesh[]>();
@@ -162,6 +170,8 @@ function instanced(placed: Map<string, THREE.Matrix4[]>, models: ReadonlyMap<str
       models.get(name)!.parts.map((part) => {
         const mesh = new THREE.InstancedMesh(part.geometry, part.material, matrices.length);
         matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+        // A screen's display (5.5d) has a colour per copy: white shows its picture, black is a knocked-off screen gone dark.
+        if (!Array.isArray(part.material) && part.material.userData.screen) matrices.forEach((_, i) => mesh.setColorAt(i, lit));
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere(); // over all the instances, so the whole set is culled correctly
         return mesh;

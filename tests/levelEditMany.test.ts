@@ -20,6 +20,7 @@ const level = (): LevelData => ({
     { id: 'panel', label: 'core panel', kind: 'wall', xM: -4, zM: -4, widthM: 3, depthM: 0.3, heightM: 3, group: 'core' },
   ],
   dressing: [],
+  markings: [],
   coverAdd: [],
   coverRemove: [],
   acousticZones: [],
@@ -100,7 +101,7 @@ describe('the editor list and groups', () => {
   it('a version 2 file (no groups) still loads, and is written as the current version', () => {
     const old = { ...level(), formatVersion: 2 };
     for (const b of old.boxes) delete b.group;
-    expect(checkLevel(JSON.parse(JSON.stringify(old))).formatVersion).toBe(10);
+    expect(checkLevel(JSON.parse(JSON.stringify(old))).formatVersion).toBe(11);
   });
 });
 

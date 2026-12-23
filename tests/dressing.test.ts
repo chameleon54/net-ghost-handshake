@@ -81,7 +81,7 @@ describe('the level format, version 8', () => {
       "boxes[1] is open but has no model (the model's shape is what bullets meet)",
       'dressing[1].yM must be a number of 0 or more',
       'dressing[1].scale must be a number above 0',
-      'dressing[1].model must be "prop-<name>" (a game model) or "kit:<folder>/<file>" (a kit being tried)',
+      'dressing[1].model must be "prop-<name>" (a game model), "code:<name>" (made in code, src/data/codeModels.ts) or "kit:<folder>/<file>" (a kit being tried)',
       'dressing[1].id "bench" is used twice (ids must be unique)',
     ]);
   });

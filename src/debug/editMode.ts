@@ -8,12 +8,16 @@ import { playerConfig } from '../config/player';
 import { isClimbable, rampRises } from '../data/greyboxRoom';
 import { boxGeometry, boxPieces, buildGreybox } from '../level/greybox';
 import { texturedMaterial } from '../level/materials';
-import { LevelError, levelLayout, levelToJson, tidy, tidyDecimals, type LevelBox, type LevelData, type LevelDressing, type LevelSpot } from '../level/levelData';
+import { LevelError, levelLayout, levelToJson, tidy, tidyDecimals, type LevelBox, type LevelData, type LevelDressing, type LevelMarking, type LevelSpot } from '../level/levelData';
+import { markingKinds } from '../data/codeModels';
+import { drawMarkings } from '../life/markings';
 import {
   addBox,
   addDressing,
   addEquipment,
   addMarker,
+  addMarking,
+  markingPickM,
   boxPresets,
   dressingBox,
   dressingLabel,
@@ -46,7 +50,7 @@ import { normalYawDeg } from '../level/boxShape';
 import { levelNameHeader, levelSaveUrl } from '../level/levelSave';
 import { Navigation } from '../level/navigation';
 import { describeReach, newSince, reachProblems, type ReachProblem } from '../level/reach';
-import { AssetBrowser, type KitFile } from './assetBrowser';
+import { AssetBrowser, codeModelFiles, type KitFile } from './assetBrowser';
 import { GizmoView } from './gizmoView';
 
 // The in-game level editor (milestone 5.2, decision 273; 5.2b, decision 281; 5.2c, decision 285), dev server only. F2 turns
@@ -152,7 +156,7 @@ export class EditMode {
   private readonly modelsLoading = new Set<string>();
   /** The asset browser window (5.2d part B): pictures of the kits' models, put on the selected boxes. */
   private readonly browser = new AssetBrowser({
-    files: () => this.kitFiles,
+    files: () => (this.kitFiles === null ? null : [...codeModelFiles, ...this.kitFiles]),
     selectedBoxes: () => this.selectedBoxIds().length,
     apply: (model) => this.change(setFieldMany(this.data, this.selectedBoxIds(), 'model', model)),
     applyMaterial: (material) => this.change(setFieldMany(this.data, this.selectedBoxIds(), 'material', material)),
@@ -196,6 +200,7 @@ export class EditMode {
     for (const preset of Object.keys(boxPresets) as BoxPreset[]) adds.add({ add: () => this.addPiece(preset) }, 'add').name(`Add ${preset}`);
     adds.add({ add: () => this.addSpot('dummies') }, 'add').name('Add dummy');
     adds.add({ add: () => this.addSpot('spawns') }, 'add').name('Add enemy spawn');
+    adds.add({ add: () => this.addFloorMarking() }, 'add').name('Add floor marking (hazard tape)');
     this.panel.add({ copy: () => this.duplicatePick() }, 'copy').name('Duplicate (N)');
     this.panel.add({ del: () => this.removePick() }, 'del').name('Delete (Del)');
     this.panel.add({ mode: () => this.switchGizmo() }, 'mode').name('Arrows or size handles (M)');
@@ -438,6 +443,13 @@ export class EditMode {
     this.change(added.level, [added.pick]);
   }
 
+  /** A new floor marking where you look, on the floor (raise it with yM for the upper level). */
+  private addFloorMarking(): void {
+    const at = this.placeAt();
+    const added = addMarking(this.data, at.x, 0, at.z);
+    this.change(added.level, [added.pick]);
+  }
+
   private addSpot(list: 'dummies' | 'spawns'): void {
     const at = this.placeAt();
     const added = addMarker(this.data, list, at.x, at.z);
@@ -665,6 +677,17 @@ export class EditMode {
   }
 
   /** A piece of decoration as the editor draws it: its model (a small grey cube while it loads), outlined when selected. */
+  /** A floor marking as the game draws it, outlined when selected. */
+  private markingView(marking: LevelMarking, selected: boolean): THREE.Object3D {
+    const holder = new THREE.Group();
+    for (const mesh of drawMarkings([marking])) {
+      mesh.userData.sharedMaterial = true; // the kind's material is shared with the game's markings
+      holder.add(mesh);
+    }
+    if (selected) holder.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeometry({ ...marking, kind: 'prop', heightM: markingPickM })), new THREE.LineBasicMaterial({ color: colours.selected })));
+    return holder;
+  }
+
   private dressingView(item: LevelDressing, selected: boolean): THREE.Object3D {
     const holder = new THREE.Group();
     const model = this.models.get(item.model);
@@ -832,6 +855,7 @@ export class EditMode {
     const selected = this.selection.includes(id);
     if (where.list === 'boxes') return this.boxView(item as LevelBox, selected);
     if (where.list === 'dressing') return this.dressingView(item as LevelDressing, selected);
+    if (where.list === 'markings') return this.markingView(item as LevelMarking, selected);
     const colour = where.list === 'start' ? colours.start : where.list === 'dummies' ? colours.dummy : roleColours[(item as LevelSpot & { role: keyof typeof roleColours }).role];
     return markerMesh(item as LevelSpot, colour, selected);
   }
@@ -862,7 +886,7 @@ export class EditMode {
     }
     this.meshes.clear();
     if (!show) return;
-    const ids = [...this.data.boxes.map((box) => box.id), ...this.data.dressing.map((item) => item.id), this.data.start.id, ...this.data.dummies.map((spot) => spot.id), ...this.data.spawns.map((spot) => spot.id)];
+    const ids = [...this.data.boxes.map((box) => box.id), ...this.data.dressing.map((item) => item.id), ...this.data.markings.map((item) => item.id), this.data.start.id, ...this.data.dummies.map((spot) => spot.id), ...this.data.spawns.map((spot) => spot.id)];
     for (const id of ids) this.rebuildMesh(id);
   }
 
@@ -946,6 +970,13 @@ export class EditMode {
         values.tiltDeg = tidy('tiltDeg', item.tiltDeg ?? 0);
         this.fieldControllers.push(numberField('tiltDeg', 5).name('tiltDeg (rolled; 90: on its side)').onFinishChange((v: number) => set('tiltDeg', normalYawDeg(v) || undefined)));
       }
+    } else if (where.list === 'markings' && ids.every((id) => locate(this.data, id)?.list === 'markings')) {
+      this.fieldControllers.push(folder.add(values, 'kind', markingKinds).onChange((v: string) => set('kind', v)));
+      for (const field of ['widthM', 'depthM']) this.fieldControllers.push(numberField(field, 0.05).onFinishChange((v: number) => set(field, Math.max(v, 0.01))));
+      if (!many) {
+        for (const field of ['xM', 'yM', 'zM']) number(field);
+        this.fieldControllers.push(numberField('yawDeg', 5).name('yawDeg (turned, left)').onFinishChange((v: number) => set('yawDeg', normalYawDeg(v))));
+      }
     } else if (!many) {
       number('xM');
       number('zM');
@@ -972,7 +1003,7 @@ function toggled(ids: readonly Pick[], id: Pick): Pick[] {
   return ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
 }
 
-function describe(level: LevelData, pick: Pick, item: LevelBox | LevelSpot | LevelDressing): string {
+function describe(level: LevelData, pick: Pick, item: LevelBox | LevelSpot | LevelDressing | LevelMarking): string {
   const at = `at (${item.xM.toFixed(2)}, ${item.zM.toFixed(2)})`;
   const list = locate(level, pick)?.list;
   if (list === 'boxes') {
@@ -983,6 +1014,10 @@ function describe(level: LevelData, pick: Pick, item: LevelBox | LevelSpot | Lev
   if (list === 'dressing') {
     const piece = item as LevelDressing;
     return `decoration ${dressingLabel(piece)} [${piece.id}] (${piece.model}) ${at}, ${tidy('M', piece.yM)} m up, turned ${tidy('Deg', piece.yawDeg)} deg${piece.tiltDeg ? `, tilted ${tidy('Deg', piece.tiltDeg)} deg` : ''}, scale ${piece.scale}`;
+  }
+  if (list === 'markings') {
+    const marking = item as LevelMarking;
+    return `floor marking ${marking.kind} [${marking.id}] ${at}, ${tidy('M', marking.widthM)} x ${tidy('M', marking.depthM)} m, ${tidy('M', marking.yM)} m up, turned ${tidy('Deg', marking.yawDeg)} deg`;
   }
   const facing = `facing ${tidy('Deg', (item as LevelSpot).yawDeg)} deg`;
   if (list === 'start') return `Rook's start ${at}, ${facing}`;

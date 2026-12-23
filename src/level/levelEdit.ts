@@ -1,5 +1,5 @@
 import { normalYawDeg, rayBoxM, rayTurnedBoxM } from './boxShape';
-import { unusedId, type LevelBox, type LevelData, type LevelDressing, type LevelSpot } from './levelData';
+import { unusedId, type LevelBox, type LevelData, type LevelDressing, type LevelMarking, type LevelSpot } from './levelData';
 
 export { rayBoxM };
 
@@ -8,13 +8,22 @@ export { rayBoxM };
 // undo keeps). Plain functions, no drawing, so they can be tested; src/debug/editMode.ts drives them in game.
 // Since 5.2b (decision 281) a selection is the item's id, so it never points at the wrong thing after a delete or undo.
 // Since 5.2c (decision 285) a selection is a list of ids, and the `...Many` functions edit all of them as one change.
-// Since 5.5c Part 2 decoration (`dressing`) is a fourth list, picked, moved, turned, copied and deleted the same way.
+// Since 5.5c Part 2 decoration (`dressing`) is a fourth list, picked, moved, turned, copied and deleted the same way; since
+// 5.5d floor markings (`markings`) a fifth.
 
 /** What is selected: the id of a box, a piece of decoration, a dummy, an enemy spawn, or Rook's start. */
 export type Pick = string;
 
 /** Which list an item is in. */
-export type ItemList = 'boxes' | 'dressing' | 'dummies' | 'spawns' | 'start';
+export type ItemList = 'boxes' | 'dressing' | 'markings' | 'dummies' | 'spawns' | 'start';
+
+/** Any item the editor can select. */
+export type LevelItem = LevelBox | LevelSpot | LevelDressing | LevelMarking;
+
+/** A floor marking is picked as a slab this thick on its floor. */
+export const markingPickM = 0.03;
+/** What a new marking from the panel starts as: a strip of hazard tape 2 m long. */
+export const newMarking = { kind: 'hazard-tape', widthM: 2, depthM: 0.1, yawDeg: 0 } as const;
 
 /** A piece of decoration's size, not turned (the editor knows it once the model has loaded). */
 export type DressingSize = (item: LevelDressing) => { widthM: number; heightM: number; depthM: number } | null;
@@ -67,6 +76,7 @@ export function pickAt(level: LevelData, origin: Vec3, dir: Vec3, size?: Dressin
       bestM = m;
     }
   }
+  for (const marking of level.markings) consider(marking.id, rayTurnedBoxM(origin, dir, { ...marking, heightM: markingPickM }));
   const marker = (spot: LevelSpot) => {
     const [min, max] = markerBounds(spot);
     return rayBoxM(origin, dir, min, max);
@@ -80,7 +90,7 @@ export function pickAt(level: LevelData, origin: Vec3, dir: Vec3, size?: Dressin
 /** Where the item with this id is, or undefined if no item has it (deleted, or undone away). */
 export function locate(level: LevelData, id: Pick): { list: ItemList; index: number } | undefined {
   if (level.start.id === id) return { list: 'start', index: 0 };
-  for (const list of ['boxes', 'dressing', 'dummies', 'spawns'] as const) {
+  for (const list of ['boxes', 'dressing', 'markings', 'dummies', 'spawns'] as const) {
     const index = (level[list] as readonly { id: string }[]).findIndex((item) => item.id === id);
     if (index >= 0) return { list, index };
   }
@@ -88,7 +98,7 @@ export function locate(level: LevelData, id: Pick): { list: ItemList; index: num
 }
 
 /** The selected item, or undefined if no item has this id any more. */
-export function picked(level: LevelData, id: Pick): LevelBox | LevelSpot | LevelDressing | undefined {
+export function picked(level: LevelData, id: Pick): LevelItem | undefined {
   const at = locate(level, id);
   if (!at) return undefined;
   return at.list === 'start' ? level.start : level[at.list][at.index];
@@ -110,7 +120,7 @@ export function moveBy(level: LevelData, id: Pick, dx: number, dy: number, dz: n
   const isBox = list === 'boxes';
   return withItem(level, id, (item) => {
     const moved: LevelBox & LevelSpot = { ...item, xM: item.xM + dx, zM: item.zM + dz };
-    if (list === 'dressing') return { ...moved, yM: Math.max((item.yM ?? 0) + dy, 0) };
+    if (list === 'dressing' || list === 'markings') return { ...moved, yM: Math.max((item.yM ?? 0) + dy, 0) };
     if (!isBox) return moved;
     const yM = Math.max((item.yM ?? 0) + dy, 0);
     if (yM > 0) moved.yM = yM;
@@ -146,7 +156,7 @@ export function turnByMany(level: LevelData, ids: readonly Pick[], deg: number):
 
 /** Every id in the level, boxes and markers. */
 function allIds(level: LevelData): Set<string> {
-  return new Set([...level.boxes.map((b) => b.id), ...level.dressing.map((d) => d.id), level.start.id, ...level.dummies.map((d) => d.id), ...level.spawns.map((s) => s.id)]);
+  return new Set([...level.boxes.map((b) => b.id), ...level.dressing.map((d) => d.id), ...level.markings.map((m) => m.id), level.start.id, ...level.dummies.map((d) => d.id), ...level.spawns.map((s) => s.id)]);
 }
 
 /** An id no item uses yet, made from `base`. */
@@ -208,6 +218,12 @@ export function addEquipment(
   const yaw = normalYawDeg(yawDeg);
   if (yaw !== 0) box.yawDeg = yaw;
   return { level: { ...level, boxes: [...level.boxes, box] }, pick: box.id };
+}
+
+/** Adds a floor marking (`newMarking`) with its middle at (x, yM, z); it is picked. */
+export function addMarking(level: LevelData, xM: number, yM: number, zM: number): { level: LevelData; pick: Pick } {
+  const marking: LevelMarking = { id: freeId(level, 'marking'), xM, yM, zM, ...newMarking };
+  return { level: { ...level, markings: [...level.markings, marking] }, pick: marking.id };
 }
 
 /** Adds a dummy or an enemy spawn (a trooper) at (x, z), facing south like the arena's; it is picked. */
@@ -281,6 +297,7 @@ export const noGroupName = '(no group)';
 export const markersGroupName = '(markers)';
 export const noModelGroupName = '(no model yet)';
 export const dressingGroupName = '(decoration)';
+export const markingsGroupName = '(floor markings)';
 
 /** A piece of equipment the player sees: a drawn prop that is not glass (5.5b: these are the boxes that should get a model). */
 const isVisibleProp = (box: LevelData['boxes'][number]) => box.kind === 'prop' && box.drawn !== false && !box.glass;
@@ -322,12 +339,14 @@ export function listGroups(level: LevelData, search: string): ListGroup[] {
     if (matches(label, id)) markers.push({ id, label });
   };
   const decoration = level.dressing.filter((item) => matches(dressingLabel(item), item.id, item.group, item.model)).map((item) => ({ id: item.id, label: dressingLabel(item) }));
+  const markings = level.markings.filter((marking) => matches(marking.kind, marking.id)).map((marking) => ({ id: marking.id, label: marking.kind }));
   marker(level.start.id, "Rook's start");
   level.dummies.forEach((spot) => marker(spot.id, 'dummy'));
   level.spawns.forEach((spot) => marker(spot.id, `enemy spawn (${spot.role})`));
   const groups: ListGroup[] = [...named.keys()].sort().map((name) => ({ name, entries: named.get(name)! }));
   if (loose.length > 0) groups.push({ name: noGroupName, entries: loose });
   if (decoration.length > 0) groups.push({ name: dressingGroupName, entries: decoration });
+  if (markings.length > 0) groups.push({ name: markingsGroupName, entries: markings });
   if (markers.length > 0) groups.push({ name: markersGroupName, entries: markers });
   return groups;
 }

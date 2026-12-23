@@ -102,6 +102,14 @@ const zones = {
     ['from-se', 9, 6.2, -7.6, 3, 5.3, -10],
     ['laptop', 2, 6.2, -7.4, 6, 5.3, -9.9],
   ],
+  // Signs of life (5.5d): close looks at the screens, the beacon, fans, signs and the eyewash station.
+  life: [
+    ['console-screens', 3.6, 1.45, 3.2, 3.6, 1.2, 1.25],
+    ['beacon', 4, 6.2, -7.6, 4, 6.8, -10.9],
+    ['core-from-floor', 4, 1.7, 0, 4, 6.3, -11],
+    ['chiller-fans', 2.5, 2.4, -5.8, 2.5, 1, -7.8],
+    ['eyewash', -10.8, 1.6, 9.9, -12.5, 1.2, 11.6],
+  ],
   ring: [
     ['south', -12, 6.2, 13.2, 6, 5, 13.5],
     ['west', -16.2, 6.2, 11, -16.2, 5.2, -6],

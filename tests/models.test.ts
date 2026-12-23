@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { isCodeModel } from '../src/data/codeModels';
 import type { RoomBox } from '../src/data/greyboxRoom';
 import { checkLevel, LevelError, levelToJson } from '../src/level/levelData';
 import { boxSizeFittedToModel, fitScale, gameModelPattern, isKitModel, modelMatrices, modelMatrix } from '../src/level/modelFit';
@@ -255,7 +256,7 @@ describe('the committed level files', () => {
     it(`${file} only uses game models that exist (a kit being tried must not be committed)`, () => {
       const level = checkLevel(raw);
       for (const { id, model } of [...level.boxes, ...level.dressing]) { // decoration too (decision 296)
-        if (model === undefined) continue;
+        if (model === undefined || isCodeModel(model)) continue; // made in code (5.5d): no file to check
         expect(isKitModel(model), `${id} uses a kit file: ${model}`).toBe(false);
         expect(gameModelPattern.test(model)).toBe(true);
         expect(`../src/assets/models/${model}.glb` in gameModels, `${id}: src/assets/models/${model}.glb is missing`).toBe(true);

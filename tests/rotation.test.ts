@@ -155,6 +155,7 @@ describe('the format and the editor', () => {
       { id: 'bench', label: 'bench', kind: 'prop', xM: 5, zM: 0, widthM: 4, depthM: 1, heightM: 1, yawDeg: 30 },
     ],
     dressing: [],
+    markings: [],
     coverAdd: [],
     coverRemove: [],
     acousticZones: [],

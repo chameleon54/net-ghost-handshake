@@ -54,6 +54,8 @@ import { GlassFx } from './fx/glassFx';
 import { PropFx } from './fx/propFx';
 import { PropSystem } from './props/props';
 import { PropsView } from './props/propsView';
+import { Life } from './life/life';
+import { drawMarkings } from './life/markings';
 import { PropCarrier } from './props/carry';
 import { loadRapier, PhysicsWorld } from './props/physicsWorld';
 import { loopConfig } from './config/loop';
@@ -117,10 +119,13 @@ const levelFloor = levelLayout(levelData);
 const levelModels = await loadLevelModels(levelData.boxes, levelData.dressing);
 const level = buildGreybox(levelData.boxes, levelFloor, new Set(modelledBoxes(levelData.boxes, levelModels)), texturedMaterial, openShapes(levelData.boxes, levelModels));
 const dressingDrawing = drawDressing(levelData.dressing, levelModels);
-const levelModelMeshes = [...drawBoxModels(levelData.boxes, levelModels), ...dressingDrawing.meshes];
+const levelModelMeshes = [...drawBoxModels(levelData.boxes, levelModels), ...dressingDrawing.meshes, ...drawMarkings(levelData.markings)];
 if (levelModelMeshes.length > 0) level.group.add(...levelModelMeshes);
 level.boxMeshes.push(...levelModelMeshes); // hidden with the grey boxes while the editor draws its own copy
 scene.add(level.group);
+// Signs of life (5.5d): fans and the beacon turn, lights blink, screens show moving pictures. Made after the level's
+// materials, so it finds the racks and console faces that use them.
+const life = new Life(levelData.dressing, dressingDrawing, levelModels);
 // The navigation mesh (4.2): built once from the room, where enemies can walk. Takes milliseconds, before the first frame.
 // A room with floor-standing glass (5.4) gets a mesh that can open a gap when a pane breaks; one without is as before.
 // If the library cannot start, the game still runs: enemies find no routes and stand still, and the start screen says so.
@@ -662,6 +667,7 @@ const loop = new Loop(
       propSystem.update(stepSec);
     }
     propsView?.update();
+    life.update(stepSec);
     propFx.update(stepSec);
     casings.update(stepSec);
     weaponSounds.update(stepSec);

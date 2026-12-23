@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { codeModelNames, codePrefix } from '../data/codeModels';
 import { materialDefs } from '../data/materials';
 import { materialPictureUrl } from '../level/materials';
 import { kitPrefix, maxTexturePx, propTriangleBudget } from '../level/modelFit';
@@ -17,6 +18,13 @@ export interface KitFile {
   bytes: number;
   texturePx: number;
 }
+
+/** The asset browser's pack of models made in code (5.5d): no files, listed as if they were, under this folder name. */
+const codePack = 'made in code';
+export const codeModelFiles: readonly KitFile[] = codeModelNames.map((name) => ({ path: `${codePack}/${name}`, bytes: 0, texturePx: 0 }));
+
+/** The name a level uses for a listed file: `code:<name>` for the made-in-code pack, `kit:<path>` for a kit file. */
+export const listedModelName = (file: KitFile): string => (file.path.startsWith(`${codePack}/`) ? codePrefix + file.path.slice(codePack.length + 1) : kitPrefix + file.path);
 
 /** What the browser needs from the editor. */
 export interface BrowserParts {
@@ -295,7 +303,7 @@ export class AssetBrowser {
     const matches = files.filter((file) => (this.pack.value === '' || file.path.startsWith(`${this.pack.value}/`)) && words.every((word) => file.path.toLowerCase().includes(word)));
     if (matches.length === 0) this.grid.textContent = files.length === 0 ? 'no model files in the kits folder (see vite.config.ts)' : 'no match';
     for (const file of matches) {
-      const name = kitPrefix + file.path;
+      const name = listedModelName(file);
       const tile = document.createElement('div');
       tile.style.cssText = style.tile + (name === this.chosen ? `;${style.tileSelected}` : '');
       tile.title = file.path;
@@ -326,7 +334,7 @@ export class AssetBrowser {
     const fact = this.facts.get(name);
     const overTriangles = fact && 'triangles' in fact && fact.triangles > propTriangleBudget;
     const overTexture = file.texturePx > maxTexturePx;
-    line.textContent = sizeText(file.bytes);
+    line.textContent = file.bytes === 0 ? 'made in code' : sizeText(file.bytes);
     if (fact && 'error' in fact) line.append(' · no load');
     if (overTriangles || overTexture) {
       const over = document.createElement('span');
@@ -387,7 +395,7 @@ export class AssetBrowser {
   /** A tile's picture and badge, once they are known. */
   private updateTile(name: string): void {
     const tile = this.tiles.get(name);
-    const file = this.parts.files()?.find((kitFile) => kitPrefix + kitFile.path === name);
+    const file = this.parts.files()?.find((kitFile) => listedModelName(kitFile) === name);
     if (!tile || !file) return;
     const url = this.pictures.get(name);
     if (url) (tile.querySelector('img') as HTMLImageElement).src = url;
@@ -398,7 +406,7 @@ export class AssetBrowser {
   private async choose(name: string): Promise<void> {
     this.chosen = name;
     for (const [tileName, tile] of this.tiles) tile.style.cssText = style.tile + (tileName === name ? `;${style.tileSelected}` : '');
-    const file = this.parts.files()?.find((kitFile) => kitPrefix + kitFile.path === name);
+    const file = this.parts.files()?.find((kitFile) => listedModelName(kitFile) === name);
     this.info.textContent = `${file?.path ?? name}: loading...`;
     this.applyButton.disabled = true;
     try {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isCodeModel } from '../data/codeModels';
 import type { RoomBox } from '../data/greyboxRoom';
 
 // Models on boxes (5.5b, decision 287). A box may carry a `model`: the box stays the collision, cover and route truth, and
@@ -28,7 +29,8 @@ export const maxTexturePx = 1024;
 export const levelModelsBudgetBytes = 8_000_000;
 
 export const isKitModel = (name: string): boolean => name.startsWith(kitPrefix) && name.length > kitPrefix.length;
-export const isModelName = (name: string): boolean => gameModelPattern.test(name) || isKitModel(name);
+/** A model name a level may use: a game file, a kit being tried, or a model made in code (5.5d, `code:<name>`). */
+export const isModelName = (name: string): boolean => gameModelPattern.test(name) || isKitModel(name) || isCodeModel(name);
 
 /** The model's size along the box's own width (x), height (y) and depth (z), once turned inside the box. */
 function turnedSize(bounds: THREE.Box3, modelYawDeg: number): THREE.Vector3 {

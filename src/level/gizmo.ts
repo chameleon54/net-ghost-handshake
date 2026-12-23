@@ -1,7 +1,7 @@
 import { dirToWorld, worldBounds } from './boxShape';
 import type { LevelBox, LevelData } from './levelData';
-import { dressingBox, locate, markerHeightM, markerWidthM, moveMany, picked, rayBoxM, turnByMany, type Pick } from './levelEdit';
-import type { LevelDressing } from './levelData';
+import { dressingBox, locate, markerHeightM, markerWidthM, markingPickM, moveMany, picked, rayBoxM, turnByMany, type Pick } from './levelEdit';
+import type { LevelDressing, LevelMarking } from './levelData';
 
 // The maths of the editor's arrows and handles (milestone 5.2c, decision 285): where they are, which one the dot is aimed
 // at, and what dragging one does. Plain functions with no drawing, so they can be tested; src/debug/gizmoView.ts draws them
@@ -114,6 +114,8 @@ export function selectionBounds(level: LevelData, ids: readonly Pick[]): { min: 
       ({ min: lo, max: hi } = worldBounds(item as LevelBox)); // a turned box's square outline
     } else if (list === 'dressing') {
       ({ min: lo, max: hi } = worldBounds(dressingBox(item as LevelDressing))); // its stand-in cube: the arrows only need a centre
+    } else if (list === 'markings') {
+      ({ min: lo, max: hi } = worldBounds({ ...(item as LevelMarking), heightM: markingPickM }));
     } else {
       lo = { x: item.xM - markerWidthM / 2, y: 0, z: item.zM - markerWidthM / 2 };
       hi = { x: item.xM + markerWidthM / 2, y: markerHeightM, z: item.zM + markerWidthM / 2 };
@@ -164,7 +166,7 @@ export function layoutGizmo(level: LevelData, ids: readonly Pick[], mode: 'move'
     max: { x: Math.max(a.x, b.x) + slack, y: Math.max(a.y, b.y) + slack, z: Math.max(a.z, b.z) + slack },
   });
   if (mode === 'move') {
-    const anyBox = ids.some((id) => ['boxes', 'dressing'].includes(locate(level, id)?.list ?? ''));
+    const anyBox = ids.some((id) => ['boxes', 'dressing', 'markings'].includes(locate(level, id)?.list ?? ''));
     for (const axis of axes) {
       if (axis === 'y' && !anyBox) continue;
       const tip = at(centre, axis, scale);

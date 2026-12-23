@@ -1,5 +1,5 @@
 {
-  "formatVersion": 10,
+  "formatVersion": 11,
   "name": "test-arena",
   "floor": {
     "widthM": 30,
@@ -57,6 +57,7 @@
     {"id":"partition-e","label":"partition E","kind":"prop","xM":3.5,"zM":-10,"widthM":3,"depthM":0.3,"heightM":2.4}
   ],
   "dressing": [],
+  "markings": [],
   "coverAdd": [],
   "coverRemove": [],
   "acousticZones": [
