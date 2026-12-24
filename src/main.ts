@@ -682,6 +682,7 @@ const loop = new Loop(
     propsView?.update();
     bulletMarks.update();
     life.update(stepSec);
+    lighting.update();
     propFx.update(stepSec);
     casings.update(stepSec);
     weaponSounds.update(stepSec);

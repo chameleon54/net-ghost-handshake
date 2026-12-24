@@ -4,6 +4,7 @@ import { lightingConfig } from '../src/config/lighting';
 import { EventBus } from '../src/core/events';
 import { chamberLevel } from '../src/data/chamber';
 import { MuzzleLight } from '../src/fx/muzzleLight';
+import { blinkLevel } from '../src/life/life';
 import { castsShadow, ceilingPools, Lighting, placedLights } from '../src/level/lighting';
 import type { LoadedModel } from '../src/level/models';
 import { buildCodeModel } from '../src/life/codeModels';
@@ -66,8 +67,18 @@ describe('lighting', () => {
       expect(pool.xM + leanX * floorM).toBeCloseTo(fittings[i].xM); // the ray through it passes under the fitting, at its floor
       expect(pool.zM + leanZ * floorM).toBeCloseTo(fittings[i].zM);
       expect(pool.yawDeg).toBe(fittings[i].yawDeg);
+      expect(pool.flickers).toBe(fittings[i].model === 'code:pendant-light-flicker');
       expect(Math.max(Math.abs(pool.xM), Math.abs(pool.zM))).toBeLessThan(reachM);
     });
+  });
+
+  it('flickers a strip and its pool at most 3 times a second, mostly on', () => {
+    const levels = Array.from({ length: 6000 }, (_, i) => blinkLevel('faulty', i / 100, 0)); // a minute
+    const on = levels.filter((level) => level === 1).length / levels.length;
+    expect(on).toBeGreaterThan(0.6);
+    expect(on).toBeLessThan(1);
+    const goesDark = levels.flatMap((level, i) => (i > 0 && level < levels[i - 1] ? [i / 100] : []));
+    for (const at of goesDark) expect(goesDark.filter((t) => t >= at && t < at + 1).length).toBeLessThanOrEqual(3);
   });
 
   it('redraws the shadows of the lamps that something moved near, and of no other', () => {

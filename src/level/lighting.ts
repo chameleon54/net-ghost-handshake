@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lifeConfig } from '../config/life';
 import { lightingConfig as config } from '../config/lighting';
 import type { LevelDressing } from './levelData';
 import { dressingMatrix } from './modelFit';
@@ -32,6 +33,8 @@ export interface LightPool {
   alongM: number;
   acrossM: number;
   yawDeg: number;
+  /** It goes dark when its strip does. */
+  flickers: boolean;
 }
 
 /**
@@ -43,12 +46,12 @@ export function ceilingPools(dressing: readonly LevelDressing[]): LightPool[] {
     const pool = config.ceiling.poolsM[model];
     if (!pool) return [];
     const { leanX, leanZ } = config.ceiling;
-    return [{ xM: xM - leanX * pool.floor, zM: zM - leanZ * pool.floor, alongM: pool.along, acrossM: pool.across, yawDeg }];
+    return [{ xM: xM - leanX * pool.floor, zM: zM - leanZ * pool.floor, alongM: pool.along, acrossM: pool.across, yawDeg, flickers: pool.flickers === true }];
   });
 }
 
-/** The mask the ceiling's light shines through, seen from above (x to the right, z down): dim everywhere, bright in the pools. */
-function ceilingMask(pools: readonly LightPool[]): THREE.CanvasTexture {
+/** The mask the ceiling's light shines through, seen from above (x to the right, z down): dim everywhere, bright in the pools (a flickering strip's only if `flickersOn`). */
+function ceilingMask(pools: readonly LightPool[], flickersOn: boolean): THREE.CanvasTexture {
   const { maskPx, reachM, betweenPools, poolMiddle } = config.ceiling;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = maskPx;
@@ -63,6 +66,7 @@ function ceilingMask(pools: readonly LightPool[]): THREE.CanvasTexture {
   const pxPerM = maskPx / (2 * reachM);
   for (const pool of pools) {
     g.save();
+    g.globalAlpha = pool.flickers && !flickersOn ? lifeConfig.offBrightness : 1;
     g.translate(maskPx / 2 + pool.xM * pxPerM, maskPx / 2 + pool.zM * pxPerM);
     g.rotate(-THREE.MathUtils.degToRad(pool.yawDeg)); // a yaw turns left seen from above, a canvas turns right
     g.scale(pool.alongM * pxPerM, pool.acrossM * pxPerM);
@@ -85,6 +89,8 @@ export class Lighting {
   private readonly shadowLights: THREE.SpotLight[] = [];
   /** The ceiling strips' glowing material, brighter while the room's picture is taken. */
   private readonly strips = new Set<THREE.MeshBasicMaterial>();
+  /** The ceiling's light and its two masks, with the flickering strips' pools lit and dark: swapped, never redrawn. */
+  private ceiling: { light: THREE.SpotLight; lit: THREE.Texture; dark: THREE.Texture } | null = null;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -96,7 +102,11 @@ export class Lighting {
     const pools = ceilingPools(dressing);
     const { sky, ground, strength, strengthNoCeiling } = config.ambient;
     scene.add(new THREE.HemisphereLight(sky, ground, pools.length > 0 ? strength : strengthNoCeiling));
-    if (pools.length > 0 && typeof document !== 'undefined') this.add(this.ceilingLight(pools));
+    if (pools.length > 0 && typeof document !== 'undefined') {
+      this.ceiling = { light: this.ceilingLight(), lit: ceilingMask(pools, true), dark: ceilingMask(pools, false) };
+      this.ceiling.light.map = this.ceiling.lit;
+      this.add(this.ceiling.light);
+    }
     level.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -117,6 +127,7 @@ export class Lighting {
     this.scene.traverse((object) => {
       if ((object as THREE.Mesh).isMesh) object.receiveShadow = true;
     });
+    if (this.ceiling) for (const mask of [this.ceiling.lit, this.ceiling.dark]) renderer.initTexture(mask); // no hitch at the first flicker
     this.redrawShadows();
     for (const strip of this.strips) strip.color.multiplyScalar(config.environmentStripBoost);
     const generator = new THREE.PMREMGenerator(renderer);
@@ -130,6 +141,14 @@ export class Lighting {
     }
     // after the picture, so it is not hazy itself
     this.scene.fog = new THREE.FogExp2(config.haze.colour, config.haze.densityPerM);
+  }
+
+  /** Each update, after the strips have blinked (src/life/life.ts): the flickering ones' pools go dark and light with them. */
+  update(): void {
+    if (!this.ceiling) return;
+    const flickering = [...this.strips].find((strip) => strip.userData.blink === 'faulty'); // they all blink together
+    const lit = !flickering || flickering.color.r > (flickering.userData.colour as THREE.Color).r / 2;
+    this.ceiling.light.map = lit ? this.ceiling.lit : this.ceiling.dark;
   }
 
   /** Something that casts a shadow moved, at `at`: the lamps that reach it draw their shadows again in the next frame. */
@@ -155,7 +174,7 @@ export class Lighting {
    * The ceiling fittings' light: from far above and a little to the side, through the mask, not fading with distance. It
    * looks straight down, so `shadowsBelowM` cuts at one height everywhere, and its view is only the window over the room.
    */
-  private ceilingLight(pools: readonly LightPool[]): THREE.SpotLight {
+  private ceilingLight(): THREE.SpotLight {
     const { colour, strength, heightM, reachM, leanX, leanZ, shadowsBelowM, shadowMapPx, shadowSoftnessPx, shadowBias } = config.ceiling;
     const [asideX, asideZ] = [leanX * heightM, leanZ * heightM];
     const coneM = Math.hypot(asideX + reachM, asideZ + reachM); // its circle on the floor takes in the whole window
@@ -163,7 +182,6 @@ export class Lighting {
     light.position.set(asideX, heightM, asideZ);
     light.target.position.set(asideX, 0, asideZ);
     light.shadow.camera.setViewOffset(2 * coneM, 2 * coneM, coneM - asideX - reachM, coneM - asideZ - reachM, 2 * reachM, 2 * reachM);
-    light.map = ceilingMask(pools);
     light.shadow.mapSize.set(shadowMapPx, shadowMapPx);
     light.shadow.radius = shadowSoftnessPx;
     light.shadow.bias = shadowBias;

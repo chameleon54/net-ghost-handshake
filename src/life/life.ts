@@ -45,6 +45,8 @@ export function blinkLevel(blink: Blink, timeSec: number, phase: number): number
       return (timeSec / lifeConfig.quickBlinkSec + phase) % 1 < 0.5 ? 1 : 0;
     case 'activity':
       return noise(Math.floor(timeSec / lifeConfig.activityStepSec) + phase * 1000) < 0.55 ? 1 : 0;
+    case 'faulty':
+      return noise(Math.floor(timeSec / lifeConfig.faultyStepSec) + phase * 1000) < lifeConfig.faultyOnShare ? 1 : 0;
     case 'pulse':
       return 0.5 + 0.5 * Math.sin((timeSec * lifeConfig.beaconPulsePerSec + phase) * Math.PI * 2);
   }

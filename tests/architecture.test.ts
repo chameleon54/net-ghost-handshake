@@ -52,7 +52,7 @@ describe('architecture made in code', () => {
   it('a flickering light blinks; a steady one does not', () => {
     const blinks = (name: string) => buildCodeModel(name).parts.map((part) => (part.material as { userData: { blink?: string } }).userData.blink).filter(Boolean);
     expect(blinks('code:pendant-light')).toEqual(['steady']);
-    expect(blinks('code:pendant-light-flicker')).toEqual(['activity']);
+    expect(blinks('code:pendant-light-flicker')).toEqual(['faulty']);
   });
 });
 

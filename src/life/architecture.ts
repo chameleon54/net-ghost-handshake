@@ -234,7 +234,7 @@ export function architectureParts(name: string): Part[] | null {
     case 'pendant-light':
       return pendantLight('steady');
     case 'pendant-light-flicker':
-      return pendantLight('activity');
+      return pendantLight('faulty');
     case 'duct':
       return duct();
     case 'pipe-run':

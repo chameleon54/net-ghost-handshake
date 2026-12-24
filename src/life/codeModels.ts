@@ -15,8 +15,8 @@ import { equipmentParts } from './equipment';
 // Moving parts are marked, not moved here: a part with `spin` turns (src/life/life.ts writes its copies each frame), and a
 // glowing material carries `userData.blink`, the name of the light pattern src/life/life.ts plays on it.
 
-/** A light pattern (src/life/life.ts plays it): always on, slow blink, quick blink, busy flicker, or a smooth pulse. */
-export type Blink = 'steady' | 'slow' | 'quick' | 'activity' | 'pulse';
+/** A light pattern (src/life/life.ts plays it): always on, slow blink, quick blink, busy flicker, a smooth pulse, or a failing tube. */
+export type Blink = 'steady' | 'slow' | 'quick' | 'activity' | 'pulse' | 'faulty';
 
 const colours = {
   green: 0x4dff88,

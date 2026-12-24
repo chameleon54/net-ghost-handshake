@@ -49,12 +49,12 @@ export const lightingConfig = {
     /** How bright the mask is between the pools and what a pool adds in its middle (0 to 1). */
     betweenPools: 0.42,
     poolMiddle: 0.42,
-    /** The half-length of each fitting's pool along it and across it, and the height of the floor it falls on, by model. */
+    /** By model: each fitting's pool, half-lengths along it and across it, the height of the floor it falls on, and whether it blinks with its strip. */
     poolsM: {
       'code:pendant-light': { along: 4.3, across: 3.6, floor: 0 },
-      'code:pendant-light-flicker': { along: 4.3, across: 3.6, floor: 0 },
+      'code:pendant-light-flicker': { along: 4.3, across: 3.6, floor: 0, flickers: true },
       'prop-light-small': { along: 2.4, across: 2.4, floor: 4.5 }, // the ring's
-    } as Readonly<Record<string, { along: number; across: number; floor: number }>>,
+    } as Readonly<Record<string, { along: number; across: number; floor: number; flickers?: boolean }>>,
     shadowMapPx: 2048,
     /** How soft its shadows' edges are, in shadow map pixels (each about 2 cm). */
     shadowSoftnessPx: 4,

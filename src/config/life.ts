@@ -17,6 +17,13 @@ export const lifeConfig = {
   quickBlinkSec: 0.5,
   /** A busy (activity) light changes on or off at random this often. */
   activityStepSec: 0.08,
+  /**
+   * A failing tube: mostly on, dark at random for one step of this long. A whole patch of floor blinks with it, so keep it
+   * at 0.17 or more: that is at most 3 flashes a second, the usual limit for people sensitive to flashing light.
+   */
+  faultyStepSec: 0.2,
+  /** The share of those steps it is on. */
+  faultyOnShare: 0.8,
   /** How bright a light is when off, as a share of on (a dark LED is not quite black). */
   offBrightness: 0.12,
   /** How much a screen's brightness wobbles, as a share (a faint flicker). */
