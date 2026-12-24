@@ -1,3 +1,4 @@
+import { rackPullAt, rackReleaseAt, reloadMagInAt, reloadMagOutAt } from '../weapons/reloadTiming';
 import { audioConfig } from '../config/audio';
 import { exposureConfig } from '../config/exposure';
 import type { EventBus } from '../core/events';
@@ -9,10 +10,6 @@ import type { Rng } from './synth';
 
 // Where each part of an animation happens, as a share of its length. They match the animations in
 // weapons/viewmodel/timeline.ts, so a magazine is heard leaving when it is seen leaving.
-const reloadMagOutAt = 0.2;
-const reloadMagInAt = 0.82;
-const rackPullAt = 0.15;
-const rackReleaseAt = 0.5;
 const checkMagOutAt = 0.22; // the magazine leaves the well (timeline.ts: slides out from 0.15 to 0.3)
 const checkMagInAt = 0.9; // and is pushed home (back in from 0.7 to 0.95)
 const inspectChamberPullAt = 0.66;

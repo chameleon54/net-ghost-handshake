@@ -1,11 +1,10 @@
 import * as THREE from 'three';
-import { armsConfig, type FingerPose, type Grip } from '../../config/hands';
+import { longestReachShare, type Grip } from '../../config/hands';
+import { ClipPlayer } from './clips';
 
-// Rook's arms (7c.1, decision 314): a model with a skeleton, whose bones are placed here every frame. Each hand is told
-// where to be; the elbow follows from the shoulder and the wrist, and the fingers bend by a pose. The file has no
-// animation clips: src/weapons/viewmodel/timeline.ts decides the movement.
+// Rook's arms (decisions 314 and 315): a model with a skeleton. Finished clips place all of it; then, for what the clips
+// lack, the left hand can be sent on to a grip on the gun. The elbow follows from the shoulder and the wrist.
 
-export type Side = 'left' | 'right';
 const fingerNames = ['index', 'middle', 'ring', 'pinky'] as const;
 
 /** The third joint bends less than the second. */
@@ -16,7 +15,7 @@ const tipBendShare = 0.6;
  * them. If the wrist is too far away, the shoulder is moved toward it (`shoulder` is changed), so the hand always arrives.
  */
 export function placeElbow(shoulder: THREE.Vector3, wrist: THREE.Vector3, upperM: number, lowerM: number, toward: THREE.Vector3, elbow: THREE.Vector3): void {
-  const longestM = (upperM + lowerM) * armsConfig.longestReachShare;
+  const longestM = (upperM + lowerM) * longestReachShare;
   line.subVectors(wrist, shoulder);
   if (line.length() > longestM) shoulder.copy(wrist).addScaledVector(line.normalize(), -longestM);
   const distanceM = Math.max(shoulder.distanceTo(wrist), Math.abs(upperM - lowerM) + 1e-4, 1e-4);
@@ -46,130 +45,130 @@ export function gripPoint(part: THREE.Object3D, grip: Grip): THREE.Object3D {
   return point;
 }
 
-/** `share` of the way from one finger pose to another. */
-export function blendFingers(from: FingerPose, to: FingerPose, share: number): FingerPose {
-  const mix = (a: number, b: number) => a + (b - a) * share;
-  const pair = (name: (typeof fingerNames)[number]) => [mix(from[name][0], to[name][0]), mix(from[name][1], to[name][1])] as const;
-  return {
-    index: pair('index'), middle: pair('middle'), ring: pair('ring'), pinky: pair('pinky'),
-    thumb: [mix(from.thumb[0], to.thumb[0]), mix(from.thumb[1], to.thumb[1]), mix(from.thumb[2], to.thumb[2])],
-  };
-}
-
-/** One finger joint: its turn in the open hand, and the lines it can turn round (in its own space). */
+/** One finger joint: its place and turn in the open hand, and the lines it can turn round (in its own space). */
 interface Joint {
   bone: THREE.Object3D;
+  openAt: THREE.Vector3;
   open: THREE.Quaternion;
   axes: THREE.Vector3[];
 }
 
-interface Arm {
-  shoulder: THREE.Object3D;
-  upper: THREE.Object3D;
-  forearm: THREE.Object3D;
-  hand: THREE.Object3D;
-  shoulderTurn: THREE.Quaternion;
-  toShoulderParent: THREE.Matrix4;
-  upperTurn: THREE.Quaternion;
-  handToForearm: THREE.Quaternion;
-  /** From the turn asked of the hand to the turn of its bone, and from the palm's middle to the wrist (in the hand's +y/+z space). */
-  handToBone: THREE.Quaternion;
-  palmToWrist: THREE.Vector3;
-  upperM: number;
-  lowerM: number;
-  fingers: Record<(typeof fingerNames)[number], Joint[]>;
-  thumb: Joint[];
-}
-
-const boneY = new THREE.Vector3(0, 1, 0); // every bone in the model runs along its own +y
-
 export class Arms {
-  private readonly arms: Record<Side, Arm>;
+  readonly clips: ClipPlayer;
+  /** Where the gun is held: a point on a bone of the right hand. */
+  readonly gunHand: THREE.Object3D;
+  private readonly upper: THREE.Object3D;
+  private readonly forearm: THREE.Object3D;
+  private readonly hand: THREE.Object3D;
+  /** From the turn asked of the hand to the turn of its bone, and from the palm's middle to the wrist (in the hand's +y/+z space). */
+  private readonly handToBone: THREE.Quaternion;
+  private readonly palmToWrist: THREE.Vector3;
+  private readonly upperM: number;
+  private readonly lowerM: number;
+  private readonly fingers: Record<(typeof fingerNames)[number], Joint[]>;
+  private readonly thumb: Joint[];
+  /** The bones inside the palm. The clips move them; a grip's finger angles start from them open. */
+  private readonly knuckles: Joint[];
 
-  constructor(readonly root: THREE.Object3D) {
+  /** `root` in the open pose its file has. */
+  constructor(readonly root: THREE.Object3D, animations: readonly THREE.AnimationClip[]) {
     root.updateMatrixWorld(true);
     root.traverse((object) => (object.frustumCulled = false)); // it is always in view, and its bounds are those of the open arms
-    this.arms = { left: this.readArm('left'), right: this.readArm('right') };
-  }
-
-  /** Puts a hand's palm at `at`, turned as `handTurn` says, with the arm behind it. Call after the gun has moved. */
-  place(which: Side, at: THREE.Vector3, turn: THREE.Quaternion, fingers: FingerPose): void {
-    const arm = this.arms[which];
-    wrist.copy(arm.palmToWrist).applyQuaternion(turn).add(at);
-    shoulder.set(...armsConfig.shoulderM[which]);
-    placeElbow(shoulder, wrist, arm.upperM, arm.lowerM, toward.set(...armsConfig.elbowToward[which]), elbow);
-
-    // The upper arm swings from its open pose. The forearm turns with the hand, then swings to point from elbow to wrist.
-    handBone.copy(turn).multiply(arm.handToBone);
-    aim(upperBone.copy(arm.upperTurn), direction.subVectors(elbow, shoulder));
-    aim(forearmBone.copy(handBone).multiply(arm.handToForearm), direction.subVectors(wrist, elbow));
-
-    arm.shoulder.position.copy(arm.upper.position).applyQuaternion(arm.shoulderTurn).negate().add(shoulder).applyMatrix4(arm.toShoulderParent);
-    arm.upper.quaternion.copy(arm.shoulderTurn).invert().multiply(upperBone);
-    arm.forearm.quaternion.copy(upperBone).invert().multiply(forearmBone);
-    arm.hand.quaternion.copy(forearmBone).invert().multiply(handBone);
-
-    for (const name of fingerNames) {
-      const [knuckle, bend] = fingers[name];
-      const [first, second, third] = arm.fingers[name];
-      bendJoint(first, knuckle);
-      bendJoint(second, bend);
-      bendJoint(third, bend * tipBendShare);
-    }
-    const [under, spread, bend] = fingers.thumb;
-    bendJoint(arm.thumb[0], under, spread);
-    bendJoint(arm.thumb[1], 0, 0, bend);
-    bendJoint(arm.thumb[2], 0, 0, bend);
-  }
-
-  /** Where a hand's palm is now, in the scene's space (for tests). */
-  palmAt(which: Side): THREE.Vector3 {
-    const arm = this.arms[which];
-    this.root.updateMatrixWorld(true);
-    const turn = arm.hand.getWorldQuaternion(new THREE.Quaternion()).multiply(arm.handToBone.clone().invert());
-    return arm.palmToWrist.clone().negate().applyQuaternion(turn).add(arm.hand.getWorldPosition(new THREE.Vector3()));
-  }
-
-  /** Measures one arm in the model's open pose. */
-  private readArm(which: Side): Arm {
-    const letter = which === 'left' ? 'L' : 'R';
+    this.clips = new ClipPlayer(root, animations);
     const bone = (name: string): THREE.Object3D => {
-      const found = this.root.getObjectByName(`${name}${letter}`);
-      if (!found) throw new Error(`The arms model has no bone "${name}${letter}"`);
+      const found = root.getObjectByName(name);
+      if (!found) throw new Error(`The arms model has no bone "${name}"`);
       return found;
     };
     const place = (object: THREE.Object3D) => object.getWorldPosition(new THREE.Vector3());
     const turnOf = (object: THREE.Object3D) => object.getWorldQuaternion(new THREE.Quaternion());
-    const [shoulderBone, upper, forearm, hand] = [bone('shoulder'), bone('upper_arm'), bone('forearm'), bone('hand')];
-    // GLTFLoader takes the dots out of names: "f_index.01.L" is "f_index01L".
-    const chain = (name: string) => ['01', '02', '03'].map((part) => bone(name + part));
+    // The file's top node turns the arms to face forward; the gun's file is already turned, so its place undoes that.
+    this.gunHand = new THREE.Object3D();
+    this.gunHand.quaternion.copy(bone('arms').quaternion).invert();
+    bone('hand_item_r').add(this.gunHand);
+    this.upper = bone('upperArm_l');
+    this.forearm = bone('lowerArm_l');
+    this.hand = bone('hand_l');
+    const chain = (name: string) => ['01', '02', '03'].map((part) => bone(`${name}_${part}_l`));
     const joints = (bones: THREE.Object3D[], axes: THREE.Vector3[]): Joint[] =>
-      bones.map((b) => ({ bone: b, open: b.quaternion.clone(), axes: axes.map((axis) => axis.clone().applyQuaternion(turnOf(b).invert())) }));
+      bones.map((b) => ({ bone: b, openAt: b.position.clone(), open: b.quaternion.clone(), axes: axes.map((axis) => axis.clone().applyQuaternion(turnOf(b).invert())) }));
 
     // The open hand's directions: along the fingers, toward the thumb's side, and out of the palm.
-    const along = place(bone('f_middle01')).sub(place(hand)).normalize();
-    const thumbSide = place(bone('f_index01')).sub(place(bone('f_pinky01'))).normalize();
-    const palm = new THREE.Vector3().crossVectors(thumbSide, along).multiplyScalar(which === 'right' ? 1 : -1);
+    const along = place(bone('middle_01_l')).sub(place(this.hand)).normalize();
+    const thumbSide = place(bone('index_01_l')).sub(place(bone('pinky_01_l'))).normalize();
+    const palm = new THREE.Vector3().crossVectors(along, thumbSide);
     const openTurn = handTurn(along, palm);
     const thumb = chain('thumb');
     const thumbAlong = place(thumb[2]).sub(place(thumb[1])).normalize();
     const cross = (a: THREE.Vector3, b: THREE.Vector3) => new THREE.Vector3().crossVectors(a, b).normalize();
-    const palmMiddle = place(hand).lerp(place(bone('f_middle01')), 0.7);
+    const palmMiddle = place(this.hand).lerp(place(bone('middle_01_l')), 0.7);
+    this.handToBone = openTurn.clone().invert().multiply(turnOf(this.hand));
+    this.palmToWrist = place(this.hand).sub(palmMiddle).applyQuaternion(openTurn.clone().invert());
+    this.upperM = place(this.upper).distanceTo(place(this.forearm));
+    this.lowerM = place(this.forearm).distanceTo(place(this.hand));
+    this.fingers = Object.fromEntries(fingerNames.map((name) => [name, joints(chain(name), [cross(along, palm)])])) as typeof this.fingers;
+    this.knuckles = joints([...fingerNames, 'thumb'].map((name) => bone(`${name}Knuckle_l`)), []);
+    // Under the palm; away from the fingers; and bending in toward the fingers' side of the palm.
+    this.thumb = joints(thumb, [cross(thumbSide, palm), cross(along, thumbSide), cross(thumbAlong, palm.clone().sub(thumbSide))]);
+  }
 
-    return {
-      shoulder: shoulderBone, upper, forearm, hand,
-      shoulderTurn: turnOf(shoulderBone),
-      toShoulderParent: shoulderBone.parent!.matrixWorld.clone().invert(),
-      upperTurn: turnOf(upper),
-      handToForearm: hand.quaternion.clone().invert(),
-      handToBone: openTurn.clone().invert().multiply(turnOf(hand)),
-      palmToWrist: place(hand).sub(palmMiddle).applyQuaternion(openTurn.clone().invert()),
-      upperM: place(upper).distanceTo(place(forearm)),
-      lowerM: place(forearm).distanceTo(place(hand)),
-      fingers: Object.fromEntries(fingerNames.map((name) => [name, joints(chain(`f_${name}`), [cross(along, palm)])])) as Arm['fingers'],
-      // Under the palm; away from the fingers; and bending in toward the fingers' side of the palm.
-      thumb: joints(thumb, [cross(thumbSide, palm), cross(along, thumbSide), cross(thumbAlong, palm.clone().sub(thumbSide))]),
-    };
+  /**
+   * Moves the left hand `share` of the way (0 to 1) from where the clip has it to `grip`. Call after the clips and the gun
+   * have been placed and their world matrices updated.
+   */
+  reach(grip: THREE.Object3D, share: number, { pose, swingM }: Grip): void {
+    if (share <= 0) return;
+    this.upper.getWorldPosition(shoulder);
+    this.forearm.getWorldPosition(elbow);
+    this.hand.getWorldPosition(wrist);
+    this.hand.getWorldQuaternion(handWas);
+    this.forearm.getWorldQuaternion(forearmTurn);
+    this.upper.getWorldQuaternion(upperTurn);
+    handToForearm.copy(handWas).invert().multiply(forearmTurn);
+    upperWas.subVectors(elbow, shoulder).normalize();
+    toward.copy(elbow).addScaledVector(shoulder, -0.5).addScaledVector(wrist, -0.5); // the elbow stays on its side
+
+    // The palm goes to the grip, swinging out on the way.
+    turn.copy(handWas).multiply(boneToHand.copy(this.handToBone).invert());
+    palmAt.copy(this.palmToWrist).applyQuaternion(turn).negate().add(wrist).lerp(grip.getWorldPosition(target), share);
+    const swing = Math.sin(Math.PI * share); // widest half way
+    palmAt.x += swingM[0] * swing;
+    palmAt.y += swingM[1] * swing;
+    palmAt.z += swingM[2] * swing;
+    turn.slerp(grip.getWorldQuaternion(targetTurn), share);
+    wrist.copy(this.palmToWrist).applyQuaternion(turn).add(palmAt);
+    placeElbow(shoulder, wrist, this.upperM, this.lowerM, toward, elbow);
+
+    // The upper arm swings along; the forearm turns with the hand, then swings to point from the elbow to the wrist.
+    handBone.copy(turn).multiply(this.handToBone);
+    upperTurn.premultiply(swingTurn.setFromUnitVectors(upperWas, direction.subVectors(elbow, shoulder).normalize()));
+    forearmTurn.copy(handBone).multiply(handToForearm);
+    pointing.copy(this.hand.position).normalize().applyQuaternion(forearmTurn);
+    forearmTurn.premultiply(swingTurn.setFromUnitVectors(pointing, direction.subVectors(wrist, elbow).normalize()));
+    this.upper.parent!.worldToLocal(this.upper.position.copy(shoulder));
+    this.upper.quaternion.copy(this.upper.parent!.getWorldQuaternion(parentTurn).invert()).multiply(upperTurn);
+    this.forearm.quaternion.copy(upperTurn).invert().multiply(forearmTurn);
+    this.hand.quaternion.copy(forearmTurn).invert().multiply(handBone);
+
+    for (const knuckle of this.knuckles) bendJoint(knuckle, share);
+    for (const name of fingerNames) {
+      const [knuckle, bend] = pose[name];
+      const [first, second, third] = this.fingers[name];
+      bendJoint(first, share, knuckle);
+      bendJoint(second, share, bend);
+      bendJoint(third, share, bend * tipBendShare);
+    }
+    const [under, spread, bend] = pose.thumb;
+    bendJoint(this.thumb[0], share, under, spread);
+    bendJoint(this.thumb[1], share, 0, 0, bend);
+    bendJoint(this.thumb[2], share, 0, 0, bend);
+  }
+
+  /** Where the left palm is now, in the scene's space (for tests). */
+  palmAt(): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    const now = this.hand.getWorldQuaternion(new THREE.Quaternion()).multiply(this.handToBone.clone().invert());
+    return this.palmToWrist.clone().negate().applyQuaternion(now).add(this.hand.getWorldPosition(new THREE.Vector3()));
   }
 }
 
@@ -177,22 +176,29 @@ const shoulder = new THREE.Vector3();
 const elbow = new THREE.Vector3();
 const wrist = new THREE.Vector3();
 const toward = new THREE.Vector3();
+const upperWas = new THREE.Vector3();
+const palmAt = new THREE.Vector3();
+const target = new THREE.Vector3();
 const direction = new THREE.Vector3();
-const handBone = new THREE.Quaternion();
-const forearmBone = new THREE.Quaternion();
-const upperBone = new THREE.Quaternion();
-const swing = new THREE.Quaternion();
 const pointing = new THREE.Vector3();
+const turn = new THREE.Quaternion();
+const targetTurn = new THREE.Quaternion();
+const handWas = new THREE.Quaternion();
+const boneToHand = new THREE.Quaternion();
+const handToForearm = new THREE.Quaternion();
+const handBone = new THREE.Quaternion();
+const forearmTurn = new THREE.Quaternion();
+const upperTurn = new THREE.Quaternion();
+const parentTurn = new THREE.Quaternion();
+const swingTurn = new THREE.Quaternion();
+const bent = new THREE.Quaternion();
 
-/** Turns a bone the shortest way so it points along `to`. */
-function aim(turn: THREE.Quaternion, to: THREE.Vector3): void {
-  turn.premultiply(swing.setFromUnitVectors(pointing.copy(boneY).applyQuaternion(turn), to.normalize()));
-}
-
-/** Turns a joint from its open pose by so many degrees round each of its lines. */
-function bendJoint(joint: Joint, ...degrees: number[]): void {
-  joint.bone.quaternion.copy(joint.open);
+/** Turns a joint `share` of the way from where it is to its open pose bent by so many degrees round each of its lines. */
+function bendJoint(joint: Joint, share: number, ...degrees: number[]): void {
+  bent.copy(joint.open);
   degrees.forEach((deg, i) => {
-    if (deg !== 0) joint.bone.quaternion.multiply(swing.setFromAxisAngle(joint.axes[i], THREE.MathUtils.degToRad(deg)));
+    if (deg !== 0) bent.multiply(swingTurn.setFromAxisAngle(joint.axes[i], THREE.MathUtils.degToRad(deg)));
   });
+  joint.bone.quaternion.slerp(bent, share);
+  joint.bone.position.lerp(joint.openAt, share);
 }

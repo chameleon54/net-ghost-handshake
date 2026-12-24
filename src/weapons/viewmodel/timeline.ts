@@ -1,4 +1,6 @@
+import { rifleReloadClip as clip } from '../../config/hands';
 import { checkHoldProgress } from '../checkTiming';
+import { rackPullAt, rackReleaseAt, reloadMagInAt, reloadMagOutAt } from '../reloadTiming';
 
 // Pure motion curves for the weapon animations. Each takes a progress number and gives positions; no drawing code,
 // so they can be tested. Progress goes from 0 (start) to 1 (end); the curves start and end at rest so nothing pops.
@@ -69,7 +71,7 @@ const handSideM = 0.06; // the hand swings out to the side while it dips
 const handLiftM = 0.02; // the hand sits a touch below the magazine well while reaching it
 const seatPushM = 0.015; // the magazine is pushed in this much further than it rests, as it clicks in
 
-export function reloadPose(progress: number, shape: ReloadShape, out: ReloadPose): ReloadPose {
+export function reloadPose(progress: number, shape: ReloadShape, out: ReloadPose): void {
   const reach = smooth(segment(progress, 0, reachEnd));
   const drop = easeIn(segment(progress, reachEnd, dropEnd));
   const dip = smooth(segment(progress, dropEnd, dipEnd));
@@ -93,43 +95,35 @@ export function reloadPose(progress: number, shape: ReloadShape, out: ReloadPose
 
   // The gun tilts to show the well from the start of the reach until just before the end.
   out.tilt = smooth(segment(progress, 0, reachEnd)) * (1 - smooth(segment(progress, carryEnd, 1)));
-  return out;
 }
 
-// The same reload for a gun held by real hands (7c.1): the hand takes the old magazine with it, down out of the picture, and
-// comes back holding a new one. The hand is always on the magazine, so only the magazine's place is worked out here.
-const takeReachEnd = 0.16;
-const takeOutEnd = 0.44;
-const takeBackFrom = 0.5;
-const takeAtWellBy = 0.76;
-const takeSeatedBy = 0.84;
-const takeLetGoFrom = 0.86;
-const straightShare = 0.35; // the magazine leaves and enters the well straight for this much of the way
-const pouchSideM = -0.1; // the pouch is on Rook's left, a little toward him
-const pouchTowardM = 0.12;
-const pouchPitchRad = 0.5;
-const pouchRollRad = -0.35;
-const pullDipShare = 0.1;
-const pushJumpShare = 0.12;
-const waitBelowWellM = 0.012; // it stops just short of home, then is pushed in
+/** Where the rifle's reload clip is: its own clock, and how much of the clip shows over the usual hold (0 to 1). */
+export interface ReloadClipPose {
+  timeSec: number;
+  share: number;
+}
 
-export function carriedReloadPose(progress: number, dipM: number, out: ReloadPose): ReloadPose {
-  const down = smooth(segment(progress, takeReachEnd, takeOutEnd)) * (1 - easeOut(segment(progress, takeBackFrom, takeAtWellBy)));
-  const aside = smooth(segment(down, straightShare, 1));
-  const seat = easeIn(segment(progress, takeAtWellBy, takeSeatedBy));
-  const newMagazine = smooth(segment(progress, takeOutEnd, takeBackFrom)); // changed out of sight, so this never shows
-  out.magY = -dipM * down - waitBelowWellM * newMagazine * (1 - seat);
-  out.magX = pouchSideM * aside;
-  out.magZ = pouchTowardM * aside;
-  out.magPitchRad = pouchPitchRad * aside;
-  out.magRollRad = pouchRollRad * aside;
-  out.magVisible = true;
-  out.onMagazine = smooth(segment(progress, 0, takeReachEnd)) * (1 - smooth(segment(progress, takeLetGoFrom, 1)));
-  out.handX = out.handY = out.handZ = 0;
-  // The rifle dips as the old magazine is pulled and jumps as the new one is pushed home, so it is not a statue in between.
-  const pulled = Math.sin(Math.PI * segment(progress, takeReachEnd, takeBackFrom));
-  const pushed = Math.sin(Math.PI * segment(progress, takeAtWellBy, takeLetGoFrom));
-  out.tilt = smooth(segment(progress, 0, takeReachEnd)) * (1 - smooth(segment(progress, takeSeatedBy, 1))) - pullDipShare * pulled + pushJumpShare * pushed;
+/** A clip moment that must be reached at a share of the reload. */
+type Moment = readonly [progress: number, clipSec: number];
+
+const clipEase = 0.06; // the share of a reload in which the clip takes over from the hold (or the aim)
+
+/**
+ * The rifle's reload is a finished clip (7c.1b). Its moments are matched to the game's times, so the magazine leaves and
+ * clicks in with their sounds: `rackShare` is the share of the reload that racks an empty gun, 0 with rounds left.
+ */
+export function reloadClipPose(progress: number, rackShare: number, out: ReloadClipPose): ReloadClipPose {
+  const swap = 1 - rackShare;
+  const moments: Moment[] = [[0, 0], [swap * reloadMagOutAt, clip.magazineOutSec], [swap * reloadMagInAt, clip.magazineInSec]];
+  if (rackShare > 0) moments.push([swap + rackShare * rackPullAt, clip.handlePulledSec], [swap + rackShare * rackReleaseAt, clip.handleReleasedSec], [1, clip.lastUsedSec]);
+  else moments.push([1, clip.settledSec]);
+  const next = Math.max(moments.findIndex(([at]) => progress <= at), 1);
+  const [fromAt, fromSec] = moments[next - 1];
+  const [toAt, toSec] = moments[next];
+  out.timeSec = fromSec + (toSec - fromSec) * segment(progress, fromAt, toAt);
+  // Back to the hold over the last stretch, once the magazine is in (or the handle let go).
+  const leaveFrom = moments[moments.length - 2][0];
+  out.share = smooth(segment(progress, 0, clipEase)) * (1 - smooth(segment(progress, leaveFrom, 1)));
   return out;
 }
 

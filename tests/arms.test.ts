@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import armsFile from '../src/assets/viewmodel/view-arms.glb?inline';
-import { armsConfig, rifleGrips } from '../src/config/hands';
-import { Arms, blendFingers, handTurn, placeElbow, type Side } from '../src/weapons/viewmodel/arms';
+import rifleFile from '../src/assets/viewmodel/view-rifle.glb?inline';
+import { longestReachShare, rifleGrips, rifleReloadClip } from '../src/config/hands';
+import { Arms, gripPoint, placeElbow } from '../src/weapons/viewmodel/arms';
+import { ClipPlayer } from '../src/weapons/viewmodel/clips';
 
-// Rook's arms (7c.1): the elbow maths, and the real model's hands arriving where they are told to be.
+// Rook's arms (7c.1, 7c.1b): the elbow maths, the real model's left hand arriving where it is told to, and the clips.
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -23,7 +25,7 @@ describe('placeElbow', () => {
     const [shoulder, wrist, elbow] = [v(0, 0, 0), v(0, 0, -2), v(0, 0, 0)];
     placeElbow(shoulder, wrist, 0.32, 0.24, v(0, -1, 0), elbow);
     expect(wrist.z).toBe(-2);
-    expect(shoulder.distanceTo(wrist)).toBeCloseTo(0.56 * armsConfig.longestReachShare);
+    expect(shoulder.distanceTo(wrist)).toBeCloseTo(0.56 * longestReachShare);
     expect(elbow.distanceTo(wrist)).toBeCloseTo(0.24);
   });
 
@@ -34,45 +36,83 @@ describe('placeElbow', () => {
   });
 });
 
-describe('blendFingers', () => {
-  it('goes from one pose to the other', () => {
-    const [from, to] = [rifleGrips.guard.pose, rifleGrips.magazine.pose];
-    expect(blendFingers(from, to, 0)).toEqual(from);
-    expect(blendFingers(from, to, 1)).toEqual(to);
-    expect(blendFingers(from, to, 0.5).index[0]).toBeCloseTo((from.index[0] + to.index[0]) / 2);
+const load = (file: string) => {
+  const bytes = Uint8Array.from(atob(file.slice(file.indexOf(',') + 1)), (char) => char.charCodeAt(0));
+  return new GLTFLoader().parseAsync(bytes.buffer, '');
+};
+
+describe('the arms model', async () => {
+  const { scene, animations } = await load(armsFile);
+  const arms = new Arms(scene, animations);
+  const bone = (name: string) => scene.getObjectByName(name)!.getWorldPosition(v(0, 0, 0));
+  const hold = () => {
+    arms.clips.mix('hold', 0, 1);
+    scene.updateMatrixWorld(true);
+  };
+  const names = ['index_03_l', 'middle_03_l', 'ring_03_l', 'pinky_03_l', 'thumb_03_l'];
+  const arm = ['upperArm_l', 'lowerArm_l', 'hand_l'];
+  const grip = { ...rifleGrips.magazine, atM: [-0.1, -0.2, -0.45], fingers: [0.3, 0.2, -1], palm: [0, 1, 0.2] } as const;
+  const space = new THREE.Object3D();
+  const point = gripPoint(space, grip);
+  space.updateMatrixWorld(true);
+
+  it('the left hand arrives at a grip, turned as asked, on an arm of the same length', () => {
+    hold();
+    const lengths = [bone(arm[0]).distanceTo(bone(arm[1])), bone(arm[1]).distanceTo(bone(arm[2]))];
+    arms.reach(point, 1, grip);
+    expect(arms.palmAt().distanceTo(v(...grip.atM))).toBeLessThan(1e-4);
+    expect(bone('middle_01_l').sub(bone('hand_l')).normalize().dot(v(...grip.fingers).normalize())).toBeGreaterThan(0.999);
+    expect(bone(arm[0]).distanceTo(bone(arm[1]))).toBeCloseTo(lengths[0], 4);
+    expect(bone(arm[1]).distanceTo(bone(arm[2]))).toBeCloseTo(lengths[1], 4);
+  });
+
+  it('leaves the clip without a jump: a tiny share moves the hand and its fingers a tiny bit', () => {
+    hold();
+    const before = [...arm, ...names].map(bone);
+    arms.reach(point, 1e-4, grip);
+    scene.updateMatrixWorld(true);
+    [...arm, ...names].forEach((name, i) => expect(bone(name).distanceTo(before[i]), name).toBeLessThan(1e-3));
+  });
+
+  it('the fingers and the thumb close toward the palm', () => {
+    const heights = (pose: typeof grip.pose | object) => {
+      hold();
+      arms.reach(point, 1, { ...grip, pose: pose as typeof grip.pose });
+      scene.updateMatrixWorld(true);
+      return names.map((name) => bone(name).y);
+    };
+    const open = heights({ index: [0, 0], middle: [0, 0], ring: [0, 0], pinky: [0, 0], thumb: [0, 0, 0] });
+    const closed = heights({ index: [60, 60], middle: [60, 60], ring: [60, 60], pinky: [60, 60], thumb: [40, 0, 0] });
+    names.forEach((name, i) => expect(closed[i], name).toBeGreaterThan(open[i] + (name === 'thumb_03_l' ? 0.002 : 0.01))); // the palm faces up; the open thumb is half under it already
   });
 });
 
-describe('the arms model', async () => {
-  const bytes = Uint8Array.from(atob(armsFile.slice(armsFile.indexOf(',') + 1)), (char) => char.charCodeAt(0));
-  const { scene } = await new GLTFLoader().parseAsync(bytes.buffer, '');
-  const arms = new Arms(scene);
-  const bone = (name: string) => scene.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
+describe('the reload clips', async () => {
+  const [armsModel, rifle] = await Promise.all([load(armsFile), load(rifleFile)]);
+  const arms = new Arms(armsModel.scene, armsModel.animations);
+  const gunClips = new ClipPlayer(rifle.scene, rifle.animations);
+  const [magazine, handle] = ['magazine', 'handle'].map((name) => rifle.scene.getObjectByName(name)!);
+  const [magazineAt, handleAt] = [magazine.position.clone(), handle.position.clone()];
+  const at = (timeSec: number) => {
+    arms.clips.mix('reload', timeSec, 1);
+    gunClips.mix('reload', timeSec, 1);
+  };
 
-  for (const which of ['left', 'right'] as const satisfies readonly Side[]) {
-    const letter = which === 'left' ? 'L' : 'R';
-    it(`the ${which} hand arrives, turned as asked, on an arm of the same length`, () => {
-      const at = v(which === 'left' ? -0.1 : 0.15, -0.2, -0.45);
-      const [fingers, palm] = [v(0.3, 0.2, -1).normalize(), v(0, 1, 0.2).normalize()];
-      arms.place(which, at, handTurn(fingers, palm), blendFingers(rifleGrips.guard.pose, rifleGrips.guard.pose, 0));
-      expect(arms.palmAt(which).distanceTo(at)).toBeLessThan(1e-4);
-      expect(bone(`f_middle01${letter}`).sub(bone(`hand${letter}`)).normalize().dot(fingers)).toBeGreaterThan(0.999);
-      expect(bone(`forearm${letter}`).distanceTo(bone(`hand${letter}`))).toBeCloseTo(0.237, 2);
-      expect(bone(`upper_arm${letter}`).distanceTo(bone(`forearm${letter}`))).toBeCloseTo(0.322, 2);
-    });
+  it('the magazine is home at the moment the click is heard, and out of the gun when it is changed', () => {
+    at(rifleReloadClip.magazineInSec);
+    expect(magazine.position.distanceTo(magazineAt)).toBeLessThan(0.01);
+    at(rifleReloadClip.newMagazineSec);
+    expect(magazine.position.distanceTo(magazineAt)).toBeGreaterThan(0.2);
+  });
 
-    it(`the ${which} hand's fingers and thumb close toward the palm`, () => {
-      const turn = handTurn(v(0, 0, -1), v(0, -1, 0));
-      const height = (name: string) => bone(`${name}${letter}`).y;
-      const open = { index: [0, 0], middle: [0, 0], ring: [0, 0], pinky: [0, 0], thumb: [0, 0, 0] } as const;
-      const closed = { index: [60, 60], middle: [60, 60], ring: [60, 60], pinky: [60, 60], thumb: [40, 0, 0] } as const;
-      arms.place(which, v(0, -0.2, -0.4), turn, open);
-      scene.updateMatrixWorld(true);
-      const names = ['f_index03', 'f_middle03', 'f_ring03', 'f_pinky03', 'thumb03'];
-      const before = names.map(height);
-      arms.place(which, v(0, -0.2, -0.4), turn, closed);
-      scene.updateMatrixWorld(true);
-      names.forEach((name, i) => expect(height(name), name).toBeLessThan(before[i] - 0.01)); // the palm faces down
-    });
-  }
+  it('the charging handle is back when the pull is heard, and home at the end', () => {
+    at(rifleReloadClip.handleReleasedSec - 0.2);
+    expect(handle.position.z - handleAt.z).toBeGreaterThan(0.04);
+    at(rifleReloadClip.lastUsedSec);
+    expect(handle.position.distanceTo(handleAt)).toBeLessThan(0.005);
+  });
+
+  it('a clip that moves something the model lacks is an error, not a silent miss', () => {
+    expect(() => new ClipPlayer(new THREE.Object3D(), rifle.animations)).toThrow(/does not have/);
+  });
 });

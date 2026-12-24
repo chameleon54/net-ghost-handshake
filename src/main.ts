@@ -864,6 +864,7 @@ const loop = new Loop(
     animatorInput.checkProgress = gun?.checking ? gun.checkProgress : null;
     animatorInput.lockedOpen = gun?.empty ?? false;
     animatorInput.jammed = gun?.jammed ?? false;
+    animatorInput.magazineRounds = gun?.magazines.magRounds;
     animatorInput.sprinting = player.isSprinting || (carrier?.holding ?? false); // carrying a prop lowers the gun like a sprint
     animatorInput.aimBlend = aim.eased;
     // The bob only runs while walking on the ground, not while sliding, climbing or in the air.

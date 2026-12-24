@@ -1,0 +1,324 @@
+// Makes the files of Rook's arms and the rifle in hand (7c.1b, decision 315) from the Retro Weapon Pack by Kuptchi:
+// src/assets/viewmodel/view-arms.glb and view-rifle.glb, and their pictures in src/assets/textures/. The pack itself stays
+// outside the repo (WORK/game kits/RetroWeaponPack_V1). Needs the dev server (`npm run dev`) and Google Chrome.
+// Run with `node scripts/view-assets.mjs`. To use another clip, add it to `armClips` or `gunClips`.
+//
+// What it does: metres instead of centimetres; forward is -z; clips thinned out to `clipFps`; the gun's parts as plain
+// meshes, joined where nothing moves; long dark sleeves and fingerless black gloves painted on the arms.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const url = process.env.SHOTS_URL ?? 'http://localhost:5173/';
+const port = 9334;
+const chrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Runs in the page: returns { file: base64 }. */
+async function convert() {
+  const T = await import('/node_modules/three/build/three.module.js');
+  const jsm = '/node_modules/three/examples/jsm/';
+  const { FBXLoader } = await import(`${jsm}loaders/FBXLoader.js`);
+  const { GLTFExporter } = await import(`${jsm}exporters/GLTFExporter.js`);
+  const { mergeGeometries, mergeVertices } = await import(`${jsm}utils/BufferGeometryUtils.js`);
+
+  const pack = '/__kits/file/RetroWeaponPack_V1/Assets/RetroWeaponsPack/';
+  const armsAt = `${pack}FP_Arms/FBX_Files/`;
+  const rifleArms = `${armsAt}Animations/Rifle_01_Animations/`;
+  const rifle = `${pack}Guns/Rifle_01/Fbx_Files/`;
+  /** [name in the game, file, one frame only]. */
+  const armClips = [
+    ['hold', `${rifleArms}Poses/FP_Arms_Rifle_01_BasePose.fbx`, true],
+    ['aim', `${rifleArms}Poses/FP_Arms_Rifle_01_AimPose.fbx`, true],
+    ['reload', `${rifleArms}OneTimeAnimations/FP_Arms_Rifle_01_Reload.fbx`, false],
+  ];
+  const gunClips = [['reload', `${rifle}Animations/Rifle_01_Reload.fbx`, false]];
+  const clipFps = 30;
+  const metres = 0.01;
+  const toGame = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 2); // the pack's forward is +x
+
+  const files = {};
+  const base64 = (buffer) => {
+    const bytes = new Uint8Array(buffer);
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(text);
+  };
+  const load = (file) => new FBXLoader().loadAsync(file);
+  const exportGlb = async (name, root, animations) => {
+    files[`viewmodel/${name}.glb`] = base64(await new GLTFExporter().parseAsync(root, { binary: true, trs: true, onlyVisible: false, animations }));
+  };
+  const exportPicture = async (name, canvas) => {
+    files[`textures/${name}.webp`] = base64(await (await canvas.convertToBlob({ type: 'image/webp', quality: 0.95 })).arrayBuffer());
+  };
+  const picture = async (file) => {
+    const image = await createImageBitmap(await (await fetch(file)).blob());
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    canvas.getContext('2d').drawImage(image, 0, 0);
+    return canvas;
+  };
+  const flipV = (geometry) => {
+    const { uv } = geometry.attributes;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); // glTF pictures start at the top
+  };
+  const material = (name, map, roughness, metalness) => {
+    const made = new T.MeshStandardMaterial({ name, roughness, metalness });
+    made.userData.sharedMaps = { map };
+    return made;
+  };
+  /** Samples a track at `clipFps`; one key if it never changes. */
+  const thin = (track, durationSec, one, change = (v) => v) => {
+    const read = track.createInterpolant();
+    const times = [];
+    const values = [];
+    const count = one ? 1 : Math.round(durationSec * clipFps) + 1;
+    for (let i = 0; i < count; i++) {
+      const t = Math.min(i / clipFps, durationSec);
+      times.push(t);
+      values.push(...change([...read.evaluate(t)]));
+    }
+    const size = track.getValueSize();
+    const still = values.every((v, i) => Math.abs(v - values[i % size]) < 1e-5);
+    return new track.constructor(track.name, still ? [0] : times, still ? values.slice(0, size) : values);
+  };
+
+  // ---- The arms ----
+  const arms = await load(`${armsAt}FP_Arms.fbx`);
+  const skin = arms.getObjectByName('FPS_Arms_Mesh');
+  arms.updateMatrixWorld(true);
+  const bones = skin.skeleton.bones;
+  const at = Object.fromEntries(bones.map((bone) => [bone.name, bone.getWorldPosition(new T.Vector3())]));
+  const { position, normal, uv, skinIndex, skinWeight } = skin.geometry.attributes;
+  /** How far a point is from one joint to the next, 0 to 1. */
+  const between = (p, a, b) => p.clone().sub(at[a]).dot(at[b].clone().sub(at[a])) / at[a].distanceToSquared(at[b]);
+  const cuffAt = 0.93; // the sleeve ends just before the wrist
+  const gloveEnd = 0.55; // of a finger's first joint
+  const point = (i) => new T.Vector3().fromBufferAttribute(position, i).applyMatrix4(skin.matrixWorld);
+  const mainBone = (i) => {
+    let best = 0;
+    for (let j = 1; j < 4; j++) if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, best)) best = j;
+    return bones[skinIndex.getComponent(i, best)].name;
+  };
+  const isArm = (bone) => /^(shoulder|upperArm|lowerArm|twist)/.test(bone);
+  const clothing = (bone, p) => {
+    const side = bone.slice(-1);
+    if (/^(shoulder|upperArm)/.test(bone)) return 'sleeve';
+    if (isArm(bone) || bone.startsWith('hand')) return between(p, `lowerArm_${side}`, `hand_${side}`) < cuffAt ? 'sleeve' : 'glove';
+    const finger = bone.match(/^(index|middle|ring|pinky|thumb)/)?.[0];
+    if (!finger || bone.includes('Knuckle')) return 'glove';
+    return between(p, `${finger}_01_${side}`, `${finger}_02_${side}`) < gloveEnd ? 'glove' : 'skin';
+  };
+
+  // Paint: every triangle is filled in the picture, each pixel dressed by where it is on the arm.
+  const size = 512;
+  const source = await picture(`${pack}FP_Arms/Texture/FPS_Arms_Albedo.png`);
+  const canvas = new OffscreenCanvas(size, size);
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  g.drawImage(source, 0, 0, size, size);
+  const pixels = g.getImageData(0, 0, size, size);
+  const clean = pixels.data.slice();
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const paint = (x, y, colour) => {
+    const o = (y * size + x) * 4;
+    for (let k = 0; k < 3; k++) pixels.data[o + k] = colour[k];
+  };
+  const dress = (x, y, bone, p) => {
+    const kind = clothing(bone, p);
+    if (kind === 'skin') return [0, 1, 2].map((k) => clean[(y * size + x) * 4 + k] * 0.86);
+    const side = bone.slice(-1);
+    const weave = 0.94 + ((x + y) % 4 < 2 ? 0.05 : 0) + random() * 0.1;
+    if (kind === 'glove') {
+      const wrist = between(p, `lowerArm_${side}`, `hand_${side}`);
+      const strap = isArm(bone) || bone.startsWith('hand') ? (wrist < cuffAt + 0.05 ? 1.7 : 1) : 1;
+      return [30, 30, 32].map((v) => v * strap * (0.85 + random() * 0.3));
+    }
+    const along = between(p, `lowerArm_${side}`, `hand_${side}`);
+    const folds = 1 + 0.1 * Math.sin(along * 38 + p.y * 0.5) * Math.sin(along * 17 + p.z * 0.4);
+    const cuff = along > cuffAt - 0.13 ? 0.82 : 1;
+    const seam = Math.abs(along - (cuffAt - 0.13)) < 0.012 ? 0.55 : 1;
+    return [58, 61, 66].map((v) => v * weave * folds * cuff * seam);
+  };
+  const edge = 1.5; // pixels painted past a triangle's edge, so no skin shows in the seams
+  for (const inside of [false, true]) {
+    for (let i = 0; i < position.count; i += 3) {
+      const p = [0, 1, 2].map((j) => point(i + j));
+      const q = [0, 1, 2].map((j) => [uv.getX(i + j) * size, (1 - uv.getY(i + j)) * size]);
+      const area = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1]);
+      if (Math.abs(area) < 1e-6) continue;
+      const xs = q.map((v) => v[0]);
+      const ys = q.map((v) => v[1]);
+      for (let y = Math.max(0, Math.floor(Math.min(...ys) - 2)); y <= Math.min(size - 1, Math.max(...ys) + 2); y++) {
+        for (let x = Math.max(0, Math.floor(Math.min(...xs) - 2)); x <= Math.min(size - 1, Math.max(...xs) + 2); x++) {
+          const share = [1, 2].map((k) => {
+            const [a, b] = k === 1 ? [q[2], q[0]] : [q[0], q[1]];
+            return ((b[0] - a[0]) * (y + 0.5 - a[1]) - (b[1] - a[1]) * (x + 0.5 - a[0])) / area;
+          });
+          const all = [1 - share[0] - share[1], share[0], share[1]];
+          const slack = inside ? 0 : edge / Math.sqrt(Math.abs(area));
+          if (all.some((v) => v < -slack)) continue;
+          const spot = new T.Vector3();
+          all.forEach((v, k) => spot.addScaledVector(p[k], v));
+          paint(x, y, dress(x, y, mainBone(i + all.indexOf(Math.max(...all))), spot));
+        }
+      }
+    }
+  }
+  g.putImageData(pixels, 0, 0);
+  await exportPicture('tex-view-arms-color', canvas);
+
+  // Cloth is thicker than skin.
+  const sleeveCm = 0.7;
+  for (let i = 0; i < position.count; i++) {
+    const p = point(i);
+    const bone = mainBone(i);
+    const thick = clothing(bone, p) === 'sleeve' ? sleeveCm : 0;
+    position.setXYZ(i, (position.getX(i) + normal.getX(i) * thick) * metres, (position.getY(i) + normal.getY(i) * thick) * metres, (position.getZ(i) + normal.getZ(i) * thick) * metres);
+  }
+  for (const name of Object.keys(skin.geometry.attributes)) if (!['position', 'normal', 'uv', 'skinIndex', 'skinWeight'].includes(name)) skin.geometry.deleteAttribute(name);
+  flipV(skin.geometry);
+  skin.geometry = mergeVertices(skin.geometry, 1e-6);
+  skin.material = material('Arms', 'tex-view-arms-color', 0.8, 0);
+  arms.traverse((object) => object.position.multiplyScalar(metres));
+  for (const inverse of [...skin.skeleton.boneInverses, skin.bindMatrix]) for (const k of [12, 13, 14]) inverse.elements[k] *= metres;
+  skin.bindMatrixInverse.copy(skin.bindMatrix).invert();
+  arms.quaternion.copy(toGame);
+  arms.name = 'arms';
+
+  const armAnimations = [];
+  for (const [name, file, one] of armClips) {
+    const [clip] = (await load(file)).animations;
+    const tracks = clip.tracks
+      .filter((track) => !/^(ctrl_|camera|root|.*Armature)|\.scale$/.test(track.name))
+      .map((track) => thin(track, clip.duration, one, track.name.endsWith('.position') ? (v) => v.map((n) => n * metres) : undefined));
+    armAnimations.push(new T.AnimationClip(name, one ? 0 : clip.duration, tracks));
+  }
+  await exportGlb('view-arms', arms, armAnimations);
+
+  // ---- The rifle ----
+  const gun = await load(`${rifle}Rifle_01.fbx`);
+  gun.updateMatrixWorld(true);
+  const metal = material('Rifle', 'tex-view-rifle-color', 0.6, 0.4);
+  const brass = material('Rounds', 'tex-view-rounds-color', 0.4, 0.4);
+  /** A mesh's geometry in the gun's space, in the game's axes, turning round `origin` (cm, in the pack's axes). */
+  const plain = (mesh, origin) => {
+    const made = mesh.geometry.clone();
+    for (const name of Object.keys(made.attributes)) if (!['position', 'normal', 'uv'].includes(name)) made.deleteAttribute(name);
+    made.applyMatrix4(mesh.matrixWorld).translate(-origin.x, -origin.y, -origin.z).applyQuaternion(toGame).scale(metres, metres, metres);
+    flipV(made);
+    return made;
+  };
+  const clipFiles = [];
+  for (const [name, file, one] of gunClips) clipFiles.push([name, (await load(file)).animations[0], one]);
+  const partOf = { DustCover_Mesh: 'bolt', ChargeHandle_Mesh: 'handle', Magazine: 'magazine' };
+  const boneOf = { bolt: 'DustCover', handle: 'ChargeHandle', magazine: 'Magazine' };
+  const firstKey = (part, kind) => clipFiles[0][1].tracks.find((track) => track.name === `${boneOf[part]}.${kind}`).values;
+  const origin = Object.fromEntries(Object.keys(boneOf).map((part) => [part, new T.Vector3().fromArray(firstKey(part, 'position'))]));
+  const inGame = (v) => v.clone().applyQuaternion(toGame).multiplyScalar(metres);
+
+  const root = new T.Group();
+  root.name = 'rifle';
+  const still = [];
+  gun.traverse((mesh) => {
+    if (!mesh.isMesh || mesh.geometry.attributes.position.count === 0) return;
+    const part = partOf[mesh.name];
+    if (!part) return void still.push(plain(mesh, new T.Vector3()));
+    const made = new T.Mesh(mergeVertices(plain(mesh, origin[part]), 1e-6), metal);
+    made.name = part;
+    made.position.copy(inGame(origin[part]));
+    root.add(made);
+  });
+  const body = new T.Mesh(mergeVertices(mergeGeometries(still), 1e-6), metal);
+  body.name = 'body';
+  root.add(body);
+  // The magazine in three versions: two rounds or more showing, one, and none.
+  const magazine = new T.Group();
+  magazine.name = 'magazine';
+  magazine.position.copy(inGame(origin.magazine));
+  const extra = await load(`${rifle}Rifle_01_AdditionalMeshes.fbx`);
+  extra.updateMatrixWorld(true);
+  for (const [file, name] of [['Rifle_01_Magazine_2+Bullets', 'rounds2'], ['Rifle_01_Magazine_OneBullet', 'rounds1'], ['Rifle_01_Magazine_Separated', 'rounds0']]) {
+    let mesh;
+    extra.traverse((object) => object.name === file && (mesh = object));
+    const made = plain(mesh, new T.Vector3());
+    const many = Array.isArray(mesh.material);
+    const version = new T.Group();
+    version.name = name;
+    for (const group of many ? made.groups : [{ start: 0, count: made.attributes.position.count, materialIndex: 0 }]) {
+      const piece = new T.BufferGeometry();
+      for (const [key, attribute] of Object.entries(made.attributes)) {
+        const from = group.start * attribute.itemSize;
+        piece.setAttribute(key, new T.BufferAttribute(attribute.array.slice(from, from + group.count * attribute.itemSize), attribute.itemSize));
+      }
+      const isRound = many && mesh.material[group.materialIndex].name.startsWith('Projectiles');
+      version.add(new T.Mesh(mergeVertices(piece, 1e-6), isRound ? brass : metal));
+    }
+    magazine.add(version);
+  }
+  root.add(magazine);
+
+  const gunAnimations = clipFiles.map(([name, clip, one]) => {
+    const tracks = [];
+    for (const [part, bone] of Object.entries(boneOf)) {
+      for (const track of clip.tracks.filter((t) => t.name.startsWith(`${bone}.`) && !t.name.endsWith('.scale'))) {
+        const turnBack = new T.Quaternion().fromArray(firstKey(part, 'quaternion')).invert();
+        const change = track.name.endsWith('.position')
+          ? (v) => inGame(new T.Vector3().fromArray(v)).toArray()
+          : (v) => toGame.clone().multiply(new T.Quaternion().fromArray(v).multiply(turnBack)).multiply(toGame.clone().invert()).toArray();
+        const made = thin(track, clip.duration, one, change);
+        made.name = track.name.replace(bone, part);
+        tracks.push(made);
+      }
+    }
+    return new T.AnimationClip(name, clip.duration, tracks);
+  });
+  await exportGlb('view-rifle', root, gunAnimations);
+  await exportPicture('tex-view-rifle-color', await picture(`${pack}Guns/Rifle_01/Textures/Rifle_01_Albedo.png`));
+  await exportPicture('tex-view-rounds-color', await picture(`${pack}Guns/AdditionalMeshes/Projectiles/Texture/Projectiles_Albedo.png`));
+  return files;
+}
+
+const proc = spawn(chrome, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'cdp-'))}`, 'about:blank'], { stdio: 'ignore' });
+let ws;
+for (let i = 0; i < 50 && !ws; i++) {
+  await sleep(200);
+  try {
+    const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
+    if (page) ws = new WebSocket(page.webSocketDebuggerUrl);
+  } catch {}
+}
+if (!ws) {
+  console.log(`Chrome did not start (looked for it at ${chrome}).`);
+  proc.kill();
+  process.exit(1);
+}
+await new Promise((r) => ws.addEventListener('open', r));
+let id = 0;
+const send = (method, params = {}) =>
+  new Promise((done) => {
+    const mine = ++id;
+    const hear = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.id !== mine) return;
+      ws.removeEventListener('message', hear);
+      done(msg);
+    };
+    ws.addEventListener('message', hear);
+    ws.send(JSON.stringify({ id: mine, method, params }));
+  });
+await send('Page.enable');
+await send('Page.navigate', { url: `${url}src/config/loop.ts` }); // any small file: a page of the dev server without the game
+await sleep(1000);
+const answer = await send('Runtime.evaluate', { expression: `(${convert})()`, awaitPromise: true, returnByValue: true });
+proc.kill();
+if (answer.result?.exceptionDetails) {
+  console.log('Failed:', answer.result.exceptionDetails.exception?.description ?? answer.result.exceptionDetails.text);
+  process.exit(1);
+}
+for (const [file, data] of Object.entries(answer.result.result.value)) {
+  const bytes = Buffer.from(data, 'base64');
+  writeFileSync(join('src/assets', file), bytes);
+  console.log(`${file}: ${Math.round(bytes.length / 1024)} KB`);
+}
+process.exit(0);

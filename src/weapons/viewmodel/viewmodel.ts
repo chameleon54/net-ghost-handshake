@@ -1,12 +1,11 @@
 import * as THREE from 'three';
-import { rifleGrips } from '../../config/hands';
+import { rifleAimUpDeg, rifleGrips, rifleReloadClip } from '../../config/hands';
 import { viewConfig } from '../../config/view';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { EventBus } from '../../core/events';
 import type { GunId, WeaponEvents } from '../events';
-import { ViewmodelAnimator, type AnimatorInput, type PreviewKind } from './animator';
-import { Arms, blendFingers } from './arms';
-import { buildModels, type ViewFiles, type ViewWeapon, type WeaponModel } from './models';
+import { ViewmodelAnimator, type AnimatorInput, type Pose, type PreviewKind } from './animator';
+import { buildModels, type RealHands, type ViewFiles, type ViewWeapon, type WeaponModel } from './models';
 
 const nearM = 0.01;
 const farM = 5;
@@ -28,19 +27,13 @@ export class Viewmodel {
   readonly ejectionPorts: Record<GunId, THREE.Vector3> = { rifle: new THREE.Vector3(), pistol: new THREE.Vector3() };
 
   private readonly models: Record<ViewWeapon, WeaponModel>;
-  private readonly arms: Arms;
   private currentWeapon: ViewWeapon = 'rifle';
   private readonly magazinePoint = new THREE.Vector3();
-  private readonly handPoint = new THREE.Vector3();
-  private readonly otherPoint = new THREE.Vector3();
-  private readonly handTurn = new THREE.Quaternion();
-  private readonly otherTurn = new THREE.Quaternion();
+  private readonly inHand = new THREE.Matrix4();
   private readonly animator = new ViewmodelAnimator();
 
   constructor(events: EventBus<WeaponEvents>, files: ViewFiles) {
-    this.models = buildModels(files.rifle);
-    this.arms = new Arms(files.arms);
-    this.scene.add(files.arms);
+    this.models = buildModels(files);
     this.scene.add(new THREE.HemisphereLight(lightColours.sky, lightColours.ground, lightStrength.sky));
     const sun = new THREE.DirectionalLight(0xffffff, lightStrength.sun);
     sun.position.set(sunPositionM.x, sunPositionM.y, sunPositionM.z);
@@ -113,13 +106,12 @@ export class Viewmodel {
       model.mag.visible = pose.magVisible;
     }
     if (model.slide) model.slide.position.z = base.slideZ + pose.slideZ;
-    if (model.chargingHandle) model.chargingHandle.position.z = base.handleZ + pose.slideZ * pose.onHandle;
     if (model.stuckCasing) model.stuckCasing.visible = pose.stuckCasing;
     // The grenade leaves the hand at the release; the empty hand follows through.
     if (model.held) model.held.visible = (input.throwProgress ?? 0) < (input.throwReleaseShare ?? 1);
     if (model.handOff) model.handOff.position.set(base.handOff.x + pose.handX, base.handOff.y + pose.handY, base.handOff.z + pose.handZ);
 
-    this.placeHands(model, pose.onMagazine, pose.onHandle);
+    if (model.real) this.placeRealHands(model, model.real, pose, input);
 
     // Tracers start where the muzzle really is this frame, and casings where the ejection port is.
     if (model.muzzle && model.ejection && (input.weapon === 'rifle' || input.weapon === 'pistol')) {
@@ -129,22 +121,32 @@ export class Viewmodel {
     }
   }
 
-  /** Rook's real hands (7c.1): the right one stays on the grip, the left one goes to the magazine or the charging handle. */
-  private placeHands(model: WeaponModel, onMagazine: number, onHandle: number): void {
-    const { grips } = model;
-    this.arms.root.visible = grips !== undefined;
-    if (!grips) return;
-    model.root.updateMatrixWorld();
-    this.arms.place('right', grips.strong.getWorldPosition(this.handPoint), grips.strong.getWorldQuaternion(this.handTurn), rifleGrips.strong.pose);
+  /**
+   * The rifle in Rook's real hands (7c.1b): the clips place the arms and the gun's parts, the gun follows the right hand,
+   * and for what the clips lack the left hand is sent to the magazine or the charging handle.
+   */
+  private placeRealHands(model: WeaponModel, real: RealHands, pose: Pose, input: AnimatorInput): void {
+    const { arms, gun, atEyes, clips, grips, chargingHandle } = real;
+    const { timeSec, share } = pose.reloadClip;
+    atEyes.rotation.x = THREE.MathUtils.degToRad(rifleAimUpDeg) * (input.aimBlend ?? 0);
+    arms.clips.mix('hold', 0, 1);
+    arms.clips.mix('aim', 0, input.aimBlend ?? 0);
+    arms.clips.mix('reload', timeSec, share);
+    const { mag, slide, base } = model;
+    chargingHandle.position.z = real.handleZ + pose.slideZ * pose.onHandle;
+    if (slide) slide.position.z = base.slideZ;
+    clips.mix('reload', timeSec, share);
+    if (slide) slide.position.z = Math.max(slide.position.z, base.slideZ + pose.slideZ); // locked back when empty, or cycling
 
-    const [name, share] = onHandle > 0 ? (['handle', onHandle] as const) : (['magazine', onMagazine] as const);
-    const swing = Math.sin(Math.PI * share); // widest half way
-    const [swingX, swingY, swingZ] = rifleGrips[name].swingM;
-    grips.guard.getWorldPosition(this.handPoint).lerp(grips[name].getWorldPosition(this.otherPoint), share);
-    this.handPoint.x += swingX * swing;
-    this.handPoint.y += swingY * swing;
-    this.handPoint.z += swingZ * swing;
-    grips.guard.getWorldQuaternion(this.handTurn).slerp(grips[name].getWorldQuaternion(this.otherTurn), share);
-    this.arms.place('left', this.handPoint, this.handTurn, blendFingers(rifleGrips.guard.pose, rifleGrips[name].pose, share));
+    // The new magazine is full; it takes the old one's place while both are out of the picture.
+    const swapped = share > 0 && timeSec >= rifleReloadClip.newMagazineSec;
+    const showing = swapped ? real.rounds.length - 1 : Math.min(input.magazineRounds ?? Infinity, real.rounds.length - 1);
+    real.rounds.forEach((version, rounds) => (version.visible = rounds === showing));
+
+    model.root.updateMatrixWorld(true);
+    this.inHand.copy(atEyes.matrixWorld).invert().multiply(arms.gunHand.matrixWorld).decompose(gun.position, gun.quaternion, gun.scale);
+    gun.updateMatrixWorld(true);
+    const [name, reach] = pose.onHandle > 0 ? (['handle', pose.onHandle] as const) : (['magazine', pose.onMagazine] as const);
+    arms.reach(grips[name], mag ? reach : 0, rifleGrips[name]);
   }
 }
