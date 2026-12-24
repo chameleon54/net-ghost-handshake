@@ -72,7 +72,7 @@ function fileMaterial(def: MaterialDef, files: NonNullable<MaterialDef['files']>
   const orm = sharedTexture(`tex-${files.name}-orm`, 'roughnessMap'); // green holds roughness, blue metalness
   if (!map || !normalMap || !orm) return null;
   for (const texture of [map, normalMap, orm]) texture.repeat.set(1 / def.tileM[0], 1 / def.tileM[1]);
-  const material = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: surfaceConfig.metalnessUntilReflections, color: files.tint });
+  const material = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, color: files.tint });
   material.name = def.name;
   breakRepetition(material, def.tileM, files.regular ? photoReads.regular : photoReads.all);
   return material;

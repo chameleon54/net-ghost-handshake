@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { lifeConfig } from '../config/life';
+import { lightingConfig } from '../config/lighting';
 import { palette } from '../data/materials';
 import type { LoadedModel } from '../level/models';
 
@@ -35,7 +36,8 @@ export function picture(name: PictureName): Picture {
     [canvas.width, canvas.height] = pictureSizePx;
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    const material = new THREE.MeshBasicMaterial({ map: texture });
+    // brighter than paint, so a screen glows a little in the dim lab (5.6)
+    const material = new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color().setScalar(lightingConfig.screenBrightness) });
     material.userData.screen = true;
     known = { canvas, texture, material };
     pictures.set(name, known);

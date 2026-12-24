@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { lightingConfig } from '../src/config/lighting';
+import { EventBus } from '../src/core/events';
+import { chamberLevel } from '../src/data/chamber';
+import { MuzzleLight } from '../src/fx/muzzleLight';
+import { castsStaticShadow, placedLights } from '../src/level/lighting';
+import type { LoadedModel } from '../src/level/models';
+import { buildCodeModel } from '../src/life/codeModels';
+import type { WeaponEvents } from '../src/weapons/events';
+
+// 5.6 (decision 307): the lights the chamber's fittings carry, what casts the shadows drawn once, and the muzzle light.
+
+/** The chamber's models made in code, by name (the model files are not needed: only code models carry lights). */
+const codeModels = new Map<string, LoadedModel>(chamberLevel.dressing.filter((item) => item.model.startsWith('code:')).map((item) => [item.model, buildCodeModel(item.model)]));
+
+describe('lighting', () => {
+  it('keeps the chamber within its light budget: its work lamps plus the muzzle light', () => {
+    const lamps = placedLights(chamberLevel.dressing, codeModels);
+    expect(lamps.length).toBeGreaterThan(0);
+    expect(lamps.length + 1).toBeLessThanOrEqual(lightingConfig.lightBudget);
+  });
+
+  it('puts a work lamp’s light just under the lamp, wherever it hangs', () => {
+    const lamp = chamberLevel.dressing.find((item) => item.model === 'code:work-lamp')!;
+    const [at] = placedLights([lamp], codeModels);
+    expect(at.x).toBeCloseTo(lamp.xM);
+    expect(at.z).toBeCloseTo(lamp.zM);
+    expect(at.y).toBeCloseTo(lamp.yM - lightingConfig.work.belowM);
+  });
+
+  it('gives a real light only to the work lamp, not to the glow-only lamp or the emergency light', () => {
+    expect(buildCodeModel('code:work-lamp').lightAt).toBeDefined();
+    expect(buildCodeModel('code:work-lamp-glow').lightAt).toBeUndefined();
+    expect(buildCodeModel('code:emergency-light').lightAt).toBeUndefined();
+  });
+
+  it('pulses the emergency light’s lens and its painted glow on the wall together', () => {
+    const blinks = buildCodeModel('code:emergency-light').parts.map((part) => (part.material as THREE.Material).userData.blink);
+    expect(blinks.filter((blink) => blink === 'pulse')).toHaveLength(2);
+  });
+
+  it('lets only fixed, solid, lit pieces cast the shadows drawn once', () => {
+    const models = new Map<string, LoadedModel>([['code:work-lamp', buildCodeModel('code:work-lamp')]]);
+    const mesh = (material: THREE.Material, model?: string) => {
+      const made = new THREE.Mesh(new THREE.BoxGeometry(), material);
+      if (model) made.userData.model = model;
+      return made;
+    };
+    const lit = () => new THREE.MeshStandardMaterial();
+    expect(castsStaticShadow(mesh(lit()), models)).toBe(true); // a wall
+    expect(castsStaticShadow(mesh(lit(), 'prop-chairdesk'), models)).toBe(false); // falls over when shot
+    expect(castsStaticShadow(mesh(lit(), 'code:work-lamp'), models)).toBe(false); // would hide its own light
+    expect(castsStaticShadow(mesh(new THREE.MeshBasicMaterial()), models)).toBe(false); // a glow
+    expect(castsStaticShadow(mesh(new THREE.MeshStandardMaterial({ transparent: true })), models)).toBe(false); // glass breaks
+  });
+
+  it('lights the muzzle light where the last shot was fired, for a moment', () => {
+    const scene = new THREE.Scene();
+    const events = new EventBus<WeaponEvents>();
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(1, 1.7, 2);
+    const muzzle = new MuzzleLight(scene, events, camera);
+    const light = scene.children.find((child): child is THREE.PointLight => child instanceof THREE.PointLight)!;
+    muzzle.update(0.01);
+    expect(light.intensity).toBe(0);
+
+    events.emit('weapon:fired', { weapon: 'rifle', heat: 0 });
+    muzzle.update(0.01);
+    expect(light.intensity).toBeGreaterThan(0);
+    expect(light.position.z).toBeCloseTo(2 - lightingConfig.muzzle.aheadM); // the camera looks down -z
+    muzzle.update(lightingConfig.muzzle.flashSec);
+    expect(light.intensity).toBe(0);
+
+    events.emit('enemy:fired', { position: new THREE.Vector3(5, 1.5, -3), gun: 'rifle' });
+    muzzle.update(0.01);
+    expect(light.position.toArray()).toEqual([5, 1.5, -3]);
+    expect(light.intensity).toBeGreaterThan(0);
+  });
+});

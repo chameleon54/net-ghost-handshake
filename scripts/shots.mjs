@@ -8,7 +8,7 @@ import { writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-const out = '.ai-docs/shots';
+const out = process.env.SHOTS_OUT ?? '.ai-docs/shots'; // another folder keeps earlier shots for comparing
 const url = process.env.SHOTS_URL ?? 'http://localhost:5173/';
 const only = process.argv.slice(2);
 // Chrome is driven through its DevTools protocol (a WebSocket), with nothing to install.
@@ -165,6 +165,19 @@ const zones = {
     ['ring-e', 16.2, 6.2, -11.5, 16.8, 5.2, 8],
     ['wall-plaster', -3, 1.6, -9.5, -3.5, 1.6, -12],
   ],
+  // 5.6 (decision 307): the work lamps, the emergency lights, glow and the haze.
+  lighting: [
+    ['hall-from-entry', -6, 1.7, 10.5, 2, 2, -6],
+    ['wet-lab', 5, 1.7, -1.5, 10, 0.9, 0.5],
+    ['instrument-bay', -4.5, 1.7, -1.5, -8.5, 0.8, -4.5],
+    ['console', 6, 1.7, 4.5, 2.6, 1, 1.5],
+    ['goods-in', -8, 1.7, 3, -13, 0.8, 7],
+    ['entry', -3, 1.7, 6, -8, 0.9, 10],
+    ['core', -1, 6.2, -9.5, 6, 5.2, -10],
+    ['north-door', 4, 1.7, -6, 7, 2, -12],
+    ['west-door', -10, 1.7, 3, -15, 2, 6],
+    ['across-hall', 12, 6.2, 11, -10, 1, -8],
+  ],
   ring: [
     ['south', -12, 6.2, 13.2, 6, 5, 13.5],
     ['west', -16.2, 6.2, 11, -16.2, 5.2, -6],
@@ -176,10 +189,11 @@ for (const [zone, spots] of Object.entries(zones)) {
   mkdirSync(join(out, zone), { recursive: true });
   for (const [name, x, y, z, lx, ly, lz] of spots) {
     // The game's renderer is the page's big one (the asset browser has small ones); the level is the scene with the most
-    // children. Its render call is wrapped once: the level is drawn from our spot, every other scene (the gun) is skipped.
+    // children. Its render call is wrapped once: the level is drawn from our spot, the other scene (the gun) is skipped. The
+    // finishing passes (glow, the filmic finish; 5.6) draw single meshes, not scenes, and still run.
     await evaluate(`(() => {
       const r = window.__seen.renderers.find((x) => x.domElement.isConnected && x.domElement.width >= 1000); const world = window.__seen.scenes.reduce((a, b) => (b.children.length > a.children.length ? b : a));
-      if (!r.__wrapped) { const orig = r.render.bind(r); r.render = (s, cam) => { if (window.__cam && s !== world) return; if (window.__cam && s === world) { cam.position.set(...window.__cam[0]); cam.lookAt(...window.__cam[1]); cam.updateMatrixWorld(); } return orig(s, cam); }; r.__wrapped = true; }
+      if (!r.__wrapped) { const orig = r.render.bind(r); r.render = (s, cam) => { if (window.__cam && s.isScene && s !== world) return; if (window.__cam && s === world) { cam.position.set(...window.__cam[0]); cam.lookAt(...window.__cam[1]); cam.updateMatrixWorld(); } return orig(s, cam); }; r.__wrapped = true; }
       window.__cam = [[${x}, ${y}, ${z}], [${lx}, ${ly}, ${lz}]];
       return true;
     })()`);

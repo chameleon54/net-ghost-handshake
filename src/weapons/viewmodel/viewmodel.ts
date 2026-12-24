@@ -9,7 +9,8 @@ import { buildModels, type ViewWeapon } from './models';
 const nearM = 0.01;
 const farM = 5;
 const lightColours = { sky: 0xffffff, ground: 0x444a50 } as const;
-const lightStrength = { sky: 1.5, sun: 1.8 } as const;
+// Since 5.6 the room's picture (src/level/lighting.ts) also lights the weapon, so these only lift it a little.
+const lightStrength = { sky: 0.5, sun: 0.9 } as const;
 const sunPositionM = { x: 1, y: 2, z: 1.5 };
 
 // The weapon in front of the player. It lives in its own scene, drawn after the world with the depth cleared and its own

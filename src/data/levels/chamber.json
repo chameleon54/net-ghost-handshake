@@ -758,7 +758,17 @@
     {"id":"fill-mesh-file-01-7","model":"prop-mesh-file-01","xM":-14.1,"yM":5.535,"zM":14.39,"yawDeg":190,"scale":0.01,"group":"fill"},
     {"id":"fill-bottle-glassware-reagent-bottle-large-14","model":"prop-bottle-glassware-reagent-bottle-large","xM":-15.05,"yM":6.145,"zM":14.39,"yawDeg":167,"scale":0.01,"group":"fill"},
     {"id":"fill-cardboardboxclosed-17","model":"prop-cardboardboxclosed","xM":-14.45,"yM":6.145,"zM":14.39,"yawDeg":174,"scale":1.6,"group":"fill"},
-    {"id":"fill-mesh-box-03-8","model":"prop-mesh-box-03","xM":-13.95,"yM":6.145,"zM":14.39,"yawDeg":181,"scale":0.01,"group":"fill"}
+    {"id":"fill-mesh-box-03-8","model":"prop-mesh-box-03","xM":-13.95,"yM":6.145,"zM":14.39,"yawDeg":181,"scale":0.01,"group":"fill"},
+    {"id":"lamp-wet-lab","model":"code:work-lamp","xM":9,"yM":3.8,"zM":0.3,"yawDeg":0,"scale":1,"label":"work lamp over the prep benches","group":"lighting"},
+    {"id":"lamp-instrument-bay","model":"code:work-lamp","xM":-8.5,"yM":3.8,"zM":-4.5,"yawDeg":0,"scale":1,"label":"work lamp over the instrument bench","group":"lighting"},
+    {"id":"lamp-console","model":"code:work-lamp","xM":2.6,"yM":3.8,"zM":2,"yawDeg":0,"scale":1,"label":"work lamp over the console, by the test chamber","group":"lighting"},
+    {"id":"lamp-goods-in","model":"code:work-lamp-glow","xM":-12.5,"yM":3.8,"zM":6.5,"yawDeg":0,"scale":1,"label":"work lamp over goods in","group":"lighting"},
+    {"id":"lamp-entry","model":"code:work-lamp-glow","xM":-7.5,"yM":3.8,"zM":9.5,"yawDeg":0,"scale":1,"label":"work lamp over the decontamination bench","group":"lighting"},
+    {"id":"lamp-server-core","model":"code:work-lamp-glow","xM":4,"yM":7.4,"zM":-9.9,"yawDeg":0,"scale":1,"label":"work lamp over the server racks","group":"lighting"},
+    {"id":"emergency-n","model":"code:emergency-light","xM":7.5,"yM":1.52,"zM":-11.947,"yawDeg":0,"scale":1,"label":"red light by the north door","group":"lighting"},
+    {"id":"emergency-s","model":"code:emergency-light","xM":-4.5,"yM":1.52,"zM":11.947,"yawDeg":180,"scale":1,"label":"red light by the south door","group":"lighting"},
+    {"id":"emergency-w","model":"code:emergency-light","xM":-14.947,"yM":1.52,"zM":6.5,"yawDeg":90,"scale":1,"label":"red light by the west door","group":"lighting"},
+    {"id":"emergency-e","model":"code:emergency-light","xM":14.947,"yM":1.52,"zM":4.5,"yawDeg":-90,"scale":1,"label":"red light by the east door","group":"lighting"}
   ],
   "markings": [
     {"id":"tape-tank-n","kind":"hazard-tape","xM":-6,"yM":0,"zM":0.45,"widthM":2.2,"depthM":0.1,"yawDeg":0},
@@ -859,7 +869,10 @@
     {"id":"fill-scuff-11","kind":"scuff","xM":16.4,"yM":4.5,"zM":13.4,"widthM":2.2,"depthM":2.2,"yawDeg":0},
     {"id":"fill-scuff-12","kind":"scuff","xM":-16.4,"yM":4.5,"zM":-6,"widthM":1.6,"depthM":2.6,"yawDeg":0},
     {"id":"fill-scuff-13","kind":"scuff","xM":16.4,"yM":4.5,"zM":-6,"widthM":1.6,"depthM":2.6,"yawDeg":0},
-    {"id":"fill-scuff-14","kind":"scuff","xM":-8,"yM":4.5,"zM":13.4,"widthM":2.6,"depthM":1.6,"yawDeg":0}
+    {"id":"fill-scuff-14","kind":"scuff","xM":-8,"yM":4.5,"zM":13.4,"widthM":2.6,"depthM":1.6,"yawDeg":0},
+    {"id":"pool-goods-in","kind":"light-pool","xM":-12.5,"yM":0,"zM":6.5,"widthM":5,"depthM":5,"yawDeg":0},
+    {"id":"pool-entry","kind":"light-pool","xM":-7.5,"yM":0,"zM":9.5,"widthM":5,"depthM":5,"yawDeg":0},
+    {"id":"pool-server-core","kind":"light-pool","xM":4,"yM":4.5,"zM":-9.9,"widthM":5,"depthM":5,"yawDeg":0}
   ],
   "coverAdd": [],
   "coverRemove": [],

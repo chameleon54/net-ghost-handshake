@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { surfaceConfig } from '../config/surfaces';
 import { codePrefix } from '../data/codeModels';
 import { buildCodeModel } from '../life/codeModels';
 import { livenCamera } from '../life/cameras';
@@ -30,6 +29,8 @@ export interface LoadedModel {
   parts: { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[]; spin?: Spin }[];
   bounds: THREE.Box3;
   triangles: number;
+  /** A work lamp made in code (5.6): where its real light shines from, in model units. */
+  lightAt?: THREE.Vector3;
 }
 
 /** The game's own model files, by path (empty until 5.5b Part 2 copies the chosen kit's pieces in). */
@@ -80,9 +81,6 @@ export function attachSharedTextures(root: THREE.Object3D): void {
         const texture = sharedTexture(name, slot);
         if (texture) (material as unknown as Record<string, THREE.Texture>)[slot] = texture;
       }
-      // shortcut: metal shows black while nothing in the lab is there to reflect, so it is held down; remove with 5.6's reflections.
-      const standard = material as THREE.MeshStandardMaterial;
-      if (standard.metalness !== undefined) standard.metalness = Math.min(standard.metalness, surfaceConfig.metalnessUntilReflections);
       material.needsUpdate = true;
     }
   });
@@ -304,6 +302,7 @@ function instanced(placed: Map<string, THREE.Matrix4[]>, models: ReadonlyMap<str
       name,
       models.get(name)!.parts.map((part) => {
         const mesh = new THREE.InstancedMesh(part.geometry, part.material, matrices.length);
+        mesh.userData.model = name; // which model it draws, so the lighting knows what may cast a shadow (5.6)
         matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
         // A screen's display (5.5d) has a colour per copy: white shows its picture, black is a knocked-off screen gone dark.
         if (!Array.isArray(part.material) && part.material.userData.screen) matrices.forEach((_, i) => mesh.setColorAt(i, lit));

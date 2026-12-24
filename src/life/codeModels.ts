@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lifeConfig } from '../config/life';
+import { lightingConfig } from '../config/lighting';
 import { codePrefix, signDefs, signSizeM, type SignDef } from '../data/codeModels';
 import { palette } from '../data/materials';
 import type { LoadedModel } from '../level/models';
@@ -29,12 +30,12 @@ const colours = {
 /** A plain lit surface. */
 const solid = (colour: string | number, metal = 0.2) => new THREE.MeshStandardMaterial({ color: colour, roughness: 0.7, metalness: metal });
 
-/** A light: drawn at full colour whatever the lighting (unlit), with the pattern src/life/life.ts plays on it. */
+/** A light: drawn brighter than paint whatever the lighting (unlit, it glows since 5.6), with the pattern src/life/life.ts plays on it. */
 export function glow(colour: number, blink: Blink, phase = 0): THREE.MeshBasicMaterial {
-  const material = new THREE.MeshBasicMaterial({ color: colour });
+  const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(lightingConfig.glowBrightness) });
   material.userData.blink = blink;
   material.userData.phase = phase;
-  material.userData.colour = new THREE.Color(colour);
+  material.userData.colour = material.color.clone();
   return material;
 }
 
@@ -286,7 +287,11 @@ export function buildCodeModel(levelName: string): LoadedModel {
       return finish(statusLights(4, 3, [[colours.green, 'steady'], [colours.green, 'activity'], [colours.amber, 'slow'], [colours.green, 'steady'], [colours.red, 'quick'], [colours.green, 'activity']]));
   }
   const architecture = architectureParts(name);
-  if (architecture) return finish(architecture);
+  if (architecture) {
+    const model = finish(architecture);
+    if (name === 'work-lamp') model.lightAt = new THREE.Vector3(0, -lightingConfig.work.belowM, 0);
+    return model;
+  }
   const equipment = equipmentParts(name);
   if (equipment) return finish(equipment);
   const def = signDefs.find((candidate) => candidate.name === name);

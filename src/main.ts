@@ -57,6 +57,9 @@ import { PropsView } from './props/propsView';
 import { Life } from './life/life';
 import { drawMarkings } from './life/markings';
 import { PropCarrier } from './props/carry';
+import { Lighting } from './level/lighting';
+import { Picture } from './fx/postProcessing';
+import { MuzzleLight } from './fx/muzzleLight';
 import { loadRapier, PhysicsWorld } from './props/physicsWorld';
 import { loopConfig } from './config/loop';
 import { playerConfig } from './config/player';
@@ -95,20 +98,20 @@ const fireButton = 0; // left mouse
 const aimButton = 2; // right mouse
 const weaponKeys: Record<string, WeaponId> = { Digit1: 'rifle', Digit2: 'pistol', Digit3: 'knife' };
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// No antialiasing on the screen itself: since 5.6 the picture is finished off-screen (src/fx/postProcessing.ts), which antialiases.
+const renderer = new THREE.WebGLRenderer({ antialias: false });
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.autoClear = false; // the world and the weapon are drawn in two passes (see the render step)
+// The work lamps' shadows are drawn once, when the lighting takes the room's picture (src/level/lighting.ts), never per frame.
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x101418);
 const camera = new THREE.PerspectiveCamera(viewConfig.baseFovDeg, window.innerWidth / window.innerHeight, 0.05, 100);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x333a40, 1.2));
-const sun = new THREE.DirectionalLight(0xffffff, 1.5);
-sun.position.set(4, 8, 3);
-scene.add(sun);
 
 // The level (5.3): the central chamber. On the dev server, `?level=test-arena` in the address loads the test arena
 // (decision 236) instead, for comparing the AI between the two.
@@ -126,6 +129,9 @@ scene.add(level.group);
 // Signs of life (5.5d): fans and the beacon turn, lights blink, screens show moving pictures. Made after the level's
 // materials, so it finds the racks and console faces that use them.
 const life = new Life(levelData.dressing, dressingDrawing, levelModels);
+// The lighting (5.6): the light fittings' lights, which level pieces cast the shadows drawn once; the room's picture is taken
+// just before the game starts, when everything is in the scene.
+const lighting = new Lighting(scene, level.group, levelData.dressing, levelModels);
 // The navigation mesh (4.2): built once from the room, where enemies can walk. Takes milliseconds, before the first frame.
 // A room with floor-standing glass (5.4) gets a mesh that can open a gap when a pane breaks; one without is as before.
 // If the library cannot start, the game still runs: enemies find no routes and stand still, and the start screen says so.
@@ -474,10 +480,15 @@ const healthScreen = new HealthScreen(renderer.domElement);
 const healthSounds = new HealthSounds(sounds);
 weaponEvents.on('player:damaged', ({ amount }) => healthFeel.hit(amount));
 
+// The finished picture (5.6): the world, the weapon over it, glow and the filmic finish. Muzzle flashes light the room.
+const picture = new Picture(renderer, scene, camera, viewmodel.scene, viewmodel.camera);
+const muzzleLight = new MuzzleLight(scene, weaponEvents, camera);
+
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  picture.setSize(window.innerWidth, window.innerHeight);
   viewmodel.setAspect(window.innerWidth / window.innerHeight);
 });
 
@@ -857,16 +868,13 @@ const loop = new Loop(
     animatorInput.lookPitchRad = lookPitchRad;
     viewmodel.update(frameSec, animatorInput);
     hud.update({ weapons, aimBlend: aim.eased, grenades: thrower.count, heals: heals.count, healing: heals.busy, camera, enemyGrenades: grenades.liveEnemyGrenades() });
+    muzzleLight.update(frameSec);
     const renderStartMs = performance.now();
-    renderer.clear();
-    renderer.render(scene, camera);
-    if (!debug?.freeCameraActive) {
-      // The weapon is drawn over the world, so it never sinks into walls. Not while the free camera (and the level editor) flies.
-      renderer.clearDepth();
-      renderer.render(viewmodel.scene, viewmodel.camera);
-    }
+    // The weapon is drawn over the world, so it never sinks into walls. Not while the free camera (and the level editor) flies.
+    picture.render(!debug?.freeCameraActive);
     debug?.perf.addRender(performance.now() - renderStartMs);
   },
   () => game.isPlaying,
 );
+lighting.capture(renderer, viewmodel.scene);
 loop.start();

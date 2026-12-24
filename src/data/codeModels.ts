@@ -70,6 +70,11 @@ export const shapeDefs: readonly { name: string; label: string }[] = [
   { name: 'cable-tray', label: 'cable tray, 3 m' },
   { name: 'door-frame', label: 'heavy door frame (2 m by 2.5 m doorway)' },
   { name: 'wall-fin', label: 'concrete wall fin' },
+  // Light fittings (5.6, decision 307): a work lamp carries a real light, so moving one in the editor moves its light.
+  { name: 'work-lamp', label: 'warm work lamp, hanging (a real light, casts shadows)' },
+  // Real lights cost on integrated graphics (decision 307): this one only glows; paint a `light-pool` marking under it.
+  { name: 'work-lamp-glow', label: 'warm work lamp, hanging (glows only; add a light pool marking under it)' },
+  { name: 'emergency-light', label: 'red emergency light, wall (pulses, glows on the wall)' },
   // Equipment and services (5.5g follow-up, decision 304), built in src/life/equipment.ts.
   { name: 'gas-cylinder-store', label: 'gas cylinders in a steel cage (1.5 m cube)' },
   { name: 'coolant-tank', label: 'coolant tank in a steel cage (1.4 m by 2.4 m high)' },
@@ -113,6 +118,10 @@ export const architectureSizeM = {
   finWidthM: 0.6,
   finHeightM: 4,
   finDepthM: 0.25,
+  /** The work lamp's shade: its rim's radius and height, and its cable up to the hall's ceiling (lamp at 3.8 m, ceiling 9 m). */
+  lampShadeM: 0.28,
+  lampShadeHeightM: 0.22,
+  lampCableM: 4.9,
 } as const;
 
 /** The equipment and services' sizes, metres (5.5g follow-up): each matches the box or the gap it is made for. */
@@ -156,5 +165,5 @@ export function codeModelLabel(name: string): string {
  * Markings (5.5d, the level's `markings` list): hazard tape round equipment, walkway lines, keep-clear boxes; since 5.5f
  * (decision 300) also paint on walls (a dark band, skirting) and grime (stains, leak streaks under pipes, scuffs, dust).
  */
-export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear', 'wall-band', 'skirting', 'stain', 'leak', 'scuff', 'dust'] as const;
+export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear', 'wall-band', 'skirting', 'stain', 'leak', 'scuff', 'dust', 'light-pool'] as const;
 export type MarkingKind = (typeof markingKinds)[number];

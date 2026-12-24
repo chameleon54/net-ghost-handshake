@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { lightingConfig } from '../config/lighting';
 import { architectureSizeM } from '../data/codeModels';
 import { palette } from '../data/materials';
 import { texturedMaterial } from '../level/materials';
@@ -19,12 +20,12 @@ export const solid = (colour: string | number, metal = 0.2, rough = 0.7) => new 
 /** One of the lab's materials (src/data/materials.ts) in the browser, so a fin matches the concrete walls; a plain colour in tests. */
 export const labMaterial = (name: string, fallback: string): THREE.Material => (typeof document === 'undefined' ? solid(fallback, 0.05, 0.9) : texturedMaterial(name));
 
-/** A light that is always on, or plays a pattern (src/life/life.ts), unlit by the scene. */
+/** A light that is always on, or plays a pattern (src/life/life.ts), unlit by the scene; brighter than paint, so it glows (5.6). */
 export function glow(colour: number, blink: Blink): THREE.MeshBasicMaterial {
-  const material = new THREE.MeshBasicMaterial({ color: colour });
+  const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(lightingConfig.glowBrightness) });
   material.userData.blink = blink;
   material.userData.phase = 0;
-  material.userData.colour = new THREE.Color(colour);
+  material.userData.colour = material.color.clone();
   return material;
 }
 
@@ -113,6 +114,57 @@ function pendantLight(blink: Blink): Part[] {
   return [housing, diffuser, wires];
 }
 
+/**
+ * A warm hanging work lamp (5.6): an enamelled dome shade over a glowing bulb face, on a cable `lampCableM` long up to the
+ * hall's ceiling. Its base is the bulb face; the lamp's real light shines down from just under it (src/level/lighting.ts).
+ */
+function workLamp(): Part[] {
+  const { lampShadeM: shade, lampShadeHeightM: high, lampCableM: cable } = architectureSizeM;
+  const face = 0.012;
+  const bulb = part(glow(0xffd2a0, 'steady'), new THREE.CylinderGeometry(shade - 0.03, shade - 0.03, face, 24).translate(0, face / 2, 0));
+  const dome = new THREE.CylinderGeometry(shade * 0.3, shade, high, 24).translate(0, face + high / 2, 0);
+  const cap = new THREE.CylinderGeometry(0.05, 0.05, 0.08, 12).translate(0, face + high + 0.04, 0);
+  const top = face + high + 0.08;
+  const shell = part(solid('#3d4a45', 0.4, 0.45), dome, cap);
+  const wire = part(solid(palette.darkMetal, 0.5), box(0.012, cable, 0.012, 0, top + cable / 2, 0));
+  return [bulb, shell, wire];
+}
+
+/**
+ * A red emergency light for a wall (5.6): a steel back plate, a red lens that pulses slowly, and its red glow on the wall
+ * round it, painted (a real light costs too much, decision 307) and pulsing with the lens. Its back (-z) goes on the wall;
+ * its base is the painted glow's bottom edge, so the lens is half the glow's size up.
+ */
+function emergencyLight(): Part[] {
+  const [w, h, plate] = [0.18, 0.24, 0.05];
+  const size = lightingConfig.emergencyWash.sizeM;
+  const middle = size / 2;
+  const back = part(solid(palette.darkMetal, 0.5, 0.5), box(w, h, plate, 0, middle, plate / 2));
+  const lens = part(glow(0xff2a1a, 'pulse'), new THREE.CylinderGeometry(0.06, 0.07, 0.07, 16).rotateX(Math.PI / 2).translate(0, middle, plate + 0.035));
+  const wash = glow(0xff2a1a, 'pulse');
+  wash.color.multiplyScalar(lightingConfig.emergencyWash.brightness / lightingConfig.glowBrightness);
+  wash.userData.colour = wash.color.clone();
+  Object.assign(wash, { map: washPicture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  return [back, lens, part(wash, new THREE.PlaneGeometry(size, size).translate(0, middle, 0.005))];
+}
+
+/** A soft round glow, bright in the middle and fading to nothing at the edge (no picture in tests). */
+function washPicture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const g = canvas.getContext('2d')!;
+  const fade = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  fade.addColorStop(0, 'rgba(255,255,255,1)');
+  fade.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+  fade.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, 128, 128);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /** A 3 m length of rectangular painted steel duct along x, with joint flanges and two hanger rods going up. */
 function duct(): Part[] {
   const { ductLengthM: length, ductWidthM: width, ductHeightM: height, ductRodM: rod } = architectureSizeM;
@@ -193,6 +245,11 @@ export function architectureParts(name: string): Part[] | null {
       return doorFrame();
     case 'wall-fin':
       return wallFin();
+    case 'work-lamp':
+    case 'work-lamp-glow':
+      return workLamp();
+    case 'emergency-light':
+      return emergencyLight();
   }
   return null;
 }

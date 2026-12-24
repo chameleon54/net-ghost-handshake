@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { lightingConfig } from '../config/lighting';
 import type { MarkingKind } from '../data/codeModels';
 import { palette } from '../data/materials';
 import type { LevelMarking } from '../level/levelData';
@@ -23,6 +24,8 @@ interface KindLook {
   stretch?: boolean;
   band?: boolean;
   see?: boolean;
+  /** Light, not paint (5.6): added to what is under it, unlit, at this share of a lamp's brightness. */
+  light?: number;
   paint: (g: CanvasRenderingContext2D, px: number) => void;
 }
 
@@ -172,6 +175,21 @@ const kinds: Record<MarkingKind, KindLook> = {
       }
     },
   },
+  // A warm pool of light under a lamp that carries no real light (5.6, decision 307): brightest in the middle, fading out.
+  'light-pool': {
+    tileM: 1,
+    stretch: true,
+    light: 0.55,
+    paint(g, px) {
+      g.clearRect(0, 0, px, px);
+      const fade = g.createRadialGradient(px / 2, px / 2, 0, px / 2, px / 2, px / 2);
+      fade.addColorStop(0, 'rgba(255, 255, 255, 1)');
+      fade.addColorStop(0.5, 'rgba(255, 255, 255, 0.45)');
+      fade.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      g.fillStyle = fade;
+      g.fillRect(0, 0, px, px);
+    },
+  },
 };
 
 const materials = new Map<MarkingKind, THREE.Material>();
@@ -191,7 +209,11 @@ function material(kind: MarkingKind): THREE.Material {
     if (kinds[kind].stretch || kinds[kind].band) texture.wrapT = THREE.ClampToEdgeWrapping;
     if (kinds[kind].stretch) texture.wrapS = THREE.ClampToEdgeWrapping;
     const see = kinds[kind].see === true;
-    known = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9, transparent: see, depthWrite: !see, polygonOffset: true, polygonOffsetFactor: -2 });
+    const light = kinds[kind].light;
+    known =
+      light === undefined
+        ? new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9, transparent: see, depthWrite: !see, polygonOffset: true, polygonOffsetFactor: -2 })
+        : new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color(lightingConfig.work.colour).multiplyScalar(light), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2 });
     materials.set(kind, known);
   }
   return known;

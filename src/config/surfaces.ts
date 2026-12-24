@@ -17,9 +17,4 @@ export const surfaceConfig = {
   surfaceBumpScale: 0.8,
   /** How much a photo surface's own light and dark shows in the drawn colour (0: none; 0.35: a plaster or concrete mottle). */
   surfaceDetailAmount: 0.35,
-  /**
-   * The most metallic a copied kit model's material may be until 5.6 gives the lab something to reflect: full metal with
-   * nothing to reflect is drawn nearly black (the MegaKit's crates, the lockers).
-   */
-  metalnessUntilReflections: 0.35,
 };
