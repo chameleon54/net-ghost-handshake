@@ -75,13 +75,13 @@ import { AudioSystem } from './audio/audioSystem';
 import { SoundTap } from './audio/soundTap';
 import { NoiseReporter } from './stealth/noiseReporter';
 import { WeaponSounds } from './audio/weaponSounds';
-import { viewmodelConfig } from './config/viewmodel';
 import { dummyBlastTarget, GrenadeSystem } from './weapons/grenade/grenadeSystem';
 import { GrenadeThrower } from './weapons/grenade/thrower';
 import { CameraShake } from './fx/cameraShake';
 import { Explosions } from './fx/explosions';
 import { Casings } from './fx/casings';
 import { Aim } from './weapons/aim';
+import { inspectLengthSec } from './weapons/checkTiming';
 import { HoldTap } from './weapons/holdTap';
 import type { AnimatorInput } from './weapons/viewmodel/animator';
 import { rifleConfig } from './config/rifle';
@@ -668,8 +668,7 @@ const loop = new Loop(
     });
     if (inspectKey.holdStarted && canInspect()) {
       viewmodel.inspect();
-      const length = weapons.current === 'knife' ? viewmodelConfig.inspectKnifeSec : viewmodelConfig.inspectGunSec;
-      weaponEvents.emit('weapon:inspect-started', { weapon: weapons.current, durationSec: length });
+      weaponEvents.emit('weapon:inspect-started', { weapon: weapons.current, durationSec: inspectLengthSec(weapons.current) });
     }
     shooter.recoil.update(stepSec);
     tracers.update(stepSec);

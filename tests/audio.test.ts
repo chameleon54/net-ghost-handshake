@@ -217,6 +217,11 @@ describe('WeaponSounds', () => {
     wait(sounds, 2.6);
     expect(player.names).toEqual(['inspect-clack', 'slide-release']);
 
+    events.emit('weapon:inspect-started', { weapon: 'rifle', durationSec: 2.6 });
+    events.emit('weapon:inspect-ended', undefined); // aimed or sprinted: no chamber check is heard
+    wait(sounds, 2.6);
+    expect(player.names).toHaveLength(2);
+
     const second = setup();
     second.events.emit('weapon:inspect-started', { weapon: 'pistol', durationSec: 2.6 });
     wait(second.sounds, 0.5);

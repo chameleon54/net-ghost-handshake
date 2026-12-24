@@ -56,6 +56,8 @@ export type WeaponEvents = {
   'weapon:check-returning': { weapon: GunId; remainingSec: number };
   /** The player started inspecting the weapon; it takes `durationSec`. */
   'weapon:inspect-started': { weapon: WeaponId; durationSec: number };
+  /** The inspect is over, or gave way to something else. */
+  'weapon:inspect-ended': undefined;
   /** A reload or a magazine check was stopped before it finished (switching weapon, sprinting). */
   'weapon:interrupted': { weapon: GunId };
   'weapon:reloaded': undefined;

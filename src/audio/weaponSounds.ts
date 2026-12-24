@@ -2,7 +2,7 @@ import { reloadMoments } from '../weapons/reloadTiming';
 import { audioConfig } from '../config/audio';
 import { exposureConfig } from '../config/exposure';
 import type { EventBus } from '../core/events';
-import { checkMoments } from '../weapons/checkTiming';
+import { checkMoments, inspectChamber } from '../weapons/checkTiming';
 import type { WeaponEvents, WeaponId } from '../weapons/events';
 import type { SoundName } from './recipes';
 import type { SoundPlayer } from './soundPlayer';
@@ -10,8 +10,6 @@ import type { Rng } from './synth';
 
 // Where each part of an animation happens, as a share of its length. They match the animations in
 // weapons/viewmodel/timeline.ts, so a magazine is heard leaving when it is seen leaving.
-const inspectChamberPullAt = 0.66;
-const inspectChamberReleaseAt = 0.8;
 const knifeInspectWhooshAt = 0.3;
 const knifeInspectCatchAt = 0.85;
 const knifeInspectWhooshVolume = 0.5;
@@ -105,10 +103,11 @@ export class WeaponSounds {
         this.later(durationSec * knifeInspectWhooshAt, 'inspect', () => this.play('knife-swing', knifeInspectWhooshVolume));
         this.later(durationSec * knifeInspectCatchAt, 'inspect', () => this.play('draw-knife'));
       } else {
-        this.later(durationSec * inspectChamberPullAt, 'inspect', () => this.play('inspect-clack'));
-        this.later(durationSec * inspectChamberReleaseAt, 'inspect', () => this.play('slide-release', 0.6));
+        this.later(durationSec * inspectChamber[weapon].pull, 'inspect', () => this.play('inspect-clack'));
+        this.later(durationSec * inspectChamber[weapon].release, 'inspect', () => this.play('slide-release', 0.6));
       }
     });
+    events.on('weapon:inspect-ended', () => this.cancel('inspect'));
     events.on('weapon:interrupted', () => {
       this.cancel('reload');
       this.cancel('check');

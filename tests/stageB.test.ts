@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { casingConfig, casingConfigDefaults } from '../src/config/casing';
+import { rifleInspectClip, rifleJamClip } from '../src/config/hands';
 import { rifleConfig } from '../src/config/rifle';
 import { viewmodelConfig, viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { EventBus } from '../src/core/events';
 import { Casings } from '../src/fx/casings';
 import { buildGreybox } from '../src/level/greybox';
+import { inspectLengthSec } from '../src/weapons/checkTiming';
 import type { WeaponEvents } from '../src/weapons/events';
 import { Gun } from '../src/weapons/gun';
 import { HoldTap } from '../src/weapons/holdTap';
@@ -188,21 +190,50 @@ describe('ViewmodelAnimator, stage B', () => {
     expect([animator.pose.magX, animator.pose.magY, animator.pose.magZ, animator.pose.magPitchRad, animator.pose.magRollRad]).toEqual([0, 0, 0, 0, 0]);
   });
 
-  it('an inspect plays once and ends at rest; the chamber check moves the bolt', () => {
+  it.each(['rifle', 'pistol'] as const)("the %s's inspect plays once and ends at rest; the chamber check opens it", (weapon) => {
     const animator = new ViewmodelAnimator();
-    animator.update(dtSec, idle);
+    const input: AnimatorInput = { ...idle, weapon };
+    animator.update(dtSec, input);
     animator.inspect();
-    let sawBolt = false;
+    let openSec = 0;
     let rolled = 0;
-    for (let i = 0; i < Math.round((viewmodelConfigDefaults.inspectGunSec + 0.2) / dtSec); i++) {
-      animator.update(dtSec, idle);
-      if (animator.pose.slideZ > viewmodelConfigDefaults.rifleBoltBackM * 0.5) sawBolt = true;
-      rolled = Math.max(rolled, Math.abs(animator.pose.rollRad));
+    let wasAt = animator.pose.reloadClip.timeSec;
+    for (let i = 0; i < Math.round((inspectLengthSec(weapon) + 0.2) / dtSec); i++) {
+      animator.update(dtSec, input);
+      const { slideZ, rollRad, reloadClip: clip } = animator.pose;
+      // The rifle's clip opens the bolt, at most at its own speed; the pistol's slide is moved by code.
+      if (weapon === 'rifle' && clip.share === 1) {
+        if (clip.timeSec >= rifleJamClip.pulledSec && clip.timeSec <= rifleJamClip.letGoSec) openSec += dtSec;
+      } else if (slideZ > viewmodelConfigDefaults.pistolSlideBackM * 0.5) openSec += dtSec;
+      if (clip.share > 0 && clip.timeSec > wasAt + dtSec + 1e-6) expect(wasAt).toBeCloseTo(rifleJamClip.pulledSec, 1); // the one skip: its still moment
+      wasAt = clip.timeSec;
+      rolled = Math.max(rolled, Math.abs(rollRad));
     }
-    expect(sawBolt).toBe(true);
+    expect(openSec).toBeGreaterThan(weapon === 'rifle' ? rifleInspectClip.lookSec - 0.05 : 0.1);
     expect(rolled).toBeGreaterThan(0.5);
-    for (const v of [animator.pose.x, animator.pose.y, animator.pose.z, animator.pose.pitchRad, animator.pose.yawRad, animator.pose.rollRad, animator.pose.slideZ]) {
-      expect(Math.abs(v)).toBeLessThan(1e-6);
+    expect(animator.inspecting).toBe(false);
+    const { x, y, z, pitchRad, yawRad, rollRad, slideZ, handZ, reloadClip } = animator.pose;
+    for (const v of [x, y, z, pitchRad, yawRad, rollRad, slideZ, handZ, reloadClip.share]) expect(Math.abs(v)).toBeLessThan(1e-6);
+  });
+
+  it('an inspect broken off turns the gun back without a jump', () => {
+    for (const weapon of ['rifle', 'pistol'] as const) {
+      for (let sec = 0.2; sec < inspectLengthSec(weapon); sec += 0.2) {
+        const animator = new ViewmodelAnimator();
+        const input: AnimatorInput = { ...idle, weapon };
+        animator.update(dtSec, input);
+        animator.inspect();
+        run(animator, input, sec);
+        for (let i = 0; i < 10; i++) {
+          const { rollRad, pitchRad, reloadClip } = animator.pose;
+          const [roll, pitch, share] = [rollRad, pitchRad, reloadClip.share];
+          animator.update(dtSec, { ...input, aimBlend: 0.1 });
+          expect(Math.abs(animator.pose.rollRad - roll)).toBeLessThan(0.25);
+          expect(Math.abs(animator.pose.pitchRad - pitch)).toBeLessThan(0.25);
+          expect(Math.abs(animator.pose.reloadClip.share - share)).toBeLessThan(0.2);
+        }
+        expect(animator.pose.rollRad).toBeCloseTo(0);
+      }
     }
   });
 

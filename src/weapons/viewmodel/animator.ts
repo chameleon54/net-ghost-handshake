@@ -1,5 +1,6 @@
 import { rifleCheckClip, rifleHandlingClips as handling, rifleReloadClip, rifleShortClips } from '../../config/hands';
 import { viewmodelConfig as config } from '../../config/viewmodel';
+import { inspectLengthSec } from '../checkTiming';
 import type { GunId } from '../events';
 import type { ViewWeapon } from './models';
 import { MovementClips } from './movementClips';
@@ -12,6 +13,8 @@ import {
   easeOutBack,
   grenadeThrowKeys,
   gunInspectKeys,
+  inspectClipPose,
+  rifleInspectKeys,
   type Key,
   inspectChamberCheck,
   knifeSlashKeys,
@@ -57,9 +60,6 @@ export interface Pose {
   handX: number;
   handY: number;
   handZ: number;
-  /** For real hands (7c.1): how far the off hand is from its usual hold (0) to the magazine, or to the charging handle (1). */
-  onMagazine: number;
-  onHandle: number;
   /** The rifle's reload clip (7c.1b). */
   reloadClip: ReloadClipPose;
   /** The rifle's fire clips (7c.2): where they are, and where the shot before left them, shown `lastShare` strong. */
@@ -142,7 +142,7 @@ const softLimit = (value: number, limit: number): number => (limit <= 0 ? 0 : li
 export class ViewmodelAnimator {
   readonly pose: Pose = {
     x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0,
-    magY: 0, magX: 0, magZ: 0, magPitchRad: 0, magRollRad: 0, magVisible: true, slideZ: 0, stuckCasing: false, handX: 0, handY: 0, handZ: 0, onMagazine: 0, onHandle: 0, reloadClip: restingClip(), newMagazine: false, fireSec: 0, lastFireSec: 0, lastShare: 0, interactSec: 0,
+    magY: 0, magX: 0, magZ: 0, magPitchRad: 0, magRollRad: 0, magVisible: true, slideZ: 0, stuckCasing: false, handX: 0, handY: 0, handZ: 0, reloadClip: restingClip(), newMagazine: false, fireSec: 0, lastFireSec: 0, lastShare: 0, interactSec: 0,
     aimInSec: 0, aimOutSec: 0, aimShare: 0, aimOutShare: 0, drawSec: 0, drawShare: 0, hideSec: 0, hideShare: 0,
   };
 
@@ -156,7 +156,7 @@ export class ViewmodelAnimator {
   private readonly swap = restingReload();
   private readonly check = restingReload();
   private readonly checkShape: CheckShape = { handReachM: 0, magPullM: 0, liftUpM: 0, liftSideM: 0, liftTowardM: 0, magTiltRad: 0, magRollRad: 0 };
-  private readonly rack: RackPose = { slideShare: 0, onHandle: 0, handY: 0, handZ: 0 };
+  private readonly rack: RackPose = { slideShare: 0, handY: 0, handZ: 0 };
   private readonly keyed: Transform = { x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0 };
   private sinceShotSec = notStarted;
   private sinceSwingSec = notStarted;
@@ -165,6 +165,9 @@ export class ViewmodelAnimator {
   private jamTap: JamTap | null = null;
   private sincePickUpSec = notStarted;
   private inspectSec: number | null = null;
+  /** How an inspect turns the gun, and how much of that shows: broken off, it fades. */
+  private readonly inspectTurn: Transform = { x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0 };
+  private inspectShare = 0;
   private aimWas = 0;
   /** A magazine check broken off half way, still to be finished. */
   private checkWas = 0;
@@ -211,6 +214,10 @@ export class ViewmodelAnimator {
   /** Start inspecting the weapon (F held). Ignored if something else is going on; the next update decides. */
   inspect(): void {
     this.inspectSec = 0;
+  }
+
+  get inspecting(): boolean {
+    return this.inspectSec !== null;
   }
 
   /** Dev panel: play one animation on its own, taking `durationSec`, whatever the game is doing. */
@@ -272,8 +279,7 @@ export class ViewmodelAnimator {
       hideProgress !== null || reloadProgress !== null || checkProgress !== null || drawProgress < 1 || input.sprinting || (input.aimBlend ?? 0) > inspectBusyAim;
     if (this.inspectSec !== null) {
       this.inspectSec += motionDtSec;
-      const lengthSec = isKnife ? config.inspectKnifeSec : config.inspectGunSec;
-      if (busy || this.inspectSec >= lengthSec) this.inspectSec = null;
+      if (busy || input.weapon === 'grenade' || this.inspectSec >= inspectLengthSec(input.weapon)) this.inspectSec = null;
     }
 
     const pose = this.pose;
@@ -290,7 +296,6 @@ export class ViewmodelAnimator {
     pose.handX = pose.handY = pose.handZ = pose.magY = 0;
     pose.magX = pose.magZ = pose.magPitchRad = pose.magRollRad = 0;
     pose.magVisible = true;
-    pose.onMagazine = pose.onHandle = 0;
     const breakOff = dtSec / handling.breakOffSec;
     if (rifle) this.handleRifle(pose, input, drawProgress, hideProgress, breakOff);
     if (reloadProgress !== null || checkProgress !== null) this.jamTap = null;
@@ -322,7 +327,6 @@ export class ViewmodelAnimator {
         pose.slideZ = Math.max(pose.slideZ, slideTravelM * bump);
         pose.handZ = rackReachM[gun] * bump;
         pose.handY = 0.02 * bump;
-        pose.onHandle = bump;
       }
     }
 
@@ -345,7 +349,6 @@ export class ViewmodelAnimator {
         rackPose(clamp01((reloadProgress - swapEnd) / rackShare), rackReachM[gun], this.rack);
         pose.handY = this.rack.handY;
         pose.handZ = this.rack.handZ;
-        pose.onHandle = this.rack.onHandle;
         pose.slideZ = slideTravelM * this.rack.slideShare;
       }
     } else if (gun === 'pistol' && checkProgress !== null) {
@@ -360,9 +363,9 @@ export class ViewmodelAnimator {
       checkPose(checkProgress, shape, this.check);
       this.holdMagazine(pose, this.check);
       pose.rollRad += this.check.tilt * config.checkRollRad;
-    } else if (this.inspectSec !== null) {
-      this.addInspect(pose, gun, slideTravelM);
     }
+    if (isKnife) this.flipKnife(pose);
+    else this.turnGunOver(pose, rifle, slideTravelM, breakOff);
 
     // The grenade throw: up with the pin pulled, back, forward through the release, away.
     if (input.weapon === 'grenade') {
@@ -402,6 +405,8 @@ export class ViewmodelAnimator {
       this.jamTap.sec += dtSec;
       jamClipPose(this.jamTap, clip);
       if (clip.share === 0 && this.jamTap.sec > this.jamTap.reachSec) this.jamTap = null; // back on the hold
+    } else if (this.inspectSec !== null) {
+      inspectClipPose(this.inspectSec, clip);
     } else {
       // Over, or broken off: the pose is given back.
       const breakOff = dtSec / (clip.lift > 0 ? rifleCheckClip.breakOffSec : handling.breakOffSec);
@@ -455,23 +460,32 @@ export class ViewmodelAnimator {
     pose.pitchRad += softLimit(this.swayPitch.value, config.swayMaxRad);
   }
 
-  /** The inspect: a gun is turned over and the chamber checked; the knife is flipped. */
-  private addInspect(pose: Pose, gun: GunId | null, slideTravelM: number): void {
-    const lengthSec = gun === null ? config.inspectKnifeSec : config.inspectGunSec;
-    const t = clamp01((this.inspectSec ?? 0) / Math.max(lengthSec, 0.01));
-    if (gun === null) {
-      // The knife is tossed up and flipped end over end.
-      const lift = Math.sin(Math.PI * segment(t, 0.1, 0.9));
-      pose.y += 0.04 * lift;
-      pose.pitchRad += 4 * Math.PI * smooth(segment(t, 0.15, 0.85)) + 0.3 * lift;
-      return;
+  /** The knife's inspect: tossed up and flipped end over end. */
+  private flipKnife(pose: Pose): void {
+    if (this.inspectSec === null) return;
+    const t = this.inspectSec / Math.max(config.inspectKnifeSec, 0.01);
+    const lift = Math.sin(Math.PI * segment(t, 0.1, 0.9));
+    pose.y += 0.04 * lift;
+    pose.pitchRad += 4 * Math.PI * smooth(segment(t, 0.15, 0.85)) + 0.3 * lift;
+  }
+
+  /** A gun's inspect: turned over, then the chamber is checked (the rifle's by its clip). Broken off, the gun turns back. */
+  private turnGunOver(pose: Pose, rifle: boolean, slideTravelM: number, breakOff: number): void {
+    if (this.inspectSec === null) {
+      this.inspectShare = Math.max(this.inspectShare - breakOff, 0);
+    } else {
+      this.inspectShare = 1;
+      if (rifle) {
+        sampleKeys(rifleInspectKeys, this.inspectSec, this.inspectTurn);
+      } else {
+        const t = this.inspectSec / Math.max(config.inspectGunSec, 0.01);
+        sampleKeys(gunInspectKeys, t, this.inspectTurn);
+        const check = inspectChamberCheck(t);
+        pose.slideZ = Math.max(pose.slideZ, slideTravelM * check);
+        pose.handZ = rackReachM.pistol * check;
+      }
     }
-    sampleKeys(gunInspectKeys, t, this.keyed);
-    this.addTransform(pose, this.keyed);
-    const check = inspectChamberCheck(t);
-    pose.slideZ = Math.max(pose.slideZ, slideTravelM * check);
-    pose.handZ = rackReachM[gun] * check;
-    pose.onHandle = check;
+    if (this.inspectShare > 0) this.addTransform(pose, this.inspectTurn, smooth(this.inspectShare));
   }
 
   /** The off hand and the magazine during a reload or a check. */
@@ -485,16 +499,15 @@ export class ViewmodelAnimator {
     pose.magPitchRad = from.magPitchRad;
     pose.magRollRad = from.magRollRad;
     pose.magVisible = from.magVisible;
-    pose.onMagazine = from.onMagazine;
   }
 
-  private addTransform(pose: Pose, transform: Transform): void {
-    pose.x += transform.x;
-    pose.y += transform.y;
-    pose.z += transform.z;
-    pose.pitchRad += transform.pitchRad;
-    pose.yawRad += transform.yawRad;
-    pose.rollRad += transform.rollRad;
+  private addTransform(pose: Pose, transform: Transform, share = 1): void {
+    pose.x += transform.x * share;
+    pose.y += transform.y * share;
+    pose.z += transform.z * share;
+    pose.pitchRad += transform.pitchRad * share;
+    pose.yawRad += transform.yawRad * share;
+    pose.rollRad += transform.rollRad * share;
   }
 
   /** The slide or bolt: quickly back, then forward, after each shot. Stays back when the gun is empty. */
@@ -519,6 +532,7 @@ export class ViewmodelAnimator {
     this.aimWas = this.checkWas = 0;
     this.pose.aimOutShare = this.pose.hideShare = this.pose.reloadClip.share = 0;
     this.inspectSec = null;
+    this.inspectShare = 0;
     this.preview = null;
   }
 }

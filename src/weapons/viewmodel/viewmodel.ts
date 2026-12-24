@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rifleAimUpDeg, rifleCheckHeld, rifleGrips } from '../../config/hands';
+import { rifleAimUpDeg, rifleCheckHeld } from '../../config/hands';
 import { viewConfig } from '../../config/view';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { EventBus } from '../../core/events';
@@ -20,7 +20,6 @@ const sunPositionM = { x: -1, y: 2, z: 1.5 };
 // The lifted magazine, seen from the eyes.
 const heldTurn = new THREE.Quaternion().setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(rifleCheckHeld.pitchDeg), THREE.MathUtils.degToRad(rifleCheckHeld.yawDeg), THREE.MathUtils.degToRad(rifleCheckHeld.rollDeg), 'YXZ'));
 const heldPose = new THREE.Matrix4().compose(new THREE.Vector3(...rifleCheckHeld.atM), heldTurn, new THREE.Vector3(1, 1, 1));
-const noSwing = { swingM: [0, 0, 0] } as const;
 
 const loopNames: readonly LoopName[] = ['breathe', 'breatheCrouch', 'breatheAim', 'walk', 'walkCrouch', 'walkAim', 'run'];
 
@@ -45,7 +44,9 @@ export class Viewmodel {
   private readonly heldScale = new THREE.Vector3();
   private readonly animator = new ViewmodelAnimator();
 
-  constructor(events: EventBus<WeaponEvents>, files: ViewFiles) {
+  private wasInspecting = false;
+
+  constructor(private readonly events: EventBus<WeaponEvents>, files: ViewFiles) {
     this.models = buildModels(files);
     this.scene.add(new THREE.HemisphereLight(lightColours.sky, lightColours.ground, lightStrength.sky));
     const sun = new THREE.DirectionalLight(0xffffff, lightStrength.sun);
@@ -105,6 +106,8 @@ export class Viewmodel {
   update(dtSec: number, input: AnimatorInput): void {
     const aimBlend = input.aimBlend ?? 0;
     this.animator.update(dtSec, input);
+    if (this.wasInspecting && !this.animator.inspecting) this.events.emit('weapon:inspect-ended', undefined);
+    this.wasInspecting = this.animator.inspecting;
     const pose = this.animator.pose;
 
     for (const [id, model] of Object.entries(this.models) as [ViewWeapon, WeaponModel][]) {
@@ -151,10 +154,10 @@ export class Viewmodel {
 
   /**
    * The rifle in Rook's real hands (7c.1b): the clips place the arms and the gun's parts, the gun follows the right hand,
-   * and for what the clips lack the left hand is sent to the magazine or the charging handle.
+   * and while the magazine is checked code lifts it to the eyes in the left hand.
    */
   private placeRealHands(model: WeaponModel, real: RealHands, pose: Pose, input: AnimatorInput): void {
-    const { arms, gun, atEyes, clips, grips, chargingHandle } = real;
+    const { arms, gun, atEyes, clips, chargingHandle } = real;
     const { timeSec, share, nextSec, nextShare, lift } = pose.reloadClip;
     atEyes.rotation.x = THREE.MathUtils.degToRad(rifleAimUpDeg) * (input.aimBlend ?? 0);
     const { movement } = this.animator;
@@ -176,7 +179,7 @@ export class Viewmodel {
     this.addShot(arms.clips, 'fireAim', aimBlend, pose);
     if (pose.interactSec < arms.clips.lengthSec('interact')) arms.clips.add('interact', pose.interactSec, 1);
     const { mag, slide, base } = model;
-    chargingHandle.position.z = real.handleZ + pose.slideZ * pose.onHandle;
+    chargingHandle.position.z = real.handleZ;
     if (slide) slide.position.z = base.slideZ;
     clips.mix('fire', pose.fireSec, 1);
     clips.mix('reload', timeSec, share);
@@ -190,7 +193,6 @@ export class Viewmodel {
     model.root.updateMatrixWorld(true);
     this.inHand.copy(atEyes.matrixWorld).invert().multiply(arms.gunHand.matrixWorld).decompose(gun.position, gun.quaternion, gun.scale);
     gun.updateMatrixWorld(true);
-    arms.reach(grips.handle, pose.onHandle, rifleGrips.handle);
     if (mag && lift > 0) {
       // The magazine is lifted from where the clip has it to the eyes, and the hand goes along, holding it as in the clip.
       arms.holdPart(mag, real.onMagazine);
@@ -198,7 +200,7 @@ export class Viewmodel {
       mag.position.lerp(this.heldAt, lift);
       mag.quaternion.slerp(this.heldTurn, lift);
       mag.updateMatrixWorld(true);
-      arms.reach(real.onMagazine, 1, noSwing);
+      arms.reach(real.onMagazine);
     }
   }
 }

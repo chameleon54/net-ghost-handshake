@@ -349,7 +349,7 @@ export const viewmodelFolders: Folder<ViewmodelKey>[] = [
       { key: 'checkRollRad', label: 'Check: gun roll (rad)', min: 0, max: 1, step: 0.01 },
       { key: 'magPictureOffsetXM', label: 'Check picture: right of the magazine (m)', min: -0.3, max: 0.3, step: 0.01 },
       { key: 'magPictureOffsetYM', label: 'Check picture: above the magazine (m)', min: -0.3, max: 0.3, step: 0.01 },
-      { key: 'inspectGunSec', label: 'Inspect a gun (s)', min: 0.5, max: 6, step: 0.1 },
+      { key: 'inspectGunSec', label: 'Inspect the pistol (s)', min: 0.5, max: 6, step: 0.1 },
       { key: 'inspectKnifeSec', label: 'Inspect the knife (s)', min: 0.5, max: 6, step: 0.1 },
       { key: 'bobStrideM', label: 'Bob: one cycle every (m)', min: 0.5, max: 8, step: 0.1 },
       { key: 'bobSideM', label: 'Bob: sideways (m)', min: 0, max: 0.03, step: 0.001 },

@@ -1,40 +1,5 @@
 // Rook's hands on the rifle (7c.1 and 7c.1b, decisions 314 and 315). The hold, the aim and the reload are finished clips; checking
-// the magazine and clearing a jam use parts of the reload clip (7c.3), and inspecting moves the left hand by code to the grip below.
-
-export type Vec = readonly [number, number, number];
-
-/** How a hand is closed, in degrees from the model's open hand. Each finger: how far its first joint bends, then the others. */
-export interface FingerPose {
-  index: readonly [number, number];
-  middle: readonly [number, number];
-  ring: readonly [number, number];
-  pinky: readonly [number, number];
-  /** Thumb: swung under the palm, spread away from the fingers (minus: laid against them), and bent. */
-  thumb: readonly [number, number, number];
-}
-
-/** One way to hold one part of a gun. In the gun's own space: x right, y up, z toward the player. */
-export interface Grip {
-  /** The middle of the palm. */
-  atM: Vec;
-  /** Which way the straight fingers would point, and which way the palm faces. */
-  fingers: Vec;
-  palm: Vec;
-  pose: FingerPose;
-  /** How far the hand swings out half way there, so it goes round the gun and not through it. */
-  swingM: Vec;
-}
-
-export const rifleGrips = {
-  /** The left hand at the charging handle, behind the rear sight. */
-  handle: {
-    atM: [-0.055, 0.18, -0.03],
-    fingers: [0.5, 0.2, -0.9],
-    palm: [1, 0, 0.5],
-    pose: { index: [55, 60], middle: [70, 80], ring: [75, 85], pinky: [75, 85], thumb: [30, 0, 20] },
-    swingM: [-0.1, 0, 0],
-  },
-} as const satisfies Record<string, Grip>;
+// the magazine, clearing a jam and the inspect's chamber check use parts of the reload clip (7c.3).
 
 /** The aim clip's front sight sits this far under the middle of the screen, where bullets go; the aim is turned up by it. */
 export const rifleAimUpDeg = 1.12;
@@ -128,3 +93,16 @@ export const rifleJamClip = {
   waitSec: 1,
   leaveSec: 0.25,
 } as const;
+
+/** Inspecting (7c.3): code turns the gun (`rifleInspectKeys` in viewmodel/timeline.ts), then the clip pulls the handle. */
+export const rifleInspectClip = {
+  /** The left hand leaves the hold for the handle. */
+  handFromSec: 1.65,
+  /** Rook looks into the chamber this long: the clip's still moment with the handle back, stretched. */
+  lookSec: 0.4,
+  /** The gun held out comes back in this time, ahead of the clip: any later and the stock passes close to the eye. */
+  returnSec: 0.25,
+} as const;
+/** The handle is let go, and the hands are back on the hold. */
+export const rifleInspectLetGoSec = rifleInspectClip.handFromSec + rifleJamClip.pulledSec - rifleJamClip.reachFromSec + rifleInspectClip.lookSec;
+export const rifleInspectLengthSec = rifleInspectLetGoSec + rifleReloadClip.emptyLengthSec - rifleJamClip.letGoSec;

@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { rifleGrips } from '../../config/hands';
 import { attachSharedTextures } from '../../level/models';
 import type { WeaponId } from '../events';
-import { Arms, gripPoint } from './arms';
+import { Arms } from './arms';
 import { ClipPlayer } from './clips';
 
 // The weapons. The rifle is a model from a file, held by Rook's real hands (7c.1); the others are still simple boxes and
@@ -25,8 +24,6 @@ export interface RealHands {
   /** Follows the hand that pulls it, not the shots. */
   chargingHandle: THREE.Object3D;
   handleZ: number;
-  /** Where the left hand goes when code moves it (`src/config/hands.ts`). */
-  grips: Record<keyof typeof rifleGrips, THREE.Object3D>;
   /** Where the left hand has the magazine while it is lifted to the eyes: taken from the clip each frame. */
   onMagazine: THREE.Object3D;
   /** The magazine with no round showing, one, and two (all it ever shows from above). */
@@ -162,7 +159,6 @@ function buildRifle(files: ViewFiles): WeaponModel {
     real: {
       arms, gun, atEyes, chargingHandle, handleZ: chargingHandle.position.z,
       clips: new ClipPlayer(gun, files.rifle.animations),
-      grips: { handle: gripPoint(chargingHandle, rifleGrips.handle) },
       onMagazine: anchor(mag, 0, 0, 0),
       rounds: [part('rounds0'), part('rounds1'), part('rounds2')],
     },

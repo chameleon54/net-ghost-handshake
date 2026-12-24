@@ -69,7 +69,7 @@ export const viewmodelConfigDefaults = {
   magPictureOffsetXM: -0.07,
   magPictureOffsetYM: 0.02,
 
-  // Inspecting (hold F).
+  // Inspecting (hold F). `inspectGunSec` is the pistol's; the rifle's follows its clip (`rifleInspectClip` in hands.ts).
   inspectGunSec: 2.6,
   inspectKnifeSec: 1.6,
 

@@ -1,4 +1,4 @@
-import { rifleCheckClip as checkClip, rifleCheckLengthSec, rifleJamClip as jamClip, rifleReloadClip as clip } from '../../config/hands';
+import { rifleCheckClip as checkClip, rifleCheckLengthSec, rifleInspectClip as inspectClip, rifleInspectLetGoSec, rifleJamClip as jamClip, rifleReloadClip as clip } from '../../config/hands';
 import { checkMoments } from '../checkTiming';
 
 // Pure motion curves for the weapon animations. Each takes a progress number and gives positions; no drawing code,
@@ -52,15 +52,13 @@ export interface ReloadPose {
   magPitchRad: number;
   magRollRad: number;
   magVisible: boolean;
-  /** 0 to 1: how far the off hand is from its usual hold (0) to holding the magazine (1). For real hands (7c.1). */
-  onMagazine: number;
   /** 0 to 1: how far the gun is tilted to show the magazine well. */
   tilt: number;
 }
 
 /** A reload pose with nothing moved, to fill in. */
 export const restingReload = (): ReloadPose => ({
-  handX: 0, handY: 0, handZ: 0, magX: 0, magY: 0, magZ: 0, magPitchRad: 0, magRollRad: 0, magVisible: true, onMagazine: 0, tilt: 0,
+  handX: 0, handY: 0, handZ: 0, magX: 0, magY: 0, magZ: 0, magPitchRad: 0, magRollRad: 0, magVisible: true, tilt: 0,
 });
 
 // Where each stage of a reload ends, as a share of the whole reload time.
@@ -93,7 +91,6 @@ export function reloadPose(progress: number, shape: ReloadShape, out: ReloadPose
   else out.magY = out.handY + handLiftM * atMag - (shape.magDropM * 0.5) * (1 - carry) - seatPushM * seat * (1 - away);
 
   out.magX = out.magZ = out.magPitchRad = out.magRollRad = 0;
-  out.onMagazine = atMag;
 
   // The gun tilts to show the well from the start of the reach until just before the end.
   out.tilt = smooth(segment(progress, 0, reachEnd)) * (1 - smooth(segment(progress, carryEnd, 1)));
@@ -180,6 +177,17 @@ export function jamClipPose({ sec, reachSec, fromShare, last }: JamTap, out: Rel
   return out;
 }
 
+/** The rifle's inspect (7c.3): from `handFromSec` the clip pulls the handle, holds the bolt back for a look, and lets go. */
+export function inspectClipPose(sec: number, out: ReloadClipPose): ReloadClipPose {
+  const { reachFromSec, pulledSec, letGoSec } = jamClip;
+  const handSec = sec - inspectClip.handFromSec;
+  if (sec < rifleInspectLetGoSec) out.timeSec = Math.min(reachFromSec + Math.max(handSec, 0), pulledSec);
+  else out.timeSec = letGoSec + sec - rifleInspectLetGoSec;
+  out.share = smooth(segment(handSec, 0, clipEaseSec)) * (1 - smooth(segment(out.timeSec, clip.emptyLengthSec - clipEaseSec, clip.emptyLengthSec)));
+  out.nextShare = out.lift = 0;
+  return out;
+}
+
 // ---- Keyframed poses (inspect, knife slash) ----
 
 /** Where the whole weapon is, as offsets from its rest. */
@@ -193,7 +201,7 @@ export interface Transform {
 }
 
 export interface Key extends Transform {
-  /** When this key is reached, as a share of the whole animation (0 to 1). */
+  /** When this key is reached: a share of the whole animation (0 to 1), or seconds for the rifle's inspect. */
   t: number;
 }
 
@@ -219,7 +227,7 @@ export function sampleKeys(keys: readonly Key[], t: number, out: Transform): voi
 
 const at = (t: number, x: number, y: number, z: number, pitchRad: number, yawRad: number, rollRad: number): Key => ({ t, x, y, z, pitchRad, yawRad, rollRad });
 
-/** A gun is inspected: raised toward the eyes, turned to show each side, tipped up, then the chamber is checked. */
+/** The pistol is inspected: raised toward the eyes, turned to show each side, tipped up, then the chamber is checked. */
 export const gunInspectKeys: readonly Key[] = [
   at(0, 0, 0, 0, 0, 0, 0),
   at(0.15, -0.06, 0.04, 0.06, 0.1, 0, 0.7),
@@ -229,7 +237,19 @@ export const gunInspectKeys: readonly Key[] = [
   at(1, 0, 0, 0, 0, 0, 0),
 ];
 
-/** The chamber check inside the inspect: the slide or bolt is pulled back and let go. Returns 0 to 1 and back to 0. */
+/** The rifle's inspect, in seconds: its right side, its left side, then held out while the clip pulls the handle. */
+export const rifleInspectKeys: readonly Key[] = [
+  at(0, 0, 0, 0, 0, 0, 0),
+  at(0.5, -0.04, 0.07, 0, 0.5, -0.1, 0.8),
+  at(0.7, -0.04, 0.07, 0, 0.5, -0.1, 0.8),
+  at(1.2, -0.1, 0.08, 0, 0.2, 0.7, -0.7),
+  at(1.4, -0.1, 0.08, 0, 0.2, 0.7, -0.7),
+  at(rifleInspectLetGoSec - inspectClip.lookSec, -0.04, 0.07, -0.1, 0, 0, 0.45),
+  at(rifleInspectLetGoSec, -0.04, 0.07, -0.1, 0, 0, 0.45),
+  at(rifleInspectLetGoSec + inspectClip.returnSec, 0, 0, 0, 0, 0, 0),
+];
+
+/** The chamber check inside the pistol's inspect: the slide is pulled back and let go. Returns 0 to 1 and back to 0. */
 export const inspectChamberCheck = (t: number): number => Math.sin(Math.PI * segment(t, 0.66, 0.8));
 
 /** The knife swing: wind back and up to the right, slash down across to the left, recover. */
@@ -302,7 +322,6 @@ export function checkPose(progress: number, shape: CheckShape, out: ReloadPose):
   out.magPitchRad = shape.magTiltRad * lift;
   out.magRollRad = shape.magRollRad * lift;
   out.magVisible = true;
-  out.onMagazine = reach;
   // The hand holds the magazine, wherever it is.
   out.handX = out.magX;
   out.handY = -handLiftM * reach + out.magY;
@@ -316,8 +335,6 @@ export function checkPose(progress: number, shape: CheckShape, out: ReloadPose):
 export interface RackPose {
   /** How far back the slide or bolt is, as a share of its full travel (1 = locked open). */
   slideShare: number;
-  /** 0 to 1: how far the off hand is from its usual hold (0) to the slide or handle (1). */
-  onHandle: number;
   handY: number;
   handZ: number;
 }
@@ -325,7 +342,6 @@ export interface RackPose {
 /** The off hand reaches back, pulls the slide a little further, and lets it snap forward. Starts and ends at rest. */
 export function rackPose(progress: number, handReachM: number, out: RackPose): void {
   const bump = smooth(segment(progress, 0, 0.3)) * (1 - smooth(segment(progress, 0.75, 1)));
-  out.onHandle = bump;
   out.handZ = handReachM * bump;
   out.handY = handLiftM * bump;
   out.slideShare = 1 - smooth(segment(progress, 0.4, 0.6)) + 0.15 * Math.sin(Math.PI * segment(progress, 0.2, 0.45));
