@@ -4,6 +4,7 @@ import { enemyGrenadeConfig } from '../../config/enemyGrenades';
 import { grenadeConfig } from '../../config/grenade';
 import type { EventBus } from '../../core/events';
 import type { Target } from '../../enemies/target';
+import { nextPositions } from '../../fx/spareBuffers';
 import { createRayHit, type LevelCollision } from '../../level/collision';
 import type { WeaponEvents } from '../events';
 import { resolveBlast, type BlastTarget } from './blast';
@@ -35,9 +36,8 @@ export function dummyBlastTarget(dummy: Target, events: EventBus<WeaponEvents>):
 interface Slot {
   grenade: Grenade;
   mesh: THREE.Mesh;
+  /** Its points are newest first. */
   trail: THREE.Line;
-  /** The trail's points, newest first, as x, y, z triples. */
-  trailPoints: Float32Array;
 }
 
 // Throws and flies the grenades. It listens for the moment the thrower lets go, spawns a grenade in front of the player,
@@ -76,14 +76,13 @@ export class GrenadeSystem implements GrenadeHooks {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.visible = false;
       scene.add(mesh);
-      const trailPoints = new Float32Array(trailPointCount * 3);
       const trailGeometry = new THREE.BufferGeometry();
-      trailGeometry.setAttribute('position', new THREE.BufferAttribute(trailPoints, 3));
+      trailGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(trailPointCount * 3), 3));
       const trail = new THREE.Line(trailGeometry, trailMaterial);
       trail.visible = false;
       trail.frustumCulled = false; // its points move every update; its bounds are never recomputed
       scene.add(trail);
-      this.pool.push({ grenade: new Grenade(), mesh, trail, trailPoints });
+      this.pool.push({ grenade: new Grenade(), mesh, trail });
     }
     events.on('grenade:release', () => this.throwGrenade());
   }
@@ -112,7 +111,8 @@ export class GrenadeSystem implements GrenadeHooks {
     slot.grenade.launch(from, velocity, true);
     slot.mesh.position.copy(from);
     slot.mesh.visible = true;
-    for (let i = 0; i < trailPointCount; i++) slot.trailPoints.set([from.x, from.y, from.z], i * 3);
+    const points = nextPositions(slot.trail.geometry);
+    for (let i = 0; i < trailPointCount; i++) points.setXYZ(i, from.x, from.y, from.z);
     slot.trail.visible = true;
     this.events.emit('enemy:grenade-thrown', { position: from });
   }
@@ -151,15 +151,15 @@ export class GrenadeSystem implements GrenadeHooks {
   }
 
   /** The trail follows an enemy grenade in flight, about `trailSec` long, and goes once it lands. */
-  private updateTrail({ grenade, trail, trailPoints }: Slot, dtSec: number): void {
+  private updateTrail({ grenade, trail }: Slot, dtSec: number): void {
     trail.visible = grenade.active && !grenade.landed;
     if (!trail.visible) return;
     // Each update the points move one place back; how many places make up `trailSec` depends on the update length.
     const shown = Math.min(Math.max(Math.round(enemyGrenadeConfig.trailSec / Math.max(dtSec, 1e-3)), 2), trailPointCount);
-    trailPoints.copyWithin(3, 0, (trailPointCount - 1) * 3);
-    trailPoints.set([grenade.position.x, grenade.position.y, grenade.position.z], 0);
+    const points = nextPositions(trail.geometry);
+    points.array.copyWithin(3, 0, (trailPointCount - 1) * 3);
+    points.setXYZ(0, grenade.position.x, grenade.position.y, grenade.position.z);
     trail.geometry.setDrawRange(0, shown);
-    trail.geometry.attributes.position.needsUpdate = true;
   }
 
   onBounce(position: THREE.Vector3, speedMps: number): void {

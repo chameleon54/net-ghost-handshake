@@ -34,7 +34,7 @@ export class GlassPanes {
   private readonly delta = new Vector3();
   private readonly entry = new Vector3();
   private readonly localFrom = new Vector3();
-  private readonly localTo = new Vector3();
+  private readonly localTo = new Vector3(); 
 
   /** Takes the level's boxes and keeps the solid glass ones. A box without an id (the old test room) is named by its place in the list. */
   constructor(boxes: readonly RoomBox[]) {

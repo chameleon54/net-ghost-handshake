@@ -1,5 +1,6 @@
 import { Color, Matrix4, Mesh, Raycaster, Vector3, type InstancedMesh, type Intersection } from 'three';
 import { lifeConfig } from '../config/life';
+import { nextBuffer } from '../fx/spareBuffers';
 import type { DressingDrawing } from '../level/models';
 import type { MarkAnchor } from '../fx/bulletMarks';
 import type { PropSystem } from './props';
@@ -67,18 +68,16 @@ export class PropsView {
       else prop.body.matrix(this.matrix);
       const knocked = prop.broken || prop.body.centre.distanceTo(prop.homeCentre) > lifeConfig.screenDarkAfterMoveM;
       for (const mesh of slot.meshes) {
-        mesh.setMatrixAt(slot.index, this.matrix);
-        if (mesh.instanceColor) {
-          mesh.setColorAt(slot.index, knocked ? this.dark : this.lit);
-          mesh.instanceColor.needsUpdate = true;
+        if (!this.touched.has(mesh)) {
+          this.touched.add(mesh);
+          mesh.instanceMatrix = nextBuffer(mesh.instanceMatrix);
+          if (mesh.instanceColor) mesh.instanceColor = nextBuffer(mesh.instanceColor);
         }
-        this.touched.add(mesh);
+        mesh.setMatrixAt(slot.index, this.matrix);
+        if (mesh.instanceColor) mesh.setColorAt(slot.index, knocked ? this.dark : this.lit);
       }
     }
-    for (const mesh of this.touched) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere(); // a piece may have left the old sphere, which would cull it wrongly
-    }
+    for (const mesh of this.touched) mesh.computeBoundingSphere(); // a piece may have left the old sphere, which would cull it wrongly
     this.touched.clear();
   }
 }

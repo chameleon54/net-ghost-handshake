@@ -34,6 +34,9 @@ export function picture(name: PictureName): Picture {
   if (!known) {
     const canvas = document.createElement('canvas');
     [canvas.width, canvas.height] = pictureSizePx;
+    // Kept in normal memory: sending a redrawn canvas from the graphics chip's own memory costs over 1 ms a frame.
+    // Only a canvas's first getContext may set this.
+    canvas.getContext('2d', { willReadFrequently: true });
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     // brighter than paint, so a screen glows a little in the dim lab (5.6)

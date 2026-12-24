@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rifleConfig } from '../config/rifle';
 import type { EventBus } from '../core/events';
 import type { WeaponEvents } from '../weapons/events';
+import { nextPositions } from './spareBuffers';
 
 const poolSize = 24; // 700 rpm with 0.25 s streaks needs about 3; the rest is headroom
 const tracerColour = 0xffd27a;
@@ -69,10 +70,9 @@ export class Tracers {
       }
       this.head.lerpVectors(tracer.from, tracer.to, Math.min(headM, tracer.lengthM) / tracer.lengthM || 0);
       this.tail.lerpVectors(tracer.from, tracer.to, Math.max(tailM, 0) / tracer.lengthM || 0);
-      const position = tracer.line.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const position = nextPositions(tracer.line.geometry);
       position.setXYZ(0, this.tail.x, this.tail.y, this.tail.z);
       position.setXYZ(1, this.head.x, this.head.y, this.head.z);
-      position.needsUpdate = true;
     }
   }
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { lifeConfig } from '../config/life';
 import type { LevelDressing } from '../level/levelData';
 import { palette } from '../data/materials';
+import { nextBuffer } from '../fx/spareBuffers';
 import { madeMaterial, rackUnits } from '../level/materials';
 import { dressingMatrix } from '../level/modelFit';
 import type { DressingDrawing, LoadedModel } from '../level/models';
@@ -55,7 +56,7 @@ export class Life {
   private nextRackSec = 0;
   private readonly spinners: Spinner[] = [];
   private readonly lights: THREE.MeshBasicMaterial[] = [];
-  private readonly touched = new Set<THREE.InstancedMesh>();
+  private readonly spinnerMeshes: ReadonlySet<THREE.InstancedMesh>;
   private readonly turn = new THREE.Matrix4();
   private readonly step = new THREE.Matrix4();
   private readonly out = new THREE.Matrix4();
@@ -74,6 +75,7 @@ export class Life {
         if (part.spin) this.spinners.push({ mesh: slot.meshes[k], index: slot.index, base, ...part.spin, startTurn: noise(i) });
       });
     });
+    this.spinnerMeshes = new Set(this.spinners.map((spinner) => spinner.mesh));
     const seen = new Set<THREE.Material>();
     for (const mesh of drawing.meshes) {
       for (const material of [mesh.material].flat()) {
@@ -90,6 +92,7 @@ export class Life {
   update(dtSec: number): void {
     this.timeSec += dtSec;
     const t = this.timeSec;
+    for (const mesh of this.spinnerMeshes) mesh.instanceMatrix = nextBuffer(mesh.instanceMatrix);
     for (const spinner of this.spinners) {
       const turn = (spinner.startTurn + t * spinner.turnsPerSec) * Math.PI * 2;
       const angle = spinner.sweepDeg === undefined ? turn : THREE.MathUtils.degToRad(spinner.sweepDeg) * Math.sin(turn);
@@ -98,10 +101,7 @@ export class Life {
       this.turn.multiply(this.step.makeRotationAxis(spinner.axis, angle));
       this.turn.multiply(this.step.makeTranslation(-spinner.centre.x, -spinner.centre.y, -spinner.centre.z));
       spinner.mesh.setMatrixAt(spinner.index, this.out.multiplyMatrices(spinner.base, this.turn));
-      this.touched.add(spinner.mesh);
     }
-    for (const mesh of this.touched) mesh.instanceMatrix.needsUpdate = true;
-    this.touched.clear();
     for (const light of this.lights) {
       const level = blinkLevel(light.userData.blink as Blink, t, light.userData.phase as number);
       light.color.copy(light.userData.colour as THREE.Color).multiplyScalar(lifeConfig.offBrightness + (1 - lifeConfig.offBrightness) * level);
@@ -127,6 +127,7 @@ export class Life {
     const canvas = document.createElement('canvas');
     canvas.width = picture.width;
     canvas.height = picture.height;
+    canvas.getContext('2d', { willReadFrequently: true }); // kept in normal memory, see `picture` in screens.ts
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { propConfig } from '../config/props';
 import type { EventBus } from '../core/events';
 import type { WeaponEvents } from '../weapons/events';
+import { nextPositions } from './spareBuffers';
 
 const shardColour = 0x9fdcf2;
 const sheetColour = 0xf2f0e8;
@@ -61,7 +62,7 @@ export class PropFx {
         burst.points.visible = false;
         continue;
       }
-      const position = burst.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const position = nextPositions(burst.points.geometry);
       const v = burst.velocities;
       for (let i = 0; i < propConfig.piecesPerBurst; i++) {
         v[i * 3 + 1] -= propConfig.gravityMps2 * dtSec;
@@ -85,7 +86,6 @@ export class PropFx {
         }
         position.setXYZ(i, position.getX(i) + dx, y, position.getZ(i) + dz);
       }
-      position.needsUpdate = true;
       burst.material.opacity = Math.min(1, 2 * (1 - burst.ageSec / propConfig.burstLifeSec)); // fades in the second half
     }
   }
@@ -98,7 +98,7 @@ export class PropFx {
     burst.material.color.set(paper ? sheetColour : shardColour);
     burst.material.size = paper ? propConfig.sheetSizeM : propConfig.shardSizeM;
     const speedMps = paper ? propConfig.sheetSpeedMps : propConfig.shardSpeedMps;
-    const position = burst.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const position = nextPositions(burst.points.geometry);
     const spread = (): number => (Math.random() * 2 - 1) * startSpreadM;
     for (let i = 0; i < propConfig.piecesPerBurst; i++) {
       position.setXYZ(i, at.x + spread(), at.y + spread(), at.z + spread());
@@ -108,7 +108,6 @@ export class PropFx {
       burst.velocities[i * 3 + 2] = (direction.z + (Math.random() * 2 - 1) * sprayShare) * pieceMps;
       burst.phases[i] = Math.random() * Math.PI * 2;
     }
-    position.needsUpdate = true;
     burst.material.opacity = 1;
     burst.ageSec = 0;
     burst.active = true;

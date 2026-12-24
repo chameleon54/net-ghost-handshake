@@ -195,6 +195,8 @@ describe('glass effects', () => {
     events.emit('grenade:exploded', { position: new Vector3(0, 2, -3), radiusM: 20 });
     fx.update(0.01);
     expect(shardSpots(shards).length).toBeLessThanOrEqual(glassConfig.maxShards);
+    fx.clear();
+    expect(shardSpots(shards)).toEqual([]); // none left to show up when the next pane breaks
   });
 });
 

@@ -96,7 +96,7 @@ function picture(def: MaterialDef): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(tileW >= tileH ? pictureLongSidePx : (pictureLongSidePx * tileW) / tileH);
   canvas.height = Math.round(tileH >= tileW ? pictureLongSidePx : (pictureLongSidePx * tileH) / tileW);
-  const g = canvas.getContext('2d')!;
+  const g = canvas.getContext('2d', { willReadFrequently: true })!; // the console face is redrawn while playing (screens.ts)
   painters[def.pattern](g, canvas.width, canvas.height, def);
   pictures.set(def.name, canvas);
   return canvas;

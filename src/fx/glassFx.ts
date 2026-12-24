@@ -6,6 +6,7 @@ import { dirToWorld } from '../level/boxShape';
 import { createRayHit, type LevelCollision } from '../level/collision';
 import { runsAlongX, type GlassPane } from '../level/glass';
 import type { WeaponEvents } from '../weapons/events';
+import { nextBuffer } from './spareBuffers';
 import { cutPane, knockedOut, teethOf, type FacePoint, type GlassPiece } from './glassPieces';
 
 const gravityMps2 = 9.8;
@@ -96,15 +97,20 @@ export class GlassFx {
       cracks.geometry.dispose();
     }
     this.damaged.clear();
-    for (const shard of this.shards) shard.leftSec = 0;
+    this.shards.forEach((shard, i) => {
+      shard.leftSec = 0;
+      this.shardMesh.setMatrixAt(i, this.matrix.makeScale(0, 0, 0)); // or it would hang there when the next pane breaks
+    });
     this.shardMesh.visible = false;
   }
 
   update(dtSec: number): void {
-    let any = false;
+    const any = this.shards.some((shard) => shard.leftSec > 0);
+    this.shardMesh.visible = any;
+    if (!any) return;
+    this.shardMesh.instanceMatrix = nextBuffer(this.shardMesh.instanceMatrix);
     this.shards.forEach((shard, i) => {
       if (shard.leftSec <= 0) return;
-      any = true;
       shard.leftSec -= dtSec;
       if (!shard.lying) {
         shard.velocity.y -= gravityMps2 * dtSec;
@@ -120,8 +126,6 @@ export class GlassFx {
       this.scale.setScalar(shard.sizeM * THREE.MathUtils.clamp(shard.leftSec / shrinkSec, 0, 1));
       this.shardMesh.setMatrixAt(i, this.matrix.compose(shard.position, shard.turn, this.scale));
     });
-    if (any) this.shardMesh.instanceMatrix.needsUpdate = true;
-    this.shardMesh.visible = any;
   }
 
   /** A bullet went through: the pieces round it fall, and the hole gets its cracks. */
