@@ -61,7 +61,7 @@ describe('glass panes', () => {
     events.on('glass:cracked', ({ hits }) => void cracked.push(hits));
     events.on('glass:broken', ({ pane, by }) => broken.push(`${pane.id} by ${by}`));
     for (let i = 0; i < glassConfig.hitsToBreak + 2; i++) shoot(events, south, north, 'enemy');
-    expect(cracked).toEqual([1, 2]);
+    expect(cracked).toEqual([1, 2, 3]);
     expect(broken).toEqual([`${floorPane} by enemy`]);
   });
 
@@ -127,13 +127,16 @@ describe('glass effects', () => {
     const paneM2 = 2 * 6 * 2.4; // both faces
     const whole = pane.geometry;
     shoot(events, south, north);
-    const afterOne = drawnM2(pane);
-    expect(afterOne).toBeLessThan(paneM2);
-    expect(afterOne).toBeGreaterThan(paneM2 * 0.8);
+    let leftM2 = drawnM2(pane);
+    expect(leftM2).toBeLessThan(paneM2);
+    expect(leftM2).toBeGreaterThan(paneM2 * 0.8);
     expect(pane.children[0].visible).toBe(true); // the cracks
-    shoot(events, south, north);
-    const afterTwo = drawnM2(pane);
-    expect(afterTwo).toBeLessThan(afterOne);
+    for (let hit = 2; hit < glassConfig.hitsToBreak; hit++) {
+      shoot(events, south, north);
+      expect(drawnM2(pane)).toBeLessThan(leftM2);
+      leftM2 = drawnM2(pane);
+    }
+    expect(leftM2).toBeGreaterThan(paneM2 * 0.5); // still a pane until the last hit
     shoot(events, south, north);
     pane.geometry.computeBoundingBox();
     expect(drawnM2(pane)).toBeLessThan(paneM2 * 0.1);
@@ -187,7 +190,7 @@ describe('glass effects', () => {
   test('pieces of a raised pane land on what is under them, and the pool never grows', () => {
     const slab: RoomBox = { kind: 'wall', xM: 0, zM: -6, widthM: 12, depthM: 7, heightM: 0.4, yM: 4.1 };
     const { events, fx, shards } = setupFx([...boxes, slab]);
-    for (let i = 0; i < 3; i++) shoot(events, new Vector3(0, 5, -4), new Vector3(0, 5, -8));
+    for (let i = 0; i < glassConfig.hitsToBreak; i++) shoot(events, new Vector3(0, 5, -4), new Vector3(0, 5, -8));
     for (let t = 0; t < 2; t += 0.02) fx.update(0.02);
     const spots = shardSpots(shards);
     expect(spots.length).toBeGreaterThan(20);
