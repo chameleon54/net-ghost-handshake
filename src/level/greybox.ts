@@ -216,12 +216,12 @@ export function buildGreybox(
   const floorGeometry = new THREE.PlaneGeometry(size.widthM, size.depthM).rotateX(-Math.PI / 2);
   const navigationGeometry = mergeGeometries([...solidBoxes.map(boxGeometry), floorGeometry], false);
   if (!navigationGeometry) throw new Error('Could not merge the room geometry for navigation');
-  const floorGlass = glass.panes.filter(standsOnFloor);
-  const withoutFloorGlass = floorGlass.length === 0 ? navigationGeometry : mergeGeometries([...solidBoxes.filter((box) => !floorGlass.some((pane) => pane.box === box)).map(boxGeometry), floorGeometry.clone()], false);
+  const floorGlass = glass.panes.filter((pane) => standsOnFloor(pane.box));
+  const withoutFloorGlass = floorGlass.length === 0 ? navigationGeometry : mergeGeometries([...solidBoxes.filter((box) => !(box.glass && standsOnFloor(box))).map(boxGeometry), floorGeometry.clone()], false);
   if (!withoutFloorGlass) throw new Error('Could not merge the room geometry for navigation');
   const glassGeometry = () => {
-    const whole = glass.intactBoxes();
-    return whole.length === 0 ? null : mergeGeometries(whole.map(boxGeometry), false);
+    const blocks = glass.blocks();
+    return blocks.length === 0 ? null : mergeGeometries(blocks.map(boxGeometry), false);
   };
   // Rays meet an open box's model instead of its box (5.5c Part 2); walking and routes still use the box.
   const rays = open.size === 0 ? null : mergeGeometries(hardBoxes.map((box) => positionsOnly(open.get(box) ?? boxGeometry(box))), false);

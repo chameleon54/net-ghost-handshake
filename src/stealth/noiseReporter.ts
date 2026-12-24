@@ -44,7 +44,10 @@ export class NoiseReporter {
     );
     events.on('grenade:bounced', ({ position }) => this.at('grenade-bounce', position, noiseConfig.grenadeBounceM));
     events.on('grenade:exploded', ({ position }) => this.at('grenade-blast', position, noiseConfig.grenadeBlastM));
-    // Glass shattering is loud (decision 179). A pane an enemy's bullet breaks is not a noise the player made.
+    // Glass shattering is loud (decision 179), a hole shot in it less so. What an enemy's bullet breaks is not a noise the player made.
+    events.on('glass:cracked', ({ position, by }) => {
+      if (by !== 'enemy') this.at('glass-hit', position, noiseConfig.glassHitM);
+    });
     events.on('glass:broken', ({ position, by }) => {
       if (by !== 'enemy') this.at('glass-break', position, noiseConfig.glassBreakM);
     });

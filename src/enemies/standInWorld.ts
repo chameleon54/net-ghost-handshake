@@ -897,7 +897,7 @@ export class StandInWorld implements StandInHooks {
     let onSurface = false;
     if (shot === 'hit') {
       this.end.copy(this.aim);
-      // A shot through a whole pane cracks it (the glass system counts the line) and still hurts him, unless the setting says
+      // A shot through glass knocks a hole in it (the glass system counts the line) and still hurts him, unless the setting says
       // the glass takes the shot (5.4, decision 283).
       const glassTakesIt = !glassConfig.enemyHitsLandThroughGlass && this.glass?.intactOnSegment(this.muzzle, this.aim);
       // A prop in the line takes the bullet instead (decision 298: props stop bullets): a bin can be cover against fire.
@@ -927,7 +927,7 @@ export class StandInWorld implements StandInHooks {
 
   /**
    * Picks a miss's aim point (in `aim`, which holds Rook's chest): a few tries off his chest, keeping the first that
-   * strikes a surface near him (his cover takes the fire); if none does, the first try, which flies past him. A whole pane of
+   * strikes a surface near him (his cover takes the fire); if none does, the first try, which flies past him. Standing
    * glass near him is better still: a try whose line goes through one wins at once, so panes burst around him (5.4).
    */
   private placeMiss(): void {
@@ -952,9 +952,9 @@ export class StandInWorld implements StandInHooks {
     this.aim.copy(hasSolidMiss ? this.solidMiss : this.firstMiss);
   }
 
-  /** True if the line from the muzzle to `end` goes through a whole pane within the near-surface distance of Rook's chest. */
+  /** True if the line from the muzzle to `end` goes through standing glass within the near-surface distance of Rook's chest. */
   private glassNearHim(glass: GlassPanes, end: Vector3): boolean {
-    return glass.panes.some((pane) => !pane.broken && glass.crossing(pane, this.muzzle, end, this.glassPoint) && this.glassPoint.distanceTo(this.chestNow) <= exposureConfig.missNearSurfaceM);
+    return glass.panes.some((pane) => glass.crossing(pane, this.muzzle, end, this.glassPoint) && this.glassPoint.distanceTo(this.chestNow) <= exposureConfig.missNearSurfaceM);
   }
 
   /** A round that flew past his head within the crack radius (not one that stopped short of him) sends `shot:near-miss`. */

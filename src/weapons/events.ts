@@ -5,6 +5,7 @@ import type { HitZone } from '../enemies/dummy';
 import type { Surface } from '../data/greyboxRoom';
 import type { DamageSource } from '../player/playerHealth';
 import type { GlassPane } from '../level/glass';
+import type { GlassPiece } from '../level/glassPieces';
 import type { Noise } from '../stealth/noise';
 import type { MagazineCheck } from './magazineFeel';
 
@@ -17,6 +18,15 @@ export type CalloutKind = 'reloading' | 'flank_start' | 'suppress_start' | 'adva
 export type WeaponId = GunId | 'knife';
 /** What can lie on the floor to pick up (4.12): a grenade, or a magazine for the rifle or the pistol. */
 export type PickupKind = 'grenade' | GunId;
+
+/** Pieces of a pane coming down. `position` (where it was hit) and `direction` (the way the bullet or blast flew) are reused vectors. */
+export interface GlassHit {
+  pane: GlassPane;
+  position: Vector3;
+  direction: Vector3;
+  fallen: readonly GlassPiece[];
+  by: 'player' | 'enemy' | 'blast';
+}
 
 /** Where a shot went, for effects (and later sound and enemy hearing). The vectors are reused: read them straight away. */
 export interface ShotLanded {
@@ -105,10 +115,10 @@ export type WeaponEvents = {
   'grenade:beep': { position: Vector3 };
   /** A grenade went off. Glass (phase 5) and enemies (4.12) will react to this; enemies hear it too. The position vector is reused. */
   'grenade:exploded': { position: Vector3; radiusM: number };
-  /** A bullet went through a whole pane of glass and cracked it (5.4): `hits` so far, at `position`, flying along `direction` (reused vectors). */
-  'glass:cracked': { pane: GlassPane; position: Vector3; direction: Vector3; hits: number };
-  /** A pane shattered (5.4). `position` is where it was hit (a reused vector), `direction` the way the bullet or blast came from it. */
-  'glass:broken': { pane: GlassPane; position: Vector3; direction: Vector3; by: 'player' | 'enemy' | 'blast' };
+  /** A bullet knocked the `fallen` pieces out of a pane (5.6C), at `position`, flying along `direction` (reused vectors). The rest stands. */
+  'glass:cracked': GlassHit;
+  /** The last of a pane came down (5.4), shot out or by a blast: the `fallen` pieces were what still stood. */
+  'glass:broken': GlassHit;
   /** A piece of decoration hit the ground at `speedMps` (5.5e), at `position` (a reused vector). `by` set it moving. */
   'prop:landed': { position: Vector3; speedMps: number; by: 'player' | 'enemy' | 'blast' | 'world' };
   /**

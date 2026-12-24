@@ -15,6 +15,7 @@ export type NoiseKind =
   | 'knife-stab'
   | 'grenade-bounce'
   | 'grenade-blast'
+  | 'glass-hit'
   | 'glass-break'
   | 'prop-fall'
   | 'prop-break'

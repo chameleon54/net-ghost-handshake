@@ -29,6 +29,8 @@ const clinkMinVolume = 0.2;
 const grenadeBounceMinGapSec = 0.05;
 const bounceSpeedForFullVolumeMps = 6;
 const bounceMinVolume = 0.25;
+const crackVolume = { first: 0.6, last: 1 }; // each hole sounds louder...
+const crackRate = { first: 1.15, last: 0.75 }; // ...and deeper, the less of the sheet still stands
 const propShatterVolume = 0.5; // a flask is smaller than a window: quieter...
 const propShatterRate = 1.4; // ...and higher
 
@@ -129,8 +131,12 @@ export class WeaponSounds {
     events.on('shot:landed', ({ hit, end }) => {
       if (hit) this.player.play('impact', { position: end, rate: this.rate() }); // a bullet in a wall or the floor, where it landed
     });
-    // Glass (5.4): a crack for each bullet through a whole pane, the shatter when it breaks, both from where it was hit.
-    events.on('glass:cracked', ({ position }) => this.player.play('glass-crack', { position, rate: this.rate(), note: 'glass cracks' }));
+    // Glass (5.4): a crack for each bullet through it, the shatter when the last of a sheet comes down, both from where it was hit.
+    events.on('glass:cracked', ({ pane, position }) => {
+      const gone = 1 - pane.standing.length / pane.pieces.length;
+      const between = ({ first, last }: { first: number; last: number }) => first + (last - first) * gone;
+      this.player.play('glass-crack', { position, volume: between(crackVolume), rate: this.rate() * between(crackRate), note: 'glass cracks' });
+    });
     events.on('glass:broken', ({ position }) => this.player.play('glass-break', { position, rate: this.rate(), note: 'glass shatters' }));
     // Props (5.5e), with sounds the game already has until 7d: a thud when one lands (louder the faster), a small shatter for
     // glassware. A paper stack bursting is quiet: the bullet's own impact covers it.

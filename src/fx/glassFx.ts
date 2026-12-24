@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { createRng, seedFromText, type Rng } from '../audio/synth';
+import { createRng, seedFromText } from '../audio/synth';
 import { glassConfig } from '../config/glass';
 import type { EventBus } from '../core/events';
 import { dirToWorld } from '../level/boxShape';
 import { createRayHit, type LevelCollision } from '../level/collision';
 import { runsAlongX, type GlassPane } from '../level/glass';
-import type { WeaponEvents } from '../weapons/events';
+import { teethOf, type FacePoint, type GlassPiece } from '../level/glassPieces';
+import type { GlassHit, WeaponEvents } from '../weapons/events';
 import { nextBuffer } from './spareBuffers';
-import { cutPane, knockedOut, teethOf, type FacePoint, type GlassPiece } from './glassPieces';
 
 const gravityMps2 = 9.8;
 const crackColour = 0xcfe6f0;
@@ -27,15 +27,15 @@ interface Face {
   lengthM: number;
 }
 
-/** A pane that has been hit: the pieces still in it. Its mesh draws them in place of the whole pane. */
+/** A pane that has been hit. Its mesh draws the pieces still in it (`pane.standing`) in place of the whole pane. */
 interface Damaged {
   mesh: THREE.Mesh;
   whole: THREE.BufferGeometry;
   cracks: THREE.LineSegments;
   face: Face;
-  standing: GlassPiece[];
   holes: FacePoint[];
-  rng: Rng;
+  /** The tooth each piece on the foot leaves when it falls, for those that leave one. */
+  teeth: ReadonlyMap<GlassPiece, readonly FacePoint[]>;
 }
 
 /** A piece on its way down, or lying where it fell. */
@@ -84,8 +84,8 @@ export class GlassFx {
     }
     // Left visible (every shard at size 0) until the first update, so its shader is ready before the first pane breaks.
     scene.add(this.shardMesh);
-    events.on('glass:cracked', ({ pane, position, direction, hits }) => this.punch(pane, position, direction, hits));
-    events.on('glass:broken', ({ pane, direction }) => this.shatter(pane, direction));
+    events.on('glass:cracked', (hit) => this.fall(hit));
+    events.on('glass:broken', (hit) => this.fall(hit));
   }
 
   /** Every pane whole again, the cracks and shards gone (instant restart). */
@@ -128,43 +128,29 @@ export class GlassFx {
     });
   }
 
-  /** A bullet went through: the pieces round it fall, and the hole gets its cracks. */
-  private punch(pane: GlassPane, position: THREE.Vector3, direction: THREE.Vector3, hits: number): void {
+  /** Pieces came down: the pane is drawn as what still stands, with teeth along its foot where they stood and cracks round the holes. */
+  private fall({ pane, position, direction, fallen }: GlassHit): void {
     const damage = this.damage(pane);
     if (!damage) return;
     const { face } = damage;
-    const at: FacePoint = { u: this.probe.subVectors(position, face.origin).dot(face.along), v: position.y - face.origin.y };
-    const radii = glassConfig.holeRadiusM;
-    const out = knockedOut(damage.standing, at, radii[Math.min(hits, radii.length) - 1]);
-    damage.standing = damage.standing.filter((piece) => !out.includes(piece));
-    damage.holes.push(at);
-    this.redraw(damage, damage.standing.map((piece) => piece.corners));
+    damage.holes.push({ u: this.probe.subVectors(position, face.origin).dot(face.along), v: position.y - face.origin.y });
+    const standing = new Set(pane.standing);
+    const teeth = [...damage.teeth].filter(([piece]) => !standing.has(piece)).map(([, corners]) => corners);
+    this.redraw(damage, [...pane.standing.map((piece) => piece.corners), ...teeth]);
     damage.cracks.geometry.dispose();
-    damage.cracks.geometry = crackGeometry(face, damage.standing, damage.holes);
-    for (const piece of out) this.drop(face, piece, direction);
+    damage.cracks.geometry = crackGeometry(face, pane.standing, damage.holes);
+    for (const piece of fallen) this.drop(face, piece, direction);
   }
 
-  /** The rest of the pane comes down, but for the teeth. */
-  private shatter(pane: GlassPane, direction: THREE.Vector3): void {
-    const damage = this.damage(pane);
-    if (!damage) return;
-    for (const piece of damage.standing) this.drop(damage.face, piece, direction);
-    this.redraw(damage, teethOf(damage.standing, damage.rng));
-    damage.standing = [];
-    damage.cracks.visible = false;
-  }
-
-  /** The pane's pieces, cut now if this is its first hit. The same pane is always cut the same way. */
+  /** The pane's damage, begun now if this is its first hit. The same pane always leaves the same teeth. */
   private damage(pane: GlassPane): Damaged | null {
     const known = this.damaged.get(pane.id);
     if (known) return known;
     const mesh = this.paneMeshes.get(pane.id);
     if (!mesh) return null; // a pane that is not drawn
-    const face = faceOf(pane);
-    const rng = createRng(seedFromText(pane.id));
     const cracks = new THREE.LineSegments(new THREE.BufferGeometry(), this.crackMaterial);
     mesh.add(cracks); // hidden and shown with the pane
-    const fresh: Damaged = { mesh, whole: mesh.geometry, cracks, face, standing: cutPane(face.lengthM, pane.box.heightM, rng), holes: [], rng };
+    const fresh: Damaged = { mesh, whole: mesh.geometry, cracks, face: faceOf(pane), holes: [], teeth: teethOf(pane.pieces, createRng(seedFromText(pane.id))) };
     this.damaged.set(pane.id, fresh);
     return fresh;
   }

@@ -54,7 +54,8 @@
     {"id":"rack-ne","label":"rack NE","kind":"prop","xM":11,"zM":-6,"widthM":0.8,"depthM":3,"heightM":2.4},
     {"id":"crate-n","label":"crate N","kind":"prop","xM":0,"zM":-8,"widthM":1.2,"depthM":1.2,"heightM":1},
     {"id":"partition-w","label":"partition W","kind":"prop","xM":-3.5,"zM":-10,"widthM":3,"depthM":0.3,"heightM":2.4},
-    {"id":"partition-e","label":"partition E","kind":"prop","xM":3.5,"zM":-10,"widthM":3,"depthM":0.3,"heightM":2.4}
+    {"id":"partition-e","label":"partition E","kind":"prop","xM":3.5,"zM":-10,"widthM":3,"depthM":0.3,"heightM":2.4},
+    {"id":"window-n","label":"window N","kind":"prop","xM":0,"zM":-10,"widthM":4,"depthM":0.1,"heightM":2.4,"glass":true}
   ],
   "dressing": [],
   "markings": [],

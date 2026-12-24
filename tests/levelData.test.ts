@@ -40,7 +40,7 @@ const problemsOf = (raw: unknown): readonly string[] => {
 
 describe('the level data format (5.2)', () => {
   it('the test arena file passes the checker and writes back exactly as it is', () => {
-    expect(testArenaLevel.boxes).toHaveLength(26);
+    expect(testArenaLevel.boxes).toHaveLength(27); // with the window to shoot a way through (5.6C)
     expect(levelToJson(checkLevel(JSON.parse(arenaText)))).toBe(arenaText);
   });
 
