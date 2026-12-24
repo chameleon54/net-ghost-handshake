@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { aimUpDeg, checkHeld, pistolSlideGrip, rifleJamClip } from '../../config/hands';
+import { aimUpDeg, checkHeld, pistolHandArcM, pistolSlideGrip } from '../../config/hands';
 import { viewConfig } from '../../config/view';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { EventBus } from '../../core/events';
@@ -24,6 +24,7 @@ const heldPoseOf = ({ atM, pitchDeg, yawDeg, rollDeg }: (typeof checkHeld)[GunId
   return new THREE.Matrix4().compose(new THREE.Vector3(...atM), new THREE.Quaternion().setFromEuler(turn), new THREE.Vector3(1, 1, 1));
 };
 const heldPoses: Record<GunId, THREE.Matrix4> = { rifle: heldPoseOf(checkHeld.rifle), pistol: heldPoseOf(checkHeld.pistol) };
+const handArc = new THREE.Vector3(...pistolHandArcM);
 const slideGripTurn = handTurn(new THREE.Vector3(...pistolSlideGrip.fingers), new THREE.Vector3(...pistolSlideGrip.palm));
 
 const loopNames: readonly LoopName[] = ['breathe', 'breatheCrouch', 'breatheAim', 'walk', 'walkCrouch', 'walkAim', 'run'];
@@ -172,7 +173,6 @@ export class Viewmodel {
     arms.clips.mix('reload', nextSec, share * nextShare);
     arms.clips.mix('draw', pose.drawSec, pose.drawShare);
     arms.clips.mix('hide', pose.hideSec, pose.hideShare);
-    arms.clips.mix('slideGrip', rifleJamClip.pullFromSec, pose.slideHand.share); // only the fingers
     // Laid over whichever pose that is: breathing or walking, the shot, picking something up.
     for (const name of loopNames) {
       const lengthSec = arms.clips.lengthSec(name);
@@ -210,8 +210,9 @@ export class Viewmodel {
       const { onSlide } = real;
       arms.holdPart(gun, onSlide); // where the clip has the hand; from there it goes to the slide
       this.heldAt.set(...pistolSlideGrip.atM).z += pose.slideHandZ;
-      onSlide.position.lerp(this.heldAt, pose.slideHand.share);
-      onSlide.quaternion.slerp(slideGripTurn, pose.slideHand.share);
+      const { share: there } = pose.slideHand;
+      onSlide.position.lerp(this.heldAt, there).addScaledVector(handArc, 4 * there * (1 - there)); // in an arc, widest half way
+      onSlide.quaternion.slerp(slideGripTurn, there);
       onSlide.updateMatrixWorld(true);
       arms.reach(onSlide);
     }

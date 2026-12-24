@@ -56,6 +56,17 @@ export const viewmodelConfigDefaults = {
   // Inspecting the knife (hold F). The guns' times are in hands.ts.
   inspectKnifeSec: 1.6,
 
+  // The pistol turned over by code (its inspect and a jam): springs throw it from pose to pose, so it overshoots and settles.
+  turnFrequencyHz: 3.2,
+  turnDampingRatio: 0.55,
+  /** Going back to the hold is faster and does not swing: he may want to shoot. */
+  turnBackFrequencyHz: 5,
+  turnBackDampingRatio: 0.8,
+  // The slide's hits shake it (`pistolJolts` in hands.ts), and his hands are never quite still.
+  joltFrequencyHz: 11,
+  joltDampingRatio: 0.28,
+  tremorRad: 0.012,
+
   // The knife swing.
   knifeSlashSec: 0.22,
 

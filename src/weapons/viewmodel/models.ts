@@ -182,16 +182,11 @@ function buildGun(id: GunId, armsRoot: THREE.Object3D, armClips: readonly THREE.
 
 /** In the arms' file the pistol's clips have the rifle's names with this in front. */
 const pistolClipPrefix = 'pistol-';
-/** The left hand's fingers. */
-const leftFingers = /^(thumb|index|middle|ring|pinky).*_l\.quaternion$/;
 const suppressor = { radiusM: 0.0125, lengthM: 0.14, heightM: 0.123, fromM: -0.185 } as const;
 
 function buildGuns({ arms, rifle, pistol }: ViewFiles): { rifle: WeaponModel; pistol: WeaponModel } {
   const isPistol = (clip: THREE.AnimationClip) => clip.name.startsWith(pistolClipPrefix);
   const pistolClips = arms.animations.filter(isPistol).map((clip) => new THREE.AnimationClip(clip.name.slice(pistolClipPrefix.length), clip.duration, clip.tracks));
-  // No clip pulls the pistol's slide: the fingers take the shape they have on the rifle's charging handle (7c.4).
-  const rifleReload = arms.animations.find((clip) => clip.name === 'reload')!;
-  pistolClips.push(new THREE.AnimationClip('slideGrip', rifleReload.duration, rifleReload.tracks.filter((track) => leftFingers.test(track.name))));
   const pistolArms = cloneSkinned(arms.scene); // each gun has its own arms, in the open pose of the file
   const { radiusM, lengthM, heightM, fromM } = suppressor; // the P9 always has one
   barrel(pistol.scene, radiusM, lengthM, colours.suppressor, 0, heightM, fromM - lengthM / 2);

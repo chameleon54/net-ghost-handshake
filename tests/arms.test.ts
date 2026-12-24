@@ -167,6 +167,15 @@ describe('the reload clips', async () => {
     expect(at(pistolReloadClip.handleReleasedSec + 0.07).slideM).toBeCloseTo(0, 3);
   });
 
+  it.each([['rifle', () => rifleFile], ['pistol', () => pistolFile]])("the %s's magazine can be seen with two rounds, one and none", async (_, file) => {
+    const { scene } = await load(file());
+    for (const rounds of ['rounds2', 'rounds1', 'rounds0']) {
+      let meshes = 0;
+      scene.getObjectByName(rounds)!.traverse((object) => (meshes += object instanceof THREE.Mesh ? 1 : 0));
+      expect(meshes, rounds).toBeGreaterThan(0);
+    }
+  });
+
   it('the pistol has every arm clip the rifle has', () => {
     const names = armsModel.animations.map((clip) => clip.name);
     const rifleNames = names.filter((name) => !name.startsWith('pistol-'));

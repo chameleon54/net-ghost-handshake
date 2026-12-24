@@ -290,7 +290,7 @@ async function convert() {
       let mesh;
       extra.traverse((object) => object.name === file && (mesh = object));
       const made = plain(mesh, new T.Vector3());
-      const many = Array.isArray(mesh.material);
+      const many = Array.isArray(mesh.material) && made.groups.length > 0; // the pistol's empty magazine lists two materials but has no groups
       const version = new T.Group();
       version.name = name;
       for (const group of many ? made.groups : [{ start: 0, count: made.attributes.position.count, materialIndex: 0 }]) {

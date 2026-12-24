@@ -1,10 +1,11 @@
-import { breakOffSec, checkBreakOffSec, handlingClips, pistolPullTurn, reloadClips, shortClips } from '../../config/hands';
+import { breakOffSec, checkBreakOffSec, handlingClips, pistolJolts, pistolPullTurn, reloadClips, shortClips } from '../../config/hands';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import { inspectLengthSec } from '../checkTiming';
 import type { GunId } from '../events';
 import type { ViewWeapon } from './models';
 import { MovementClips } from './movementClips';
 import { Spring } from './spring';
+import { Turn } from './turn';
 import {
   type JamTap,
   clamp01,
@@ -12,7 +13,7 @@ import {
   grenadeThrowKeys,
   inspectClipPose,
   inspectSlidePose,
-  pistolInspectKeys,
+  pistolInspectSteps,
   rifleInspectKeys,
   type Key,
   knifeSlashKeys,
@@ -25,6 +26,7 @@ import {
   segment,
   slidePullPose,
   smooth,
+  stepAt,
   type SlideHandPose,
   type Transform,
 } from './timeline';
@@ -122,7 +124,7 @@ const softLimit = (value: number, limit: number): number => (limit <= 0 ? 0 : li
 export class ViewmodelAnimator {
   readonly pose: Pose = {
     x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0,
-    slideZ: 0, slideHand: { share: 0, handBack: 0, slideBack: 0 }, slideHandZ: 0, stuckCasing: false, reloadClip: restingClip(), emptyReload: false, newMagazine: false, fireSec: 0, lastFireSec: 0, lastShare: 0, interactSec: 0,
+    slideZ: 0, slideHand: { share: 0, handBack: 0, slideBack: 0, busy: false }, slideHandZ: 0, stuckCasing: false, reloadClip: restingClip(), emptyReload: false, newMagazine: false, fireSec: 0, lastFireSec: 0, lastShare: 0, interactSec: 0,
     aimInSec: 0, aimOutSec: 0, aimShare: 0, aimOutShare: 0, drawSec: 0, drawShare: 0, hideSec: 0, hideShare: 0,
   };
 
@@ -143,6 +145,8 @@ export class ViewmodelAnimator {
   /** How an inspect turns the gun, and how much of that shows: broken off, it fades. */
   private readonly inspectTurn: Transform = { x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0 };
   private inspectShare = 0;
+  /** The pistol's, which springs throw about. */
+  private readonly turn = new Turn();
   private aimWas = 0;
   private sprintBlend = 0;
   private bobPhase = 0;
@@ -281,14 +285,17 @@ export class ViewmodelAnimator {
     if (gun !== null && reloadProgress !== null && rackShare > 0 && pose.reloadClip.timeSec >= reloadClips[gun].handleReleasedSec) pose.slideZ = 0;
     pose.stuckCasing = gun !== null && (input.jammed ?? false);
     if (pose.stuckCasing) pose.slideZ = slideTravelM * config.jammedSlideShare;
-    // The left hand goes to where the slide is and takes it along; the gun turns for it.
+    // The left hand goes to where the slide is and takes it along.
     const slideHand = pose.slideHand;
     pose.slideHandZ = Math.max(slideTravelM * slideHand.handBack, pose.slideZ);
     pose.slideZ = Math.max(slideTravelM * slideHand.slideBack, pose.slideZ);
-    this.addTransform(pose, pistolPullTurn, slideHand.share);
 
     if (isKnife) this.flipKnife(pose);
-    else if (gun) this.turnGunOver(pose, gun === 'rifle' ? rifleInspectKeys : pistolInspectKeys, breakOff);
+    else if (gun === 'rifle') this.turnRifleOver(pose, breakOff);
+    else if (gun === 'pistol') {
+      const target = this.inspectSec !== null ? stepAt(pistolInspectSteps, this.inspectSec) : this.jamTap && slideHand.busy ? pistolPullTurn : null;
+      this.turn.update(motionDtSec, target, pose);
+    }
 
     // The grenade throw: up with the pin pulled, back, forward through the release, away.
     if (input.weapon === 'grenade') {
@@ -339,6 +346,7 @@ export class ViewmodelAnimator {
 
   /** The left hand on the pistol's slide: clearing a jam, and the inspect. */
   private moveSlideHand(hand: SlideHandPose, dtSec: number): void {
+    const { share, slideBack, handBack } = hand;
     if (this.jamTap) {
       this.jamTap.sec += dtSec;
       slidePullPose(this.jamTap, 0, hand);
@@ -348,7 +356,11 @@ export class ViewmodelAnimator {
     } else {
       hand.share = Math.max(hand.share - dtSec / breakOffSec, 0);
       hand.slideBack = 0;
+      return;
     }
+    if (share < 1 && hand.share === 1) this.turn.jolt(pistolJolts.grab);
+    if (handBack < 1 && hand.handBack >= 1) this.turn.jolt(pistolJolts.stop);
+    if (slideBack > 0 && hand.slideBack === 0) this.turn.jolt(pistolJolts.home);
   }
 
   /** Where the gun's aim, draw and hide clips are. */
@@ -406,13 +418,13 @@ export class ViewmodelAnimator {
     pose.pitchRad += 4 * Math.PI * smooth(segment(t, 0.15, 0.85)) + 0.3 * lift;
   }
 
-  /** A gun's inspect turns it over. Broken off, the gun turns back. */
-  private turnGunOver(pose: Pose, keys: readonly Key[], breakOff: number): void {
+  /** The rifle's inspect turns it over. Broken off, the gun turns back. */
+  private turnRifleOver(pose: Pose, breakOff: number): void {
     if (this.inspectSec === null) {
       this.inspectShare = Math.max(this.inspectShare - breakOff, 0);
     } else {
       this.inspectShare = 1;
-      sampleKeys(keys, this.inspectSec, this.inspectTurn);
+      sampleKeys(rifleInspectKeys, this.inspectSec, this.inspectTurn);
     }
     if (this.inspectShare > 0) this.addTransform(pose, this.inspectTurn, smooth(this.inspectShare));
   }
@@ -444,6 +456,7 @@ export class ViewmodelAnimator {
     this.pose.aimOutShare = this.pose.slideHand.share = this.pose.slideHand.slideBack = this.pose.hideShare = this.pose.reloadClip.share = 0;
     this.inspectSec = null;
     this.inspectShare = 0;
+    this.turn.reset();
     this.preview = null;
   }
 }

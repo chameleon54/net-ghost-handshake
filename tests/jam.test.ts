@@ -353,7 +353,7 @@ describe('the animator while jammed', () => {
     animator.racked(pistolSlidePull.reachSec);
     run2(animator, jammed, pistolSlidePull.reachSec);
     expect([pose.slideHand.share, pose.slideZ]).toEqual([expect.closeTo(1), expect.closeTo(backM * jammedSlideShare)]);
-    for (let sec = 0; sec < pistolSlidePull.pullSec; sec += dtSec) {
+    for (let sec = 0; sec < pistolSlidePull.pullSec - dtSec / 2; sec += dtSec) {
       animator.update(dtSec, jammed);
       expect(pose.slideHandZ).toBeCloseTo(pose.slideZ, 2); // the hand and the slide go together
     }

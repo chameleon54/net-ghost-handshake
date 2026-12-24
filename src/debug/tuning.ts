@@ -337,6 +337,13 @@ export const viewmodelFolders: Folder<ViewmodelKey>[] = [
     sliders: [
       { key: 'magPictureOffsetXM', label: 'Check picture: right of the magazine (m)', min: -0.3, max: 0.3, step: 0.01 },
       { key: 'magPictureOffsetYM', label: 'Check picture: above the magazine (m)', min: -0.3, max: 0.3, step: 0.01 },
+      { key: 'turnFrequencyHz', label: 'Pistol turned over: speed (Hz)', min: 1, max: 8, step: 0.1 },
+      { key: 'turnDampingRatio', label: 'Pistol turned over: damping (1 = no overshoot)', min: 0.2, max: 1.2, step: 0.05 },
+      { key: 'turnBackFrequencyHz', label: 'Pistol back to the hold: speed (Hz)', min: 1, max: 10, step: 0.1 },
+      { key: 'turnBackDampingRatio', label: 'Pistol back to the hold: damping', min: 0.2, max: 1.2, step: 0.05 },
+      { key: 'joltFrequencyHz', label: 'Slide hits: shake speed (Hz)', min: 2, max: 25, step: 0.5 },
+      { key: 'joltDampingRatio', label: 'Slide hits: shake damping', min: 0.1, max: 1, step: 0.02 },
+      { key: 'tremorRad', label: 'Tremor while the pistol is turned (rad)', min: 0, max: 0.05, step: 0.001 },
       { key: 'inspectKnifeSec', label: 'Inspect the knife (s)', min: 0.5, max: 6, step: 0.1 },
       { key: 'bobStrideM', label: 'Bob: one cycle every (m)', min: 0.5, max: 8, step: 0.1 },
       { key: 'bobSideM', label: 'Bob: sideways (m)', min: 0, max: 0.03, step: 0.001 },

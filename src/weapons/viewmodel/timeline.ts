@@ -1,4 +1,4 @@
-import { checkClips, checkLengthsSec, pistolCheckClip, pistolInspect, pistolSlidePull, rifleCheckClip, rifleInspectClip as inspectClip, rifleInspectLetGoSec, rifleJamClip as jamClip, reloadClips, rifleReloadClip as clip } from '../../config/hands';
+import { checkClips, checkLengthsSec, pistolCheckClip, pistolInspect, pistolInspectLetGoSec, pistolPullTurn, pistolSlidePull, rifleCheckClip, rifleInspectClip as inspectClip, rifleInspectLetGoSec, rifleJamClip as jamClip, reloadClips, rifleReloadClip as clip } from '../../config/hands';
 import type { GunId } from '../events';
 
 // Pure motion curves for the weapon animations. Each takes a progress number and gives positions; no drawing code,
@@ -133,22 +133,27 @@ export function inspectClipPose(sec: number, out: ReloadClipPose): ReloadClipPos
   return out;
 }
 
-/** The left hand on the pistol's slide (7c.4): how far it has come from the hold, and how far back it and the slide are (all 0 to 1). */
+/** The left hand on the pistol's slide (7c.4): how far it has come from the hold and how far back the slide is (0 to 1), and the hand, which flies on past 1. */
 export interface SlideHandPose {
   share: number;
   handBack: number;
   slideBack: number;
+  /** The hand is on the slide, not on its way back to the hold. */
+  busy: boolean;
 }
 
 /** One pull of the pistol's slide: the hand comes, pulls, holds it back for `lookSec` and lets go. Then like `jamClipPose`. */
 export function slidePullPose({ sec, reachSec, fromShare, last }: JamTap, lookSec: number, out: SlideHandPose): SlideHandPose {
-  const { pullSec, homeSec, backSec, waitSec, leaveSec } = pistolSlidePull;
-  const pulled = smooth(segment(sec, reachSec, reachSec + pullSec));
+  const { pullSec, homeSec, followShare, followSec, backSec, waitSec, leaveSec } = pistolSlidePull;
+  const pulled = easeIn(segment(sec, reachSec, reachSec + pullSec));
   const freeSec = sec - reachSec - pullSec - lookSec; // since it was let go
-  const leaveFromSec = last ? 0 : homeSec + backSec + waitSec;
-  out.slideBack = pulled * (1 - clamp01(freeSec / homeSec));
-  out.handBack = last ? pulled : pulled * (1 - smooth(segment(freeSec, homeSec, homeSec + backSec)));
-  out.share = (fromShare + (1 - fromShare) * smooth(segment(sec, 0, Math.max(reachSec, clipEaseSec)))) * (1 - smooth(segment(freeSec, leaveFromSec, leaveFromSec + leaveSec)));
+  const leaveFromSec = last ? followSec / 2 : homeSec + backSec + waitSec;
+  out.slideBack = pulled * (1 - easeIn(segment(freeSec, 0, homeSec)));
+  const flying = pulled + followShare * easeOut(segment(freeSec, 0, followSec));
+  out.handBack = last ? flying : flying * (1 - smooth(segment(freeSec, homeSec, homeSec + backSec)));
+  const arrived = 1 - (1 - segment(sec, 0, Math.max(reachSec, clipEaseSec))) ** 3; // thrown there: fast first
+  out.share = (fromShare + (1 - fromShare) * arrived) * (1 - smooth(segment(freeSec, leaveFromSec, leaveFromSec + leaveSec - followSec / 2)));
+  out.busy = freeSec < leaveFromSec;
   return out;
 }
 
@@ -196,15 +201,25 @@ export function sampleKeys(keys: readonly Key[], t: number, out: Transform): voi
 
 const at = (t: number, x: number, y: number, z: number, pitchRad: number, yawRad: number, rollRad: number): Key => ({ t, x, y, z, pitchRad, yawRad, rollRad });
 
-/** The pistol's inspect, in seconds: its right side, its left side, and back as the hand goes to the slide. */
-export const pistolInspectKeys: readonly Key[] = [
-  at(0, 0, 0, 0, 0, 0, 0),
-  at(0.4, -0.06, 0.07, 0, 0.5, -0.2, 0.9),
-  at(0.6, -0.06, 0.07, 0, 0.5, -0.2, 0.9),
-  at(1.05, -0.08, 0.07, 0, 0.2, 0.7, -0.7),
-  at(1.25, -0.08, 0.07, 0, 0.2, 0.7, -0.7),
-  at(pistolInspect.handFromSec + pistolSlidePull.reachSec, 0, 0, 0, 0, 0, 0),
+/**
+ * The pistol's inspect: where the gun is thrown to and from which second on. Springs take it there (`Turn` in turn.ts). It dips
+ * before it comes up; its right side, its left side, over to the hand on the slide, closer for a look, and back.
+ */
+export const pistolInspectSteps: readonly Key[] = [
+  at(0, 0.01, -0.03, 0, -0.1, 0.05, -0.18),
+  at(0.09, -0.06, 0.07, 0, 0.5, -0.2, 0.9),
+  at(0.72, -0.08, 0.07, 0, 0.2, 0.7, -0.7),
+  { t: pistolInspect.handFromSec, ...pistolPullTurn },
+  at(pistolInspect.handFromSec + pistolSlidePull.reachSec + pistolSlidePull.pullSec + 0.08, -0.09, 0.08, -0.01, 0.2, -0.75, 0.62),
+  at(pistolInspectLetGoSec + 0.08, 0, 0, 0, 0, 0, 0),
 ];
+
+/** The step that `t` is in: the last one that has begun. */
+export function stepAt(steps: readonly Key[], t: number): Key {
+  let now = steps[0];
+  for (const step of steps) if (step.t <= t) now = step;
+  return now;
+}
 
 /** The rifle's inspect, in seconds: its right side, its left side, then held out while the clip pulls the handle. */
 export const rifleInspectKeys: readonly Key[] = [

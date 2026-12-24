@@ -184,7 +184,7 @@ describe('ViewmodelAnimator, stage B', () => {
     let openSec = 0;
     let rolled = 0;
     let wasAt = animator.pose.reloadClip.timeSec;
-    for (let i = 0; i < Math.round((inspectLengthSec(weapon) + 0.2) / dtSec); i++) {
+    for (let i = 0; i < Math.round((inspectLengthSec(weapon) + 0.8) / dtSec); i++) {
       animator.update(dtSec, input);
       const { slideZ, rollRad, reloadClip: clip } = animator.pose;
       // The rifle's clip opens the bolt, at most at its own speed; the pistol's slide is moved by code.
@@ -219,6 +219,7 @@ describe('ViewmodelAnimator, stage B', () => {
           expect(Math.abs(animator.pose.reloadClip.share - share)).toBeLessThan(0.2);
           expect(Math.abs(slideHand.share - handShare)).toBeLessThan(0.2);
         }
+        run(animator, { ...input, aimBlend: 0.1 }, 0.3);
         expect(animator.pose.rollRad).toBeCloseTo(0);
       }
     }
