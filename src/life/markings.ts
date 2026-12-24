@@ -26,6 +26,8 @@ interface KindLook {
   see?: boolean;
   /** Light, not paint (5.6): added to what is under it, unlit, at this share of a lamp's brightness. */
   light?: number;
+  /** The light's colour, if not a work lamp's. */
+  colour?: number;
   paint: (g: CanvasRenderingContext2D, px: number) => void;
 }
 
@@ -43,6 +45,17 @@ const settled = (i: number): number => {
   const x = Math.sin(i * 12.9898) * 43758.5453;
   return x - Math.floor(x);
 };
+
+/** A round pool of light, brightest in the middle, fading out. */
+function lightPool(g: CanvasRenderingContext2D, px: number): void {
+  g.clearRect(0, 0, px, px);
+  const fade = g.createRadialGradient(px / 2, px / 2, 0, px / 2, px / 2, px / 2);
+  fade.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  fade.addColorStop(0.5, 'rgba(255, 255, 255, 0.45)');
+  fade.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, px, px);
+}
 
 const kinds: Record<MarkingKind, KindLook> = {
   'hazard-tape': {
@@ -175,20 +188,20 @@ const kinds: Record<MarkingKind, KindLook> = {
       }
     },
   },
-  // A warm pool of light under a lamp that carries no real light (5.6, decision 307): brightest in the middle, fading out.
+  // A warm pool of light under a lamp that carries no real light (5.6, decision 307).
   'light-pool': {
     tileM: 1,
     stretch: true,
     light: 0.55,
-    paint(g, px) {
-      g.clearRect(0, 0, px, px);
-      const fade = g.createRadialGradient(px / 2, px / 2, 0, px / 2, px / 2, px / 2);
-      fade.addColorStop(0, 'rgba(255, 255, 255, 1)');
-      fade.addColorStop(0.5, 'rgba(255, 255, 255, 0.45)');
-      fade.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      g.fillStyle = fade;
-      g.fillRect(0, 0, px, px);
-    },
+    paint: lightPool,
+  },
+  // The same, fainter and paler, under a strip light the ceiling's light cannot reach: below a floor or a catwalk (decision 313).
+  'strip-pool': {
+    tileM: 1,
+    stretch: true,
+    light: 0.2,
+    colour: lightingConfig.ceiling.colour,
+    paint: lightPool,
   },
 };
 
@@ -213,7 +226,7 @@ function material(kind: MarkingKind): THREE.Material {
     known =
       light === undefined
         ? new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9, transparent: see, depthWrite: !see, polygonOffset: true, polygonOffsetFactor: -2 })
-        : new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color(lightingConfig.work.colour).multiplyScalar(light), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2 });
+        : new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color(kinds[kind].colour ?? lightingConfig.work.colour).multiplyScalar(light), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2 });
     materials.set(kind, known);
   }
   return known;

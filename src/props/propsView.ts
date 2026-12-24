@@ -23,6 +23,8 @@ export class PropsView {
   constructor(
     private readonly system: PropSystem,
     private readonly slots: DressingDrawing['slots'],
+    /** Told where each piece is that moved or broke (its shadow must be drawn again). */
+    private readonly onMoved: (at: Vector3) => void = () => {},
   ) {}
 
   /**
@@ -62,6 +64,7 @@ export class PropsView {
     for (const prop of this.system.props) {
       if (!prop.dirty) continue;
       prop.dirty = false;
+      this.onMoved(prop.body.centre);
       const slot = this.slots[prop.index];
       if (!slot) continue;
       if (prop.broken) this.matrix.makeScale(0, 0, 0).setPosition(prop.body.centre);

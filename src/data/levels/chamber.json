@@ -872,7 +872,17 @@
     {"id":"fill-scuff-14","kind":"scuff","xM":-8,"yM":4.5,"zM":13.4,"widthM":2.6,"depthM":1.6,"yawDeg":0},
     {"id":"pool-goods-in","kind":"light-pool","xM":-12.5,"yM":0,"zM":6.5,"widthM":5,"depthM":5,"yawDeg":0},
     {"id":"pool-entry","kind":"light-pool","xM":-7.5,"yM":0,"zM":9.5,"widthM":5,"depthM":5,"yawDeg":0},
-    {"id":"pool-server-core","kind":"light-pool","xM":4,"yM":4.5,"zM":-9.9,"widthM":5,"depthM":5,"yawDeg":0}
+    {"id":"pool-server-core","kind":"light-pool","xM":4,"yM":4.5,"zM":-9.9,"widthM":5,"depthM":5,"yawDeg":0},
+    {"id":"pool-wide-1","kind":"strip-pool","xM":-12.5,"yM":0,"zM":-10.6,"widthM":3.4,"depthM":2.8,"yawDeg":0},
+    {"id":"pool-wide-2","kind":"strip-pool","xM":-9,"yM":0,"zM":-10.6,"widthM":3.4,"depthM":2.8,"yawDeg":0},
+    {"id":"pool-wide-3","kind":"strip-pool","xM":-5.5,"yM":0,"zM":-10.6,"widthM":3.4,"depthM":2.8,"yawDeg":0},
+    {"id":"pool-wide-4","kind":"strip-pool","xM":0,"yM":0,"zM":-10.5,"widthM":3.4,"depthM":2.4,"yawDeg":0},
+    {"id":"pool-wide-5","kind":"strip-pool","xM":0,"yM":0,"zM":-8.2,"widthM":3.4,"depthM":2.4,"yawDeg":0},
+    {"id":"pool-wide-6","kind":"strip-pool","xM":4,"yM":0,"zM":-10.5,"widthM":3.4,"depthM":2.4,"yawDeg":0},
+    {"id":"pool-wide-7","kind":"strip-pool","xM":4,"yM":0,"zM":-8.2,"widthM":3.4,"depthM":2.4,"yawDeg":0},
+    {"id":"pool-wide-8","kind":"strip-pool","xM":8,"yM":0,"zM":-10.5,"widthM":3.4,"depthM":2.4,"yawDeg":0},
+    {"id":"pool-wide-9","kind":"strip-pool","xM":8,"yM":0,"zM":-8.2,"widthM":3.4,"depthM":2.4,"yawDeg":0},
+    {"id":"pool-wide-10","kind":"strip-pool","xM":12.5,"yM":0,"zM":-10.6,"widthM":3.4,"depthM":2.8,"yawDeg":0}
   ],
   "coverAdd": [],
   "coverRemove": [],

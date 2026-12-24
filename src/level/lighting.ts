@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { lightingConfig as config } from '../config/lighting';
-import { propKinds } from '../config/props';
 import type { LevelDressing } from './levelData';
 import { dressingMatrix } from './modelFit';
 import type { LoadedModel } from './models';
 
-// The chamber's lighting (5.6, decision 307):
-// - a dim cold light from everywhere;
+// The chamber's lighting (5.6, decision 307; warmer, with the ceiling's light and moving shadows since decision 313):
+// - a dim warm light from everywhere;
+// - one light for all the ceiling fittings, through a mask with a pool under each, read from the level's decoration;
 // - the lights of the work lamps placed as decoration, so moving a lamp in the editor moves its light (the red emergency
 //   lights carry none: their glow is painted, src/life/architecture.ts);
 // - one picture of the room, taken at load, for soft light and reflections;
-// - the lamps' shadows from the room's fixed pieces, drawn once at load (what moves, breaks or glows casts none);
+// - shadows from everything solid. A lamp's are drawn again only when something near it moved (`moved`), so a still room
+//   costs nothing;
 // - a faint haze.
 // The number of lights never changes while playing: adding or removing one makes three rebuild every material.
 
@@ -24,41 +25,105 @@ export function placedLights(dressing: readonly LevelDressing[], models: Readonl
   return lights;
 }
 
-/** Whether a level mesh casts the shadows drawn once at load: not a prop that moves, glass that breaks, a glow or a lamp itself. */
-export function castsStaticShadow(mesh: THREE.Mesh, models: ReadonlyMap<string, LoadedModel>): boolean {
+/** A soft pool of light on the floor under a ceiling fitting: its middle, half-lengths, and how far it is turned. */
+export interface LightPool {
+  xM: number;
+  zM: number;
+  alongM: number;
+  acrossM: number;
+  yawDeg: number;
+}
+
+/**
+ * The pools under the level's ceiling fittings, as the mask needs them: where the leaning ray through each pool's middle
+ * meets the ground floor. For a pool on the ring's floor that is a little to the side.
+ */
+export function ceilingPools(dressing: readonly LevelDressing[]): LightPool[] {
+  return dressing.flatMap(({ model, xM, zM, yawDeg }) => {
+    const pool = config.ceiling.poolsM[model];
+    if (!pool) return [];
+    const { leanX, leanZ } = config.ceiling;
+    return [{ xM: xM - leanX * pool.floor, zM: zM - leanZ * pool.floor, alongM: pool.along, acrossM: pool.across, yawDeg }];
+  });
+}
+
+/** The mask the ceiling's light shines through, seen from above (x to the right, z down): dim everywhere, bright in the pools. */
+function ceilingMask(pools: readonly LightPool[]): THREE.CanvasTexture {
+  const { maskPx, reachM, betweenPools, poolMiddle } = config.ceiling;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = maskPx;
+  const g = canvas.getContext('2d')!;
+  const grey = Math.round(betweenPools * 255);
+  g.fillStyle = `rgb(${grey}, ${grey}, ${grey})`;
+  g.fillRect(0, 0, maskPx, maskPx);
+  g.globalCompositeOperation = 'lighter'; // light adds up where pools meet
+  const fade = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  for (const [at, share] of [[0, 1], [0.35, 0.58], [0.7, 0.16], [1, 0]]) fade.addColorStop(at, `rgba(255, 255, 255, ${poolMiddle * share})`);
+  g.fillStyle = fade;
+  const pxPerM = maskPx / (2 * reachM);
+  for (const pool of pools) {
+    g.save();
+    g.translate(maskPx / 2 + pool.xM * pxPerM, maskPx / 2 + pool.zM * pxPerM);
+    g.rotate(-THREE.MathUtils.degToRad(pool.yawDeg)); // a yaw turns left seen from above, a canvas turns right
+    g.scale(pool.alongM * pxPerM, pool.acrossM * pxPerM);
+    g.fillRect(-1, -1, 2, 2);
+    g.restore();
+  }
+  const mask = new THREE.CanvasTexture(canvas);
+  mask.colorSpace = THREE.SRGBColorSpace;
+  return mask;
+}
+
+/** Whether a level mesh casts shadows: not see-through glass, a glow or a lamp itself. */
+export function castsShadow(mesh: THREE.Mesh, models: ReadonlyMap<string, LoadedModel>): boolean {
   const name = mesh.userData.model as string | undefined;
   if (name && models.get(name)?.lightAt) return false;
-  if (name && propKinds[name] && propKinds[name].kind !== 'fixed') return false;
   return [mesh.material].flat().every((material) => !material.transparent && !(material instanceof THREE.MeshBasicMaterial));
 }
 
 export class Lighting {
+  private readonly shadowLights: THREE.SpotLight[] = [];
+  /** The ceiling strips' glowing material, brighter while the room's picture is taken. */
+  private readonly strips = new Set<THREE.MeshBasicMaterial>();
+
   constructor(
     private readonly scene: THREE.Scene,
     level: THREE.Object3D,
     dressing: readonly LevelDressing[],
     models: ReadonlyMap<string, LoadedModel>,
   ) {
-    scene.add(new THREE.HemisphereLight(config.ambient.sky, config.ambient.ground, config.ambient.strength));
-    for (const at of placedLights(dressing, models)) scene.add(...this.workLamp(at));
+    for (const at of placedLights(dressing, models)) this.add(this.workLamp(at));
+    const pools = ceilingPools(dressing);
+    const { sky, ground, strength, strengthNoCeiling } = config.ambient;
+    scene.add(new THREE.HemisphereLight(sky, ground, pools.length > 0 ? strength : strengthNoCeiling));
+    if (pools.length > 0 && typeof document !== 'undefined') this.add(this.ceilingLight(pools));
     level.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.receiveShadow = true;
-      mesh.castShadow = castsStaticShadow(mesh, models);
+      mesh.castShadow = castsShadow(mesh, models);
+      if (config.ceiling.poolsM[mesh.userData.model as string]) {
+        for (const material of [mesh.material].flat()) if (material instanceof THREE.MeshBasicMaterial) this.strips.add(material);
+      }
     });
   }
 
   /**
    * Takes the room's picture from the hall for soft light and reflections, gives it to the world and the weapon's scene,
-   * and has the lamps' shadows drawn (on this first render; never again). Call once, after every model is in the scene.
+   * and has the lamps' shadows drawn. Call once, after every model is in the scene.
    */
   capture(renderer: THREE.WebGLRenderer, weaponScene: THREE.Scene): void {
-    renderer.shadowMap.needsUpdate = true;
+    // Everything stands in the ceiling's shadow under the core and the catwalks, not only the level's own pieces.
+    this.scene.traverse((object) => {
+      if ((object as THREE.Mesh).isMesh) object.receiveShadow = true;
+    });
+    this.redrawShadows();
+    for (const strip of this.strips) strip.color.multiplyScalar(config.environmentStripBoost);
     const generator = new THREE.PMREMGenerator(renderer);
     const { x, y, z } = config.environmentAtM;
     const picture = generator.fromScene(this.scene, 0, 0.1, 100, { position: new THREE.Vector3(x, y, z) }).texture;
     generator.dispose();
+    for (const strip of this.strips) strip.color.multiplyScalar(1 / config.environmentStripBoost);
     for (const scene of [this.scene, weaponScene]) {
       scene.environment = picture;
       scene.environmentIntensity = config.environmentStrength;
@@ -67,18 +132,58 @@ export class Lighting {
     this.scene.fog = new THREE.FogExp2(config.haze.colour, config.haze.densityPerM);
   }
 
-  /** A work lamp's light: a cone shining straight down, casting the shadows drawn once. */
-  private workLamp(at: THREE.Vector3): THREE.Object3D[] {
+  /** Something that casts a shadow moved, at `at`: the lamps that reach it draw their shadows again in the next frame. */
+  moved(at: THREE.Vector3): void {
+    for (const light of this.shadowLights) {
+      if (light.distance === 0 || light.position.distanceTo(at) < light.distance) light.shadow.needsUpdate = true;
+    }
+  }
+
+  /** Every lamp draws its shadows again in the next frame (a new run puts everything somewhere else). */
+  redrawShadows(): void {
+    for (const light of this.shadowLights) light.shadow.needsUpdate = true;
+  }
+
+  private add(light: THREE.SpotLight): void {
+    light.castShadow = true;
+    light.shadow.autoUpdate = false; // only when asked: `moved`, `redrawShadows`
+    this.shadowLights.push(light);
+    this.scene.add(light, light.target);
+  }
+
+  /**
+   * The ceiling fittings' light: from far above and a little to the side, through the mask, not fading with distance. It
+   * looks straight down, so `shadowsBelowM` cuts at one height everywhere, and its view is only the window over the room.
+   */
+  private ceilingLight(pools: readonly LightPool[]): THREE.SpotLight {
+    const { colour, strength, heightM, reachM, leanX, leanZ, shadowsBelowM, shadowMapPx, shadowSoftnessPx, shadowBias } = config.ceiling;
+    const [asideX, asideZ] = [leanX * heightM, leanZ * heightM];
+    const coneM = Math.hypot(asideX + reachM, asideZ + reachM); // its circle on the floor takes in the whole window
+    const light = new THREE.SpotLight(colour, strength, 0, Math.atan(coneM / heightM), 0, 0);
+    light.position.set(asideX, heightM, asideZ);
+    light.target.position.set(asideX, 0, asideZ);
+    light.shadow.camera.setViewOffset(2 * coneM, 2 * coneM, coneM - asideX - reachM, coneM - asideZ - reachM, 2 * reachM, 2 * reachM);
+    light.map = ceilingMask(pools);
+    light.shadow.mapSize.set(shadowMapPx, shadowMapPx);
+    light.shadow.radius = shadowSoftnessPx;
+    light.shadow.bias = shadowBias;
+    light.shadow.normalBias = config.shadowNormalBias;
+    light.shadow.camera.near = heightM - shadowsBelowM;
+    light.shadow.camera.far = heightM + 1;
+    return light;
+  }
+
+  /** A work lamp's light: a cone shining straight down. */
+  private workLamp(at: THREE.Vector3): THREE.SpotLight {
     const { colour, candela, rangeM, coneDeg, softEdge } = config.work;
     const light = new THREE.SpotLight(colour, candela, rangeM, THREE.MathUtils.degToRad(coneDeg), softEdge);
     light.position.copy(at);
     light.target.position.set(at.x, at.y - 1, at.z);
-    light.castShadow = true;
     light.shadow.mapSize.set(config.shadowMapPx, config.shadowMapPx);
     light.shadow.bias = config.shadowBias;
     light.shadow.normalBias = config.shadowNormalBias;
     light.shadow.camera.near = 0.1;
     light.shadow.camera.far = rangeM;
-    return [light, light.target];
+    return light;
   }
 }

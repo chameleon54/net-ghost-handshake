@@ -108,7 +108,7 @@ function pendantLight(blink: Blink): Part[] {
   const housingH = 0.1;
   const diffuserH = 0.03;
   const housing = part(solid(palette.labWhite, 0.3, 0.5), box(length, housingH, 0.24, 0, diffuserH + housingH / 2, 0));
-  const diffuser = part(glow(0xf2f7ff, blink), box(length - 0.08, diffuserH, 0.18, 0, diffuserH / 2, 0));
+  const diffuser = part(glow(0xffeacb, blink), box(length - 0.08, diffuserH, 0.18, 0, diffuserH / 2, 0));
   const wireTop = diffuserH + housingH;
   const wires = part(solid(palette.darkMetal, 0.5), box(0.008, drop, 0.008, -length * 0.35, wireTop + drop / 2, 0), box(0.008, drop, 0.008, length * 0.35, wireTop + drop / 2, 0));
   return [housing, diffuser, wires];

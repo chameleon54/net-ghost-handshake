@@ -165,5 +165,5 @@ export function codeModelLabel(name: string): string {
  * Markings (5.5d, the level's `markings` list): hazard tape round equipment, walkway lines, keep-clear boxes; since 5.5f
  * (decision 300) also paint on walls (a dark band, skirting) and grime (stains, leak streaks under pipes, scuffs, dust).
  */
-export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear', 'wall-band', 'skirting', 'stain', 'leak', 'scuff', 'dust', 'light-pool'] as const;
+export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear', 'wall-band', 'skirting', 'stain', 'leak', 'scuff', 'dust', 'light-pool', 'strip-pool'] as const;
 export type MarkingKind = (typeof markingKinds)[number];

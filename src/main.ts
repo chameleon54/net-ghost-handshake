@@ -61,6 +61,7 @@ import { Lighting } from './level/lighting';
 import { Picture } from './fx/postProcessing';
 import { MuzzleLight } from './fx/muzzleLight';
 import { loadRapier, PhysicsWorld } from './props/physicsWorld';
+import { lightingConfig } from './config/lighting';
 import { loopConfig } from './config/loop';
 import { playerConfig } from './config/player';
 import { ImpactSparks } from './fx/impactSparks';
@@ -103,9 +104,8 @@ const renderer = new THREE.WebGLRenderer({ antialias: false });
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.autoClear = false; // the world and the weapon are drawn in two passes (see the render step)
-// The work lamps' shadows are drawn once, when the lighting takes the room's picture (src/level/lighting.ts), never per frame.
+// Each lamp's shadows are drawn only when the lighting asks (src/level/lighting.ts), not every frame.
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.autoUpdate = false;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -129,7 +129,7 @@ scene.add(level.group);
 // Signs of life (5.5d): fans and the beacon turn, lights blink, screens show moving pictures. Made after the level's
 // materials, so it finds the racks and console faces that use them.
 const life = new Life(levelData.dressing, dressingDrawing, levelModels);
-// The lighting (5.6): the light fittings' lights, which level pieces cast the shadows drawn once; the room's picture is taken
+// The lighting (5.6): the light fittings' lights, the ceiling's light, and which level pieces cast shadows; the room's picture is taken
 // just before the game starts, when everything is in the scene.
 const lighting = new Lighting(scene, level.group, levelData.dressing, levelModels);
 // The navigation mesh (4.2): built once from the room, where enemies can walk. Takes milliseconds, before the first frame.
@@ -391,7 +391,7 @@ loadRapier()
     const physics = new PhysicsWorld(rapier, level.rayGeometry, 1 / loopConfig.updateRateHz);
     propSystem = new PropSystem(weaponEvents, levelData.dressing, levelModels, physics, level.collision);
     level.collision.setPropRay(propSystem.bulletRay);
-    propsView = new PropsView(propSystem, dressingDrawing.slots);
+    propsView = new PropsView(propSystem, dressingDrawing.slots, (at) => lighting.moved(at));
     bulletMarks.stickTo(propsView.surfaceHit); // holes land on the props' drawn surfaces and move with them
     carrier = new PropCarrier(propSystem);
     // Rook's and each enemy's capsule in the physics world: walking into a prop shoves it.
@@ -461,6 +461,7 @@ function placeSquad(): void {
   blastTargets.length = 0;
   blastTargets.push(...targets.map((target) => dummyBlastTarget(target, weaponEvents)));
   squad.reset();
+  lighting.redrawShadows();
 }
 placeSquad();
 const playerHealth = new PlayerHealth(weaponEvents);
@@ -691,7 +692,7 @@ const loop = new Loop(
     barrelSmoke.update(stepSec, weapons.rifleHeat, weapons.current === 'rifle');
     dummies.forEach((dummy, i) => {
       dummy.update(stepSec);
-      dummyViews[i].update();
+      if (dummyViews[i].update()) lighting.moved(dummyViews[i].group.position);
     });
     camera.getWorldDirection(quarry.forward);
     const aiStartMs = performance.now(); // the AI's time, for the dev performance readout (4.13b)
@@ -800,7 +801,7 @@ const loop = new Loop(
     glimpses.length = 0;
     for (const { enemy, world, view } of activeStandIns) {
       enemy.update(stepSec, player.position);
-      view.update();
+      if (view.update() && lightingConfig.enemyShadows) lighting.moved(enemy.feet);
       glimpses.push(world.glimpse(enemy, stepSec));
     }
     exposure.update(stepSec, glimpses, player.stance.stance === 'crouching', camera.position);

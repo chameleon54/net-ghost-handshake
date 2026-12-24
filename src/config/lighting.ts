@@ -19,8 +19,47 @@ export const lightingConfig = {
   environmentAtM: { x: 5, y: 2.5, z: -3.5 },
   /** How strongly that picture lights and is reflected (1 = as taken). */
   environmentStrength: 1,
-  /** The dim cold light from everywhere, under the lamps and the room's picture. */
-  ambient: { sky: 0xe8f0ff, ground: 0x30363c, strength: 1.1 },
+  /** How much brighter the ceiling strips are in that picture than drawn, so their soft light reaches walls and metal. */
+  environmentStripBoost: 5,
+  /**
+   * The dim warm light from everywhere, under the lamps and the room's picture (decision 313; it was cold before).
+   * Stronger in a level without ceiling fittings (the test arena), which has little else.
+   */
+  ambient: { sky: 0xfff3e2, ground: 0x55493c, strength: 0.4, strengthNoCeiling: 1.1 },
+
+  /**
+   * All the ceiling fittings' light as one real light (decision 313): it shines from far above, through a mask with a soft
+   * pool under every fitting, so 35 fittings cost what one lamp does.
+   */
+  ceiling: {
+    colour: 0xffe3bf,
+    strength: 7,
+    /** From how high it shines (so high that its rays are almost parallel), and how far to each side of the room's middle it reaches. */
+    heightM: 200,
+    reachM: 24,
+    /**
+     * How far its rays lean, metres sideways per metre down: straight down, a standing body would hide its own shadow. At
+     * this lean a person's shadow is about 0.6 m long.
+     */
+    leanX: 0.3,
+    leanZ: 0.2,
+    /** What is above this casts no shadow in it: the ceiling, the trusses and the fittings themselves. */
+    shadowsBelowM: 6.55,
+    maskPx: 1024,
+    /** How bright the mask is between the pools and what a pool adds in its middle (0 to 1). */
+    betweenPools: 0.42,
+    poolMiddle: 0.42,
+    /** The half-length of each fitting's pool along it and across it, and the height of the floor it falls on, by model. */
+    poolsM: {
+      'code:pendant-light': { along: 4.3, across: 3.6, floor: 0 },
+      'code:pendant-light-flicker': { along: 4.3, across: 3.6, floor: 0 },
+      'prop-light-small': { along: 2.4, across: 2.4, floor: 4.5 }, // the ring's
+    } as Readonly<Record<string, { along: number; across: number; floor: number }>>,
+    shadowMapPx: 2048,
+    /** How soft its shadows' edges are, in shadow map pixels (each about 2 cm). */
+    shadowSoftnessPx: 4,
+    shadowBias: -0.0008,
+  },
 
   /** The warm hanging work lamps: a cone shining down from just under the lamp (`belowM` under its base). */
   work: { colour: 0xffd2a0, candela: 30, rangeM: 11, coneDeg: 58, softEdge: 0.6, belowM: 0.06 },
@@ -30,7 +69,12 @@ export const lightingConfig = {
    */
   emergencyWash: { sizeM: 1.6, brightness: 0.35 },
 
-  /** Shadows from the work lamps, drawn once at load from the room's fixed pieces. */
+  /**
+   * Whether the enemies cast real shadows (decision 313, the owner's choice). They cost while enemies move. If the frame rate
+   * ever suffers, set this to false and draw a soft dark spot under their feet instead: the agreed fallback.
+   */
+  enemyShadows: true,
+  /** Shadows from the work lamps. */
   shadowMapPx: 1024,
   shadowBias: -0.0004,
   shadowNormalBias: 0.03,
@@ -42,7 +86,7 @@ export const lightingConfig = {
   haze: { colour: 0x101418, densityPerM: 0.011 },
 
   /**
-   * The most real lights the chamber may have: its work lamps plus the muzzle light. Each one costs on every lit surface,
+   * The most real lights the chamber may have: its work lamps, the ceiling's light and the muzzle light. Each one costs on every lit surface,
    * about 0.85 ms a frame on integrated graphics (measured, decision 307).
    */
   lightBudget: 8,

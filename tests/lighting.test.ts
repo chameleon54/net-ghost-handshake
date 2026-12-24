@@ -4,7 +4,7 @@ import { lightingConfig } from '../src/config/lighting';
 import { EventBus } from '../src/core/events';
 import { chamberLevel } from '../src/data/chamber';
 import { MuzzleLight } from '../src/fx/muzzleLight';
-import { castsStaticShadow, placedLights } from '../src/level/lighting';
+import { castsShadow, ceilingPools, Lighting, placedLights } from '../src/level/lighting';
 import type { LoadedModel } from '../src/level/models';
 import { buildCodeModel } from '../src/life/codeModels';
 import type { WeaponEvents } from '../src/weapons/events';
@@ -15,10 +15,10 @@ import type { WeaponEvents } from '../src/weapons/events';
 const codeModels = new Map<string, LoadedModel>(chamberLevel.dressing.filter((item) => item.model.startsWith('code:')).map((item) => [item.model, buildCodeModel(item.model)]));
 
 describe('lighting', () => {
-  it('keeps the chamber within its light budget: its work lamps plus the muzzle light', () => {
+  it('keeps the chamber within its light budget: its work lamps, the ceiling’s one light and the muzzle light', () => {
     const lamps = placedLights(chamberLevel.dressing, codeModels);
     expect(lamps.length).toBeGreaterThan(0);
-    expect(lamps.length + 1).toBeLessThanOrEqual(lightingConfig.lightBudget);
+    expect(lamps.length + 2).toBeLessThanOrEqual(lightingConfig.lightBudget);
   });
 
   it('puts a work lamp’s light just under the lamp, wherever it hangs', () => {
@@ -40,7 +40,7 @@ describe('lighting', () => {
     expect(blinks.filter((blink) => blink === 'pulse')).toHaveLength(2);
   });
 
-  it('lets only fixed, solid, lit pieces cast the shadows drawn once', () => {
+  it('lets solid, lit pieces cast shadows, loose ones too; not glass, glows or lamps', () => {
     const models = new Map<string, LoadedModel>([['code:work-lamp', buildCodeModel('code:work-lamp')]]);
     const mesh = (material: THREE.Material, model?: string) => {
       const made = new THREE.Mesh(new THREE.BoxGeometry(), material);
@@ -48,11 +48,42 @@ describe('lighting', () => {
       return made;
     };
     const lit = () => new THREE.MeshStandardMaterial();
-    expect(castsStaticShadow(mesh(lit()), models)).toBe(true); // a wall
-    expect(castsStaticShadow(mesh(lit(), 'prop-chairdesk'), models)).toBe(false); // falls over when shot
-    expect(castsStaticShadow(mesh(lit(), 'code:work-lamp'), models)).toBe(false); // would hide its own light
-    expect(castsStaticShadow(mesh(new THREE.MeshBasicMaterial()), models)).toBe(false); // a glow
-    expect(castsStaticShadow(mesh(new THREE.MeshStandardMaterial({ transparent: true })), models)).toBe(false); // glass breaks
+    expect(castsShadow(mesh(lit()), models)).toBe(true); // a wall
+    expect(castsShadow(mesh(lit(), 'prop-chairdesk'), models)).toBe(true); // its shadow follows it when it falls over
+    expect(castsShadow(mesh(lit(), 'code:work-lamp'), models)).toBe(false); // would hide its own light
+    expect(castsShadow(mesh(new THREE.MeshBasicMaterial()), models)).toBe(false); // a glow
+    expect(castsShadow(mesh(new THREE.MeshStandardMaterial({ transparent: true })), models)).toBe(false); // glass breaks
+  });
+
+  it('puts a pool of light under every ceiling strip and ring fitting, along the way it runs', () => {
+    const fittings = chamberLevel.dressing.filter(({ model }) => /pendant-light|prop-light-small/.test(model));
+    const pools = ceilingPools(chamberLevel.dressing);
+    expect(fittings.length).toBeGreaterThan(30);
+    expect(pools).toHaveLength(fittings.length);
+    const { reachM, leanX, leanZ } = lightingConfig.ceiling;
+    pools.forEach((pool, i) => {
+      const floorM = fittings[i].model === 'prop-light-small' ? 4.5 : 0;
+      expect(pool.xM + leanX * floorM).toBeCloseTo(fittings[i].xM); // the ray through it passes under the fitting, at its floor
+      expect(pool.zM + leanZ * floorM).toBeCloseTo(fittings[i].zM);
+      expect(pool.yawDeg).toBe(fittings[i].yawDeg);
+      expect(Math.max(Math.abs(pool.xM), Math.abs(pool.zM))).toBeLessThan(reachM);
+    });
+  });
+
+  it('redraws the shadows of the lamps that something moved near, and of no other', () => {
+    const scene = new THREE.Scene();
+    const lamps = chamberLevel.dressing.filter((item) => item.model === 'code:work-lamp');
+    const lighting = new Lighting(scene, new THREE.Group(), lamps, codeModels);
+    const lights = scene.children.filter((child): child is THREE.SpotLight => child instanceof THREE.SpotLight);
+    expect(lights).toHaveLength(lamps.length);
+    const asked = () => lights.map((light) => light.shadow.needsUpdate);
+    expect(lights.some((light) => light.shadow.autoUpdate)).toBe(false);
+    lighting.moved(new THREE.Vector3(100, 0, 0));
+    expect(asked()).not.toContain(true);
+    lighting.moved(lights[0].position.clone().setY(0));
+    expect(asked()[0]).toBe(true);
+    lighting.redrawShadows();
+    expect(asked()).not.toContain(false);
   });
 
   it('lights the muzzle light where the last shot was fired, for a moment', () => {
