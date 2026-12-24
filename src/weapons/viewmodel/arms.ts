@@ -114,9 +114,9 @@ export class Arms {
 
   /**
    * Moves the left hand `share` of the way (0 to 1) from where the clip has it to `grip`. Call after the clips and the gun
-   * have been placed and their world matrices updated.
+   * have been placed and their world matrices updated. Without a `pose` the fingers stay as they are.
    */
-  reach(grip: THREE.Object3D, share: number, { pose, swingM }: Grip): void {
+  reach(grip: THREE.Object3D, share: number, { pose, swingM }: Pick<Grip, 'swingM'> & Partial<Grip>): void {
     if (share <= 0) return;
     this.upper.getWorldPosition(shoulder);
     this.forearm.getWorldPosition(elbow);
@@ -150,6 +150,7 @@ export class Arms {
     this.forearm.quaternion.copy(upperTurn).invert().multiply(forearmTurn);
     this.hand.quaternion.copy(forearmTurn).invert().multiply(handBone);
 
+    if (!pose) return;
     for (const knuckle of this.knuckles) bendJoint(knuckle, share);
     for (const name of fingerNames) {
       const [knuckle, bend] = pose[name];
@@ -164,7 +165,14 @@ export class Arms {
     bendJoint(this.thumb[2], share, 0, 0, bend);
   }
 
-  /** Where the left palm is now, in the scene's space (for tests). */
+  /** Makes `grip` (a child of the part) the way the left hand holds the part right now, so the hand can go along with it. */
+  holdPart(part: THREE.Object3D, grip: THREE.Object3D): void {
+    grip.position.copy(part.worldToLocal(this.palmAt()));
+    turn.copy(this.hand.getWorldQuaternion(handWas)).multiply(boneToHand.copy(this.handToBone).invert());
+    grip.quaternion.copy(part.getWorldQuaternion(targetTurn).invert()).multiply(turn);
+  }
+
+  /** Where the left palm is now, in the scene's space. */
   palmAt(): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
     const now = this.hand.getWorldQuaternion(new THREE.Quaternion()).multiply(this.handToBone.clone().invert());

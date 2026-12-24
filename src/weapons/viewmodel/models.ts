@@ -27,6 +27,8 @@ export interface RealHands {
   handleZ: number;
   /** Where the left hand goes when code moves it (`src/config/hands.ts`). */
   grips: Record<keyof typeof rifleGrips, THREE.Object3D>;
+  /** Where the left hand has the magazine while it is lifted to the eyes: taken from the clip each frame. */
+  onMagazine: THREE.Object3D;
   /** The magazine with no round showing, one, and two (all it ever shows from above). */
   rounds: readonly THREE.Object3D[];
 }
@@ -160,7 +162,8 @@ function buildRifle(files: ViewFiles): WeaponModel {
     real: {
       arms, gun, atEyes, chargingHandle, handleZ: chargingHandle.position.z,
       clips: new ClipPlayer(gun, files.rifle.animations),
-      grips: { magazine: gripPoint(mag, rifleGrips.magazine), handle: gripPoint(chargingHandle, rifleGrips.handle) },
+      grips: { handle: gripPoint(chargingHandle, rifleGrips.handle) },
+      onMagazine: anchor(mag, 0, 0, 0),
       rounds: [part('rounds0'), part('rounds1'), part('rounds2')],
     },
     rest: { x: heldAt.x, y: heldAt.y, z: heldAt.z, ...noRotation },

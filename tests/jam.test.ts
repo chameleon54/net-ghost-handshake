@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import type { GunConfig } from '../src/config/gun';
 import { pistolConfigDefaults } from '../src/config/pistol';
+import { rifleJamClip } from '../src/config/hands';
 import { rifleConfigDefaults } from '../src/config/rifle';
 import { viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { EventBus } from '../src/core/events';
@@ -151,6 +152,15 @@ describe('heat', () => {
   });
 });
 
+/** Taps on a jammed rifle, each given the time it needs. */
+const tapSec = rifleConfigDefaults.jamReachSec + rifleConfigDefaults.jamPullSec + rifleConfigDefaults.jamBackSec + dtSec;
+function clearJam(gun: Gun, taps: number = rifleConfigDefaults.jamClearTaps): void {
+  for (let i = 0; i < taps; i++) {
+    gun.update(dtSec, tap);
+    run(gun, idle, tapSec);
+  }
+}
+
 describe('a jam', () => {
   it('replaces the shot: nothing is fired, no round is used, the gun is jammed', () => {
     const { gun, seen } = setup(alwaysJam, jammyConfig);
@@ -183,18 +193,47 @@ describe('a jam', () => {
     expect(seen.racks).toEqual([1]);
   });
 
-  it('is cleared by four separate taps (the rifle), and the stuck round is lost', () => {
+  it('one tap is one whole pull: it takes the hand to the handle, and the last one clears the jam when the bolt is home', () => {
+    const { gun, seen } = setup(alwaysJam, jammyConfig);
+    const { jamReachSec, jamPullSec, jamBackSec, jamClearTaps } = jammyConfig;
+    gun.update(dtSec, trigger);
+    gun.update(dtSec, tap);
+    for (let i = 0; i < 5; i++) gun.update(dtSec, tap); // hammering R: one more tap is remembered, not five
+    run(gun, idle, 3);
+    expect(seen.racks).toEqual([1, 2]);
+    expect(gun.jammed).toBe(true);
+    let seconds = 0;
+    const { gun: fast } = setup(alwaysJam, jammyConfig);
+    fast.update(dtSec, trigger);
+    for (; fast.jammed; seconds += dtSec) fast.update(dtSec, tap); // as fast as anyone can
+    expect(seconds).toBeCloseTo(jamReachSec + jamClearTaps * jamPullSec + (jamClearTaps - 1) * jamBackSec, 1);
+  });
+
+  it('sprinting in the middle of a pull takes the hand away: that pull does not count', () => {
+    const { gun, seen } = setup(alwaysJam, jammyConfig);
+    gun.update(dtSec, trigger);
+    gun.update(dtSec, tap);
+    run(gun, idle, 0.1);
+    gun.update(dtSec, { ...idle, canFire: false });
+    clearJam(gun);
+    expect(seen.racks).toEqual([1, 1, 2, 3]);
+    expect(gun.jammed).toBe(false);
+  });
+
+  it('is cleared by three separate taps (the rifle), and the stuck round is lost', () => {
     const { gun, seen } = setup(alwaysJam, jammyConfig);
     const before = gun.magazines.totalRounds;
     gun.update(dtSec, trigger);
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 2; i++) {
       gun.update(dtSec, tap);
+      run(gun, idle, tapSec);
       expect(gun.jammed).toBe(true);
-      gun.update(dtSec, idle);
     }
     gun.update(dtSec, tap);
+    expect(gun.jammed).toBe(true); // not before the bolt is home
+    run(gun, idle, tapSec);
     expect(gun.jammed).toBe(false);
-    expect(seen.racks).toEqual([1, 2, 3, 4]);
+    expect(seen.racks).toEqual([1, 2, 3]);
     expect(seen.cleared).toBe(1);
     expect(gun.magazines.totalRounds).toBe(before - 1); // the stuck round was thrown out
   });
@@ -221,13 +260,12 @@ describe('a jam', () => {
   it('stays jammed when the gun is put away, but the taps already made are forgotten', () => {
     const { gun, seen } = setup(alwaysJam, jammyConfig);
     gun.update(dtSec, trigger);
-    gun.update(dtSec, tap);
-    gun.update(dtSec, tap);
+    clearJam(gun, 2);
     gun.interrupt(); // switched away
     expect(gun.jammed).toBe(true);
-    for (let i = 0; i < 3; i++) gun.update(dtSec, tap);
-    expect(gun.jammed).toBe(true); // three more is not enough: it starts at four again
-    gun.update(dtSec, tap);
+    clearJam(gun, 2);
+    expect(gun.jammed).toBe(true); // two more is not enough: it starts at three again
+    clearJam(gun, 1);
     expect(gun.jammed).toBe(false);
     expect(seen.cleared).toBe(1);
   });
@@ -235,7 +273,7 @@ describe('a jam', () => {
   it('after clearing, the gun fires again and is safe from jams for a while', () => {
     const { gun, seen } = setup(alwaysJam, jammyConfig);
     gun.update(dtSec, trigger);
-    for (let i = 0; i < 4; i++) gun.update(dtSec, tap);
+    clearJam(gun);
     run(gun, idle, 0.2);
     gun.update(dtSec, trigger);
     expect(seen.fired).toBe(1); // no jam: the 10 s guard is on
@@ -303,22 +341,54 @@ describe('the animator while jammed', () => {
     expect(animator.pose.slideZ).toBeCloseTo(0);
   });
 
-  it('each rack tap pulls the bolt all the way back and lets it go, with the hand reaching, then rests', () => {
+  it('each tap on the pistol pulls the slide back and lets it go, with the hand reaching, then rests', () => {
+    const pistol: AnimatorInput = { ...idleInput, weapon: 'pistol' };
     const animator = new ViewmodelAnimator();
-    run2(animator, { ...idleInput, jammed: true }, 0.3);
+    run2(animator, { ...pistol, jammed: true }, 0.3);
     animator.racked();
     let furthest = 0;
-    let reach = 0;
     for (let i = 0; i < Math.round(viewmodelConfigDefaults.rackTapSec / dtSec / 2); i++) {
-      animator.update(dtSec, { ...idleInput, jammed: true });
+      animator.update(dtSec, { ...pistol, jammed: true });
       furthest = Math.max(furthest, animator.pose.slideZ);
-      reach = Math.max(reach, animator.pose.handZ);
     }
-    expect(furthest).toBeGreaterThan(viewmodelConfigDefaults.rifleBoltBackM * 0.7);
-    expect(reach).toBeGreaterThan(0.1);
-    run2(animator, { ...idleInput, jammed: false }, 0.5);
+    expect(furthest).toBeGreaterThan(viewmodelConfigDefaults.pistolSlideBackM * 0.7);
+    run2(animator, pistol, 0.5);
     expect(animator.pose.handZ).toBe(0);
     expect(animator.pose.slideZ).toBeCloseTo(0);
+  });
+
+  it('a tap on the rifle plays the pull, the hand waits at the handle, and goes back to the hold when no tap comes', () => {
+    const animator = new ViewmodelAnimator();
+    const jammed: AnimatorInput = { ...idleInput, jammed: true };
+    const clip = animator.pose.reloadClip;
+    animator.update(dtSec, jammed);
+    animator.racked(rifleConfigDefaults.jamReachSec);
+    run2(animator, jammed, rifleConfigDefaults.jamReachSec + 0.17);
+    expect([clip.timeSec, clip.share]).toEqual([expect.closeTo(rifleJamClip.pulledSec, 1), 1]);
+    run2(animator, jammed, 0.5);
+    expect([clip.share, clip.nextShare, clip.nextSec]).toEqual([1, 1, rifleJamClip.pullFromSec]);
+    run2(animator, jammed, 1.5);
+    expect(clip.share).toBe(0);
+  });
+
+  it('after the last tap a shot, a sprint or an interruption cuts the way back short, without a jump', () => {
+    const cuts: ((animator: ViewmodelAnimator) => Partial<AnimatorInput>)[] = [
+      (animator) => (animator.fired('rifle'), {}),
+      () => ({ sprinting: true }),
+      (animator) => (animator.interrupted(), {}),
+    ];
+    for (const cut of cuts) {
+      const animator = new ViewmodelAnimator();
+      const clip = animator.pose.reloadClip;
+      animator.racked(0, true);
+      run2(animator, idleInput, 0.4);
+      expect(clip.share).toBe(1);
+      const input = { ...idleInput, ...cut(animator) };
+      animator.update(dtSec, input);
+      expect(clip.share).toBeGreaterThan(0.7);
+      run2(animator, input, 0.2);
+      expect(clip.share).toBe(0);
+    }
   });
 
   it('the knife never shows a jam', () => {
@@ -440,7 +510,7 @@ describe('infinite ammo (a dev testing aid)', () => {
     gun.infiniteAmmo = true;
     const before = gun.magazines.totalRounds;
     gun.update(dtSec, trigger); // jams
-    for (let i = 0; i < 4; i++) gun.update(dtSec, tap); // cleared: the stuck round is thrown out
+    clearJam(gun); // cleared: the stuck round is thrown out
     expect(seen.cleared).toBe(1);
     expect(gun.magazines.totalRounds).toBe(before);
     const heatBefore = gun.heat;
@@ -477,9 +547,9 @@ describe('the barrel stays hot while jammed and goes cold when the jam is cleare
     expect(hot).toBeGreaterThan(89); // still hot (it cooled a hair on the tick the jam happened)
     run(gun, idle, 10); // jammed for a long time: no cooling meanwhile
     expect(gun.heat).toBe(hot);
-    for (let i = 0; i < config.jamClearTaps - 1; i++) gun.update(dtSec, tap);
+    clearJam(gun, config.jamClearTaps - 1);
     expect(gun.heat).toBe(hot); // still hot until the last tap
-    gun.update(dtSec, tap);
+    clearJam(gun, 1);
     expect(gun.jammed).toBe(false);
     expect(gun.heat).toBe(0);
   });

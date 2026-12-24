@@ -27,6 +27,11 @@ export const pistolConfigDefaults = {
   jamFreeRounds: 5,
   jamFreeAfterClearSec: 10,
   jamClearTaps: 2,
+  // Taps count at once until it has an animation (7c.4).
+  jamReachSec: 0,
+  jamPullSec: 0,
+  jamBackSec: 0,
+  jamHandStaysSec: 0,
 
   // Aiming down sights. About 1.1 degrees of scatter from the hip, about 0.1 when aimed.
   hipSpreadRad: 0.019,

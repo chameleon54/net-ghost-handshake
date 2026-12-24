@@ -1,5 +1,5 @@
-// Rook's hands on the rifle (7c.1 and 7c.1b, decisions 314 and 315). The hold, the aim and the reload are finished clips; what
-// the clips lack (checking the magazine, clearing a jam, inspecting) is the left hand moved by code to the grips below.
+// Rook's hands on the rifle (7c.1 and 7c.1b, decisions 314 and 315). The hold, the aim and the reload are finished clips; checking
+// the magazine and clearing a jam use parts of the reload clip (7c.3), and inspecting moves the left hand by code to the grip below.
 
 export type Vec = readonly [number, number, number];
 
@@ -26,14 +26,6 @@ export interface Grip {
 }
 
 export const rifleGrips = {
-  /** The left hand round the magazine. */
-  magazine: {
-    atM: [-0.03, 0.03, -0.2],
-    fingers: [0, 0.2, -1],
-    palm: [1, 0, 0],
-    pose: { index: [65, 80], middle: [68, 85], ring: [70, 85], pinky: [72, 85], thumb: [35, -10, 10] },
-    swingM: [-0.03, -0.03, 0],
-  },
   /** The left hand at the charging handle, behind the rear sight. */
   handle: {
     atM: [-0.055, 0.18, -0.03],
@@ -98,4 +90,41 @@ export const rifleReloadClip = {
   handlePulledSec: 2.27,
   handleReleasedSec: 2.6,
   emptyLengthSec: 3.33,
+} as const;
+
+/**
+ * Checking the magazine (7c.3): the reload clip takes it out, code lifts it to the eyes in the same hand, and the clip puts
+ * it back in. The clip slows down from `slowFromSec` to stand still at `outSec`, while the lift takes over.
+ */
+export const rifleCheckClip = {
+  slowFromSec: 0.6,
+  outSec: 0.68,
+  /** The magazine is at the eyes: where the check waits while R is held. */
+  heldAtSec: 1.05,
+  lowerSec: 0.42,
+  /** From here the clip pushes it in, and goes back to the hold like a reload. */
+  inFromSec: 1.42,
+  /** Broken off, the magazine goes back in this time. */
+  breakOffSec: 0.2,
+} as const;
+export const rifleCheckLengthSec = rifleCheckClip.heldAtSec + rifleCheckClip.lowerSec + rifleReloadClip.lengthSec - rifleCheckClip.inFromSec;
+
+/** Where the magazine is held up, from the eyes (x right, y up, z toward the player), and how it is turned. */
+export const rifleCheckHeld = { atM: [-0.06, 0, -0.32], pitchDeg: 65, yawDeg: 15, rollDeg: 0 } as const;
+
+/** Clearing a jam (7c.3): each tap of R is the reload clip's pull of the charging handle, without its still moment half way. */
+export const rifleJamClip = {
+  /** The hand comes from the hold to the handle: only when it is not there yet. */
+  reachFromSec: 2.08,
+  pullFromSec: 2.23,
+  /** Pulled back; the clip stands still until `letGoSec`. */
+  pulledSec: 2.4,
+  letGoSec: 2.57,
+  /** The bolt is home. After the last tap the jam is cleared here, and the clip runs on to the hold. */
+  homeSec: 2.68,
+  /** Back to the handle for the next tap. */
+  backSec: 0.17,
+  /** With no new tap the hand waits at the handle this long, then goes back to the hold. */
+  waitSec: 1,
+  leaveSec: 0.25,
 } as const;

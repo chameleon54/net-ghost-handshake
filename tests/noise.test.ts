@@ -98,7 +98,7 @@ describe('NoiseReporter', () => {
     events.emit('weapon:reload-started', { weapon: 'rifle', durationSec: 1.8, rackShare: 0 });
     events.emit('weapon:jammed', { weapon: 'rifle' });
     events.emit('weapon:jam-click', { weapon: 'rifle' });
-    events.emit('weapon:rack', { weapon: 'rifle', tap: 1, taps: 4 });
+    events.emit('weapon:rack', { weapon: 'rifle', tap: 1, taps: 4, reachSec: 0 });
     expect(noises.map((n) => [n.kind, n.radiusM])).toEqual([
       ['empty-click', noiseConfig.emptyClickM],
       ['reload', noiseConfig.reloadM],

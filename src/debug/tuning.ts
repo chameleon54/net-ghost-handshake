@@ -274,7 +274,7 @@ export const pistolFolders: Folder<PistolKey>[] = [
 ];
 
 /** Pistol config values that are deliberately not on the panel: they are read once when the game starts. */
-export const pistolKeysNotOnPanel: readonly PistolKey[] = ['magazineRounds', 'startingMagazines'];
+export const pistolKeysNotOnPanel: readonly PistolKey[] = ['magazineRounds', 'startingMagazines', 'jamReachSec', 'jamPullSec', 'jamBackSec', 'jamHandStaysSec']; // the jam's times are the animation's
 
 /** Weapon animation numbers. Slow motion is not here: it has its own slider next to the preview buttons. */
 export const viewmodelFolders: Folder<ViewmodelKey>[] = [
@@ -326,7 +326,7 @@ export const viewmodelFolders: Folder<ViewmodelKey>[] = [
   {
     title: 'Jam rack and smoke',
     sliders: [
-      { key: 'rackTapSec', label: 'Rack per tap (s)', min: 0.05, max: 0.6, step: 0.01 },
+      { key: 'rackTapSec', label: 'Pistol: rack per tap (s)', min: 0.05, max: 0.6, step: 0.01 },
       { key: 'jammedSlideShare', label: 'Jammed slide position (share)', min: 0, max: 1, step: 0.05 },
       { key: 'smokeEverySecAtStart', label: 'Smoke: puff every (s), just warm', min: 0.05, max: 2, step: 0.05 },
       { key: 'smokeEverySecAtMaxHeat', label: 'Smoke: puff every (s), at 100 heat', min: 0.02, max: 1, step: 0.01 },
@@ -831,7 +831,7 @@ export const standInKeysNotOnPanel: readonly StandInKey[] = [
 ];
 
 /** Rifle config values that are deliberately not on the panel: they are read once when the game starts. */
-export const rifleKeysNotOnPanel: readonly RifleKey[] = ['magazineRounds', 'startingMagazines'];
+export const rifleKeysNotOnPanel: readonly RifleKey[] = ['magazineRounds', 'startingMagazines', 'jamReachSec', 'jamPullSec', 'jamBackSec', 'jamHandStaysSec']; // the jam's times are the animation's
 
 /** Player config values that are deliberately not on the panel, and why. A test makes sure nothing else is missing. */
 export const playerKeysNotOnPanel: readonly PlayerKey[] = [

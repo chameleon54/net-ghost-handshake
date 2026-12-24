@@ -1,7 +1,7 @@
 import type { GunConfig } from '../config/gun';
 import type { EventBus } from '../core/events';
 import type { GunId, WeaponEvents } from './events';
-import { checkHoldProgress } from './checkTiming';
+import { checkMoments } from './checkTiming';
 import { addJamRisk, heatMax, jamChance } from './jam';
 import { checkMagazines } from './magazineFeel';
 import { Magazines } from './magazines';
@@ -48,6 +48,12 @@ export class Gun {
   private sinceClearSec = Infinity;
   private isJammed = false;
   private clearTapsDone = 0;
+  /** The tap being carried out: how long it has been going, or null. */
+  private tapSec: number | null = null;
+  private tapReachSec = 0;
+  /** R was tapped once more before the last tap was done. */
+  private tapWaiting = false;
+  private sinceTapSec = Infinity;
 
   constructor(
     private readonly events: EventBus<WeaponEvents>,
@@ -76,6 +82,7 @@ export class Gun {
     this.sinceClearSec = Infinity;
     this.isJammed = false;
     this.clearTapsDone = 0;
+    this.stopTap();
   }
 
   get reloading(): boolean {
@@ -118,9 +125,10 @@ export class Gun {
 
   /** Switching away (or any other interruption) stops a reload or a check, and forgets taps already made on a jam. */
   interrupt(): void {
-    if (this.reloading || this.checking) this.events.emit('weapon:interrupted', { weapon: this.id });
+    if (this.reloading || this.checking || this.tapSec !== null) this.events.emit('weapon:interrupted', { weapon: this.id });
     this.reloadLeftSec = 0;
     this.checkLeftSec = 0;
+    this.stopTap();
     this.clearTapsDone = 0; // the jam itself stays: it must be cleared, from the first tap again
   }
 
@@ -141,7 +149,7 @@ export class Gun {
     if (!input.triggerHeld) this.clickedThisPull = false;
 
     if (this.isJammed) {
-      this.updateJammed(input);
+      this.updateJammed(dtSec, input);
       return;
     }
 
@@ -164,9 +172,10 @@ export class Gun {
       }
       this.checkLeftSec -= dtSec;
       // Once the magazine is up, it stays there for as long as R is held; letting go puts it back.
-      const atTop = this.checkProgress >= checkHoldProgress - checkProgressSlack;
+      const heldAt = checkMoments[this.id].held;
+      const atTop = this.checkProgress >= heldAt - checkProgressSlack;
       const holding = atTop && input.reloadHeld === true;
-      if (holding) this.checkLeftSec = this.checkTotalSec * (1 - checkHoldProgress);
+      if (holding) this.checkLeftSec = this.checkTotalSec * (1 - heldAt);
       if (atTop && !this.checkReported) {
         this.checkReported = true;
         this.events.emit('weapon:magazine-checked', { check: checkMagazines(this.magazines) });
@@ -226,23 +235,65 @@ export class Gun {
     this.events.emit('weapon:fired', { weapon: this.id, heat: this.heat });
   }
 
-  /** While jammed: the trigger only clicks; each separate tap of R is one rack, and the last one clears the jam. */
-  private updateJammed(input: GunInput): void {
+  /**
+   * While jammed: the trigger only clicks; each separate tap of R is one pull of the handle, and the last one clears the jam
+   * when the bolt is home. A tap made during a pull waits for its end (one, not more).
+   */
+  private updateJammed(dtSec: number, input: GunInput): void {
     const wantsShot = this.automatic ? input.triggerHeld : input.triggerPressed;
     if (wantsShot && input.canFire && !this.clickedThisPull) {
       this.clickedThisPull = true;
       this.events.emit('weapon:jam-click', { weapon: this.id });
     }
-    if (!input.reloadPressed || !input.canFire) return; // a hold (the magazine check) does nothing while jammed
-    this.clearTapsDone += 1;
-    this.events.emit('weapon:rack', { weapon: this.id, tap: this.clearTapsDone, taps: this.config.jamClearTaps });
-    if (this.clearTapsDone >= this.config.jamClearTaps) {
-      if (!this.infiniteAmmo) this.magazines.takeRound(); // the stuck round is thrown out: it is lost
-      this.isJammed = false;
-      this.heat = 0; // the last tap lets the barrel go cold: the smoke stops
-      this.clearTapsDone = 0;
-      this.sinceClearSec = 0;
-      this.events.emit('weapon:jam-cleared', { weapon: this.id });
+    if (!input.canFire) {
+      // Sprinting or climbing takes the hand away. A pull that was finished still counts.
+      if (this.tapSec !== null) {
+        if (this.tapSec >= this.tapReachSec + this.config.jamPullSec) this.clearTapsDone += 1;
+        this.events.emit('weapon:interrupted', { weapon: this.id });
+      }
+      this.stopTap();
+      return;
     }
+    if (input.reloadPressed) { // a hold (the magazine check) does nothing while jammed
+      if (this.tapSec === null) this.startTap();
+      else this.tapWaiting = true;
+    }
+    if (this.tapSec === null) {
+      this.sinceTapSec += dtSec;
+      return;
+    }
+    this.tapSec += dtSec;
+    const homeSec = this.tapReachSec + this.config.jamPullSec;
+    if (this.clearTapsDone + 1 >= this.config.jamClearTaps) {
+      if (this.tapSec >= homeSec) this.clearJam();
+    } else if (this.tapSec >= homeSec + this.config.jamBackSec) {
+      this.clearTapsDone += 1;
+      const again = this.tapWaiting;
+      this.stopTap();
+      this.sinceTapSec = 0;
+      if (again) this.startTap();
+    }
+  }
+
+  private startTap(): void {
+    this.tapSec = 0;
+    this.tapReachSec = this.sinceTapSec < this.config.jamHandStaysSec ? 0 : this.config.jamReachSec;
+    this.events.emit('weapon:rack', { weapon: this.id, tap: this.clearTapsDone + 1, taps: this.config.jamClearTaps, reachSec: this.tapReachSec });
+  }
+
+  private stopTap(): void {
+    this.tapSec = null;
+    this.tapWaiting = false;
+    this.sinceTapSec = Infinity;
+  }
+
+  private clearJam(): void {
+    if (!this.infiniteAmmo) this.magazines.takeRound(); // the stuck round is thrown out: it is lost
+    this.isJammed = false;
+    this.heat = 0; // the last tap lets the barrel go cold: the smoke stops
+    this.clearTapsDone = 0;
+    this.stopTap();
+    this.sinceClearSec = 0;
+    this.events.emit('weapon:jam-cleared', { weapon: this.id });
   }
 }

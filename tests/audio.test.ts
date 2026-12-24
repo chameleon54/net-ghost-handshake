@@ -148,8 +148,8 @@ describe('WeaponSounds', () => {
 
   it('each tap that clears a jam has its own sound, and the last is the ejection (rifle four taps, pistol two)', () => {
     const { events, player } = setup();
-    for (let tap = 1; tap <= 4; tap++) events.emit('weapon:rack', { weapon: 'rifle', tap, taps: 4 });
-    for (let tap = 1; tap <= 2; tap++) events.emit('weapon:rack', { weapon: 'pistol', tap, taps: 2 });
+    for (let tap = 1; tap <= 4; tap++) events.emit('weapon:rack', { weapon: 'rifle', tap, taps: 4, reachSec: 0 });
+    for (let tap = 1; tap <= 2; tap++) events.emit('weapon:rack', { weapon: 'pistol', tap, taps: 2, reachSec: 0 });
     expect(player.names).toEqual(['rack-tap-1', 'rack-tap-2', 'rack-tap-3', 'rack-final', 'rack-tap-1', 'rack-final']);
   });
 

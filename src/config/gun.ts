@@ -40,6 +40,12 @@ export interface GunConfig {
   jamFreeAfterClearSec: number;
   /** Separate taps of R needed to clear a jam. */
   jamClearTaps: number;
+  /** What one tap takes: the hand to the handle (when it is not there), the pull until the bolt is home, and back for the next tap. */
+  jamReachSec: number;
+  jamPullSec: number;
+  jamBackSec: number;
+  /** Without a new tap for this long, the hand has left the handle. */
+  jamHandStaysSec: number;
   /** Bullet scatter (half-angle of a cone) when not aiming, and when fully aimed down sights. */
   hipSpreadRad: number;
   aimedSpreadRad: number;

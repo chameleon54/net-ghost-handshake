@@ -8,7 +8,7 @@ import { Gun } from '../src/weapons/gun';
 import { Knife } from '../src/weapons/knife';
 import { ViewmodelAnimator, type AnimatorInput } from '../src/weapons/viewmodel/animator';
 import { Spring } from '../src/weapons/viewmodel/spring';
-import { easeOutBack, reloadClipPose, reloadPose, restingReload, segment, smooth, type ReloadPose } from '../src/weapons/viewmodel/timeline';
+import { easeOutBack, reloadClipPose, reloadPose, restingClip, restingReload, segment, smooth, type ReloadPose } from '../src/weapons/viewmodel/timeline';
 import { rifleHandlingClips, rifleReloadClip } from '../src/config/hands';
 import { WeaponSet } from '../src/weapons/weaponSet';
 
@@ -114,7 +114,7 @@ describe('reloadPose', () => {
 
 describe('reloadClipPose (the rifle\'s reload clip at its own speed)', () => {
   const { lengthSec, emptyLengthSec, magazineInSec } = rifleReloadClip;
-  const at = (progress: number, rackShare: number) => reloadClipPose(progress, rackShare, { timeSec: 0, share: 0 });
+  const at = (progress: number, rackShare: number) => reloadClipPose(progress, rackShare, restingClip());
 
   it('starts and ends on the usual hold', () => {
     for (const rackShare of [0, 0.37]) for (const progress of [0, 1]) expect(at(progress, rackShare).share).toBeCloseTo(0);

@@ -172,7 +172,8 @@ describe('ViewmodelAnimator, stage B', () => {
 
   it('checking the magazine lifts it up and toward the camera, tipped to face it, and puts it back', () => {
     const animator = new ViewmodelAnimator();
-    animator.update(dtSec, { ...idle, checkProgress: 0.6 });
+    const pistol: AnimatorInput = { ...idle, weapon: 'pistol' };
+    animator.update(dtSec, { ...pistol, checkProgress: 0.6 });
     expect(animator.pose.magY).toBeCloseTo(viewmodelConfigDefaults.checkLiftUpM, 2);
     expect(animator.pose.magX).toBeCloseTo(-viewmodelConfigDefaults.checkLiftSideM, 2);
     expect(animator.pose.magZ).toBeCloseTo(viewmodelConfigDefaults.checkLiftTowardM, 2);
@@ -181,7 +182,7 @@ describe('ViewmodelAnimator, stage B', () => {
     expect(animator.pose.handZ).toBeGreaterThan(0.05);
     for (let i = 0; i < 30; i++) {
       const before = animator.pose.magZ;
-      animator.update(dtSec, { ...idle, checkProgress: null }); // broken off: it goes back quickly, without a jump
+      animator.update(dtSec, { ...pistol, checkProgress: null }); // broken off: it goes back quickly, without a jump
       expect(Math.abs(animator.pose.magZ - before)).toBeLessThan(0.06);
     }
     expect([animator.pose.magX, animator.pose.magY, animator.pose.magZ, animator.pose.magPitchRad, animator.pose.magRollRad]).toEqual([0, 0, 0, 0, 0]);

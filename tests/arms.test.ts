@@ -52,7 +52,7 @@ describe('the arms model', async () => {
   };
   const names = ['index_03_l', 'middle_03_l', 'ring_03_l', 'pinky_03_l', 'thumb_03_l'];
   const arm = ['upperArm_l', 'lowerArm_l', 'hand_l'];
-  const grip = { ...rifleGrips.magazine, atM: [-0.1, -0.2, -0.45], fingers: [0.3, 0.2, -1], palm: [0, 1, 0.2] } as const;
+  const grip = { ...rifleGrips.handle, atM: [-0.1, -0.2, -0.45], fingers: [0.3, 0.2, -1], palm: [0, 1, 0.2] } as const;
   const space = new THREE.Object3D();
   const point = gripPoint(space, grip);
   space.updateMatrixWorld(true);
@@ -115,6 +115,22 @@ describe('the reload clips', async () => {
     expect(bolt.position.z - boltAt.z).toBeGreaterThan(viewmodelConfigDefaults.rifleBoltBackM);
     at(rifleReloadClip.emptyLengthSec);
     expect(handle.position.distanceTo(handleAt)).toBeLessThan(0.005);
+  });
+
+  it('the hand goes along when code lifts the magazine it holds', () => {
+    at(rifleReloadClip.newMagazineSec);
+    arms.root.updateMatrixWorld(true);
+    const part = new THREE.Object3D();
+    part.position.copy(arms.palmAt());
+    part.updateMatrixWorld(true);
+    const grip = new THREE.Object3D();
+    part.add(grip);
+    arms.holdPart(part, grip);
+    part.position.y += 0.2;
+    part.rotation.x = 0.5;
+    part.updateMatrixWorld(true);
+    arms.reach(grip, 1, { swingM: [0, 0, 0] });
+    expect(arms.palmAt().distanceTo(grip.getWorldPosition(v(0, 0, 0)))).toBeLessThan(0.002);
   });
 
   it('a shot throws the bolt back and brings it home', () => {

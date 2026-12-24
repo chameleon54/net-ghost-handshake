@@ -1,5 +1,5 @@
-import { rifleReloadClip as clip } from '../../config/hands';
-import { checkHoldProgress } from '../checkTiming';
+import { rifleCheckClip as checkClip, rifleCheckLengthSec, rifleJamClip as jamClip, rifleReloadClip as clip } from '../../config/hands';
+import { checkMoments } from '../checkTiming';
 
 // Pure motion curves for the weapon animations. Each takes a progress number and gives positions; no drawing code,
 // so they can be tested. Progress goes from 0 (start) to 1 (end); the curves start and end at rest so nothing pops.
@@ -11,6 +11,9 @@ export const segment = (t: number, start: number, end: number): number => clamp0
 
 /** Smooth start and end. */
 export const smooth = (t: number): number => t * t * (3 - 2 * t);
+
+/** Gentler still at both ends. */
+const smoother = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
 
 /** Speeds up as it goes, like something falling. */
 export const easeIn = (t: number): number => t * t;
@@ -100,7 +103,14 @@ export function reloadPose(progress: number, shape: ReloadShape, out: ReloadPose
 export interface ReloadClipPose {
   timeSec: number;
   share: number;
+  /** A second moment of the clip, and how far the hands have gone over to it (0 to 1). */
+  nextSec: number;
+  nextShare: number;
+  /** How far the magazine is lifted to the eyes (0 to 1): the check only. */
+  lift: number;
 }
+
+export const restingClip = (): ReloadClipPose => ({ timeSec: 0, share: 0, nextSec: 0, nextShare: 0, lift: 0 });
 
 const clipEaseSec = 0.12; // how long the clip takes to take over from the hold or the aim, and to give it back at its end
 
@@ -114,6 +124,59 @@ export function reloadClipPose(progress: number, rackShare: number, out: ReloadC
   const leaveSec = empty ? lengthSec - clipEaseSec : clip.leaveSec;
   out.timeSec = progress * lengthSec;
   out.share = smooth(segment(out.timeSec, 0, clipEaseSec)) * (1 - smooth(segment(out.timeSec, leaveSec, lengthSec)));
+  out.nextShare = out.lift = 0;
+  return out;
+}
+
+/** Checking the rifle's magazine (7c.3): out with the clip, up to the eyes by code, back down, and in with the clip. */
+export function checkClipPose(progress: number, out: ReloadClipPose): ReloadClipPose {
+  const { slowFromSec, outSec, heldAtSec, lowerSec, inFromSec } = checkClip;
+  const sec = progress * rifleCheckLengthSec;
+  const loweredSec = heldAtSec + lowerSec;
+  if (sec < loweredSec) {
+    // From `slowFromSec` the clip's clock slows down evenly until it stands still at `outSec`.
+    const slowingSec = 2 * (outSec - slowFromSec);
+    const x = Math.min(Math.max(sec - slowFromSec, 0), slowingSec);
+    out.timeSec = Math.min(sec, slowFromSec) + x - (x * x) / (2 * slowingSec);
+    out.share = smooth(segment(sec, 0, clipEaseSec));
+    out.nextSec = inFromSec;
+    out.nextShare = smooth(segment(sec, heldAtSec, loweredSec));
+    out.lift = smoother(segment(sec, slowFromSec, heldAtSec)) * (1 - smoother(segment(sec, heldAtSec, loweredSec)));
+  } else {
+    out.timeSec = inFromSec + sec - loweredSec;
+    out.share = 1 - smooth(segment(out.timeSec, clip.leaveSec, clip.lengthSec));
+    out.nextShare = out.lift = 0;
+  }
+  return out;
+}
+
+/** One tap on a jammed rifle: `sec` since it began, `reachSec` for the hand to get there, `fromShare` how much of the clip showed. */
+export interface JamTap {
+  sec: number;
+  reachSec: number;
+  fromShare: number;
+  last: boolean;
+}
+
+/** Clearing a jam (7c.3): the clip's pull of the handle; then back to the handle to wait, or after the last tap on to the hold. */
+export function jamClipPose({ sec, reachSec, fromShare, last }: JamTap, out: ReloadClipPose): ReloadClipPose {
+  const { pullFromSec, pulledSec, letGoSec, homeSec, backSec, waitSec, leaveSec } = jamClip;
+  const pullSec = sec - reachSec;
+  const stillAtSec = pulledSec - pullFromSec;
+  const afterSec = pullSec - stillAtSec - (homeSec - letGoSec); // since the bolt was home
+  out.share = fromShare + (1 - fromShare) * smooth(segment(sec, 0, clipEaseSec));
+  out.nextShare = out.lift = 0;
+  if (pullSec < stillAtSec) out.timeSec = pullFromSec + pullSec;
+  else if (afterSec < 0) out.timeSec = homeSec + afterSec;
+  else if (last) {
+    out.timeSec = homeSec + afterSec;
+    out.share = 1 - smooth(segment(out.timeSec, clip.emptyLengthSec - clipEaseSec, clip.emptyLengthSec));
+  } else {
+    out.timeSec = homeSec;
+    out.nextSec = pullFromSec;
+    out.nextShare = smooth(segment(afterSec, 0, backSec));
+    out.share = 1 - smooth(segment(afterSec, backSec + waitSec, backSec + waitSec + leaveSec));
+  }
   return out;
 }
 
@@ -210,9 +273,8 @@ export interface CheckShape {
 }
 
 // The check's stages overlap, so the magazine never stops between them: it only stands still at the start, while held
-// up (at `checkHoldProgress`, where the gun rules freeze the check while R is down), and when seated. Each stage uses
+// up (at `checkMoments`' `held`, where the gun rules freeze the check while R is down), and when seated. Each stage uses
 // smootherstep, which is gentler at both ends than smoothstep.
-const smoother = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
 const checkHandReachEnd = 0.2;
 const checkHandReleaseFrom = 0.9;
 const checkSlideOutFrom = 0.1;
@@ -223,13 +285,13 @@ const checkSeatFrom = 0.7;
 const checkSeatTo = 0.95;
 
 /**
- * Checking the magazine: the off hand reaches back and grabs it, it slides out of the well and, before it has stopped, is
+ * Checking the pistol's magazine: the off hand reaches back and grabs it, it slides out of the well and, before it has stopped, is
  * lifted up and to the left and tipped toward the camera. It stays there (the gun rules hold the progress at
- * `checkHoldProgress` while R is down), then it is lowered, tipped back, put into the well and pushed home in one flowing
+ * `checkMoments.pistol.held` while R is down), then it is lowered, tipped back, put into the well and pushed home in one flowing
  * move. The hand carries it. Starts and ends at rest.
  */
 export function checkPose(progress: number, shape: CheckShape, out: ReloadPose): void {
-  const hold = checkHoldProgress;
+  const hold = checkMoments.pistol.held;
   const reach = smoother(segment(progress, 0, checkHandReachEnd)) * (1 - smoother(segment(progress, checkHandReleaseFrom, 1)));
   const slidOut = smoother(segment(progress, checkSlideOutFrom, checkSlideOutTo)) * (1 - smoother(segment(progress, checkSeatFrom, checkSeatTo)));
   const lift = smoother(segment(progress, checkLiftFrom, hold)) * (1 - smoother(segment(progress, hold, checkLowerTo)));

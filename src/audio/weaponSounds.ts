@@ -2,7 +2,7 @@ import { reloadMoments } from '../weapons/reloadTiming';
 import { audioConfig } from '../config/audio';
 import { exposureConfig } from '../config/exposure';
 import type { EventBus } from '../core/events';
-import { checkHoldProgress } from '../weapons/checkTiming';
+import { checkMoments } from '../weapons/checkTiming';
 import type { WeaponEvents, WeaponId } from '../weapons/events';
 import type { SoundName } from './recipes';
 import type { SoundPlayer } from './soundPlayer';
@@ -10,8 +10,6 @@ import type { Rng } from './synth';
 
 // Where each part of an animation happens, as a share of its length. They match the animations in
 // weapons/viewmodel/timeline.ts, so a magazine is heard leaving when it is seen leaving.
-const checkMagOutAt = 0.22; // the magazine leaves the well (timeline.ts: slides out from 0.15 to 0.3)
-const checkMagInAt = 0.9; // and is pushed home (back in from 0.7 to 0.95)
 const inspectChamberPullAt = 0.66;
 const inspectChamberReleaseAt = 0.8;
 const knifeInspectWhooshAt = 0.3;
@@ -75,10 +73,11 @@ export class WeaponSounds {
     events.on('weapon:empty-click', () => this.play('dry-click'));
     events.on('weapon:jammed', () => this.play('jam-clunk'));
     events.on('weapon:jam-click', () => this.play('jam-click'));
-    events.on('weapon:rack', ({ tap, taps }) => {
+    events.on('weapon:rack', ({ tap, taps, reachSec }) => {
       this.cancel('inspect');
       const own = tap < taps ? (`rack-tap-${Math.min(tap, distinctRackSounds)}` as SoundName) : 'rack-final';
-      this.play(own);
+      if (reachSec > 0) this.later(reachSec, 'reload', () => this.play(own));
+      else this.play(own);
     });
     events.on('weapon:reload-started', ({ weapon, durationSec, rackShare }) => {
       this.cancelAll();
@@ -91,13 +90,14 @@ export class WeaponSounds {
         this.later(at.rackReleaseSec, 'reload', () => this.play('slide-release'));
       }
     });
-    events.on('weapon:check-started', ({ durationSec }) => {
+    events.on('weapon:check-started', ({ weapon, durationSec }) => {
       this.cancelAll();
-      this.later(durationSec * checkMagOutAt, 'check', () => this.play('check-out'));
+      this.later(durationSec * checkMoments[weapon].out, 'check', () => this.play('check-out'));
     });
     // The put-back begins when R is let go (or the check ran through): the magazine is pushed home near its end.
-    events.on('weapon:check-returning', ({ remainingSec }) => {
-      this.later(remainingSec * ((checkMagInAt - checkHoldProgress) / (1 - checkHoldProgress)), 'check', () => this.play('check-in'));
+    events.on('weapon:check-returning', ({ weapon, remainingSec }) => {
+      const at = checkMoments[weapon];
+      this.later(remainingSec * ((at.in - at.held) / (1 - at.held)), 'check', () => this.play('check-in'));
     });
     events.on('weapon:inspect-started', ({ weapon, durationSec }) => {
       this.cancel('inspect');

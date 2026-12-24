@@ -64,7 +64,7 @@ export type WeaponEvents = {
   /** The trigger was pulled on a jammed gun: a dead click. */
   'weapon:jam-click': { weapon: GunId };
   /** One fast rack while clearing a jam: `tap` of `taps` done. */
-  'weapon:rack': { weapon: GunId; tap: number; taps: number };
+  'weapon:rack': { weapon: GunId; tap: number; taps: number; /** The hand first has to reach the handle. */ reachSec: number };
   /** The last tap: the stuck round is thrown out and the gun is ready. */
   'weapon:jam-cleared': { weapon: GunId };
   /** The player looked at the magazine in the gun and the spares and judged how full each is (rough words, never numbers). */
