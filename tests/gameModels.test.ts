@@ -10,6 +10,10 @@ import { glbFacts } from './glbFacts';
 const files = import.meta.glob<string>('../src/assets/models/*.glb', { eager: true, query: '?inline', import: 'default' });
 const bytesOf = (dataUrl: string) => Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (char) => char.charCodeAt(0));
 const models = Object.entries(files).map(([path, dataUrl]) => ({ file: path.split('/').pop()!, bytes: bytesOf(dataUrl) }));
+// Rook's arms and the guns in hand (7c.1): drawn once each, up close, so they may have more triangles than a prop.
+const viewFiles = import.meta.glob<string>('../src/assets/viewmodel/*.glb', { eager: true, query: '?inline', import: 'default' });
+const viewModels = Object.entries(viewFiles).map(([path, dataUrl]) => ({ file: path.split('/').pop()!, bytes: bytesOf(dataUrl) }));
+const viewTriangleBudget = 10_000;
 const pictureFiles = import.meta.glob<string>('../src/assets/textures/*', { eager: true, query: '?inline', import: 'default' });
 const pictures = Object.entries(pictureFiles).map(([path, dataUrl]) => ({ file: path.split('/').pop()!, bytes: bytesOf(dataUrl) }));
 
@@ -31,7 +35,7 @@ function webpPx(bytes: Uint8Array): number {
 
 describe('the game model files', () => {
   it(`together stay under ${levelModelsBudgetBytes / 1e6} MB`, () => {
-    expect(models.reduce((sum, model) => sum + model.bytes.length, 0)).toBeLessThan(levelModelsBudgetBytes);
+    expect([...models, ...viewModels].reduce((sum, model) => sum + model.bytes.length, 0)).toBeLessThan(levelModelsBudgetBytes);
   });
 
   for (const { file, bytes } of models) {
@@ -43,6 +47,20 @@ describe('the game model files', () => {
       expect(facts.otherImages, 'pictures must be PNG inside the file (or checked by hand and this test widened)').toEqual([]);
       for (const px of facts.texturePx) expect(px).toBeLessThanOrEqual(maxTexturePx);
       for (const name of facts.sharedMaps) expect(pictures.some((picture) => picture.file === `${name}.webp`), `${file} needs ${name}.webp in src/assets/textures/`).toBe(true);
+    });
+  }
+});
+
+describe('the hands and the guns in hand', () => {
+  for (const { file, bytes } of viewModels) {
+    it(`${file}: named, credited, under the triangle budget, its pictures shared`, () => {
+      expect(/^view-[a-z0-9-]+\.glb$/.test(file), 'named view-<name>.glb').toBe(true);
+      expect(credits.includes(file), `${file} needs a line in CREDITS.md`).toBe(true);
+      const facts = glbFacts(bytes);
+      expect(facts.triangles).toBeLessThan(viewTriangleBudget);
+      expect([...facts.texturePx, ...facts.otherImages], 'no pictures inside the file').toEqual([]);
+      expect(facts.sharedMaps.length).toBeGreaterThan(0);
+      for (const name of facts.sharedMaps) expect(pictures.some((picture) => picture.file === `${name}.webp`), `${file} needs ${name}.webp`).toBe(true);
     });
   }
 });
@@ -78,7 +96,7 @@ describe('the shared pictures', () => {
           (def.files && ['color', 'normal', 'orm'].some((kind) => name === `tex-${def.files!.name}-${kind}`)) ||
           (def.surface && ['normal', 'orm'].some((kind) => name === `tex-${def.surface!.name}-${kind}`)),
       );
-      expect(byMaterial || models.some((model) => glbFacts(model.bytes).sharedMaps.includes(name)), 'no model or material uses it: delete it').toBe(true);
+      expect(byMaterial || [...models, ...viewModels].some((model) => glbFacts(model.bytes).sharedMaps.includes(name)), 'no model or material uses it: delete it').toBe(true);
     });
   }
 });

@@ -42,10 +42,22 @@ export interface ReloadPose {
   handY: number;
   handZ: number;
   magY: number;
+  /** The magazine's sideways and forward offsets and its lean, when a hand carries it. */
+  magX: number;
+  magZ: number;
+  magPitchRad: number;
+  magRollRad: number;
   magVisible: boolean;
+  /** 0 to 1: how far the off hand is from its usual hold (0) to holding the magazine (1). For real hands (7c.1). */
+  onMagazine: number;
   /** 0 to 1: how far the gun is tilted to show the magazine well. */
   tilt: number;
 }
+
+/** A reload pose with nothing moved, to fill in. */
+export const restingReload = (): ReloadPose => ({
+  handX: 0, handY: 0, handZ: 0, magX: 0, magY: 0, magZ: 0, magPitchRad: 0, magRollRad: 0, magVisible: true, onMagazine: 0, tilt: 0,
+});
 
 // Where each stage of a reload ends, as a share of the whole reload time.
 const reachEnd = 0.15;
@@ -57,7 +69,7 @@ const handSideM = 0.06; // the hand swings out to the side while it dips
 const handLiftM = 0.02; // the hand sits a touch below the magazine well while reaching it
 const seatPushM = 0.015; // the magazine is pushed in this much further than it rests, as it clicks in
 
-export function reloadPose(progress: number, shape: ReloadShape, out: ReloadPose): void {
+export function reloadPose(progress: number, shape: ReloadShape, out: ReloadPose): ReloadPose {
   const reach = smooth(segment(progress, 0, reachEnd));
   const drop = easeIn(segment(progress, reachEnd, dropEnd));
   const dip = smooth(segment(progress, dropEnd, dipEnd));
@@ -76,8 +88,49 @@ export function reloadPose(progress: number, shape: ReloadShape, out: ReloadPose
   if (progress < dropEnd) out.magY = -shape.magDropM * drop;
   else out.magY = out.handY + handLiftM * atMag - (shape.magDropM * 0.5) * (1 - carry) - seatPushM * seat * (1 - away);
 
+  out.magX = out.magZ = out.magPitchRad = out.magRollRad = 0;
+  out.onMagazine = atMag;
+
   // The gun tilts to show the well from the start of the reach until just before the end.
   out.tilt = smooth(segment(progress, 0, reachEnd)) * (1 - smooth(segment(progress, carryEnd, 1)));
+  return out;
+}
+
+// The same reload for a gun held by real hands (7c.1): the hand takes the old magazine with it, down out of the picture, and
+// comes back holding a new one. The hand is always on the magazine, so only the magazine's place is worked out here.
+const takeReachEnd = 0.16;
+const takeOutEnd = 0.44;
+const takeBackFrom = 0.5;
+const takeAtWellBy = 0.76;
+const takeSeatedBy = 0.84;
+const takeLetGoFrom = 0.86;
+const straightShare = 0.35; // the magazine leaves and enters the well straight for this much of the way
+const pouchSideM = -0.1; // the pouch is on Rook's left, a little toward him
+const pouchTowardM = 0.12;
+const pouchPitchRad = 0.5;
+const pouchRollRad = -0.35;
+const pullDipShare = 0.1;
+const pushJumpShare = 0.12;
+const waitBelowWellM = 0.012; // it stops just short of home, then is pushed in
+
+export function carriedReloadPose(progress: number, dipM: number, out: ReloadPose): ReloadPose {
+  const down = smooth(segment(progress, takeReachEnd, takeOutEnd)) * (1 - easeOut(segment(progress, takeBackFrom, takeAtWellBy)));
+  const aside = smooth(segment(down, straightShare, 1));
+  const seat = easeIn(segment(progress, takeAtWellBy, takeSeatedBy));
+  const newMagazine = smooth(segment(progress, takeOutEnd, takeBackFrom)); // changed out of sight, so this never shows
+  out.magY = -dipM * down - waitBelowWellM * newMagazine * (1 - seat);
+  out.magX = pouchSideM * aside;
+  out.magZ = pouchTowardM * aside;
+  out.magPitchRad = pouchPitchRad * aside;
+  out.magRollRad = pouchRollRad * aside;
+  out.magVisible = true;
+  out.onMagazine = smooth(segment(progress, 0, takeReachEnd)) * (1 - smooth(segment(progress, takeLetGoFrom, 1)));
+  out.handX = out.handY = out.handZ = 0;
+  // The rifle dips as the old magazine is pulled and jumps as the new one is pushed home, so it is not a statue in between.
+  const pulled = Math.sin(Math.PI * segment(progress, takeReachEnd, takeBackFrom));
+  const pushed = Math.sin(Math.PI * segment(progress, takeAtWellBy, takeLetGoFrom));
+  out.tilt = smooth(segment(progress, 0, takeReachEnd)) * (1 - smooth(segment(progress, takeSeatedBy, 1))) - pullDipShare * pulled + pushJumpShare * pushed;
+  return out;
 }
 
 // ---- Keyframed poses (inspect, knife slash) ----
@@ -172,14 +225,6 @@ export interface CheckShape {
   magRollRad: number;
 }
 
-/** The parts of a check: a reload's fields, plus the magazine's sideways, forward and tilt offsets. */
-export interface CheckPose extends ReloadPose {
-  magX: number;
-  magZ: number;
-  magPitchRad: number;
-  magRollRad: number;
-}
-
 // The check's stages overlap, so the magazine never stops between them: it only stands still at the start, while held
 // up (at `checkHoldProgress`, where the gun rules freeze the check while R is down), and when seated. Each stage uses
 // smootherstep, which is gentler at both ends than smoothstep.
@@ -199,7 +244,7 @@ const checkSeatTo = 0.95;
  * `checkHoldProgress` while R is down), then it is lowered, tipped back, put into the well and pushed home in one flowing
  * move. The hand carries it. Starts and ends at rest.
  */
-export function checkPose(progress: number, shape: CheckShape, out: CheckPose): void {
+export function checkPose(progress: number, shape: CheckShape, out: ReloadPose): void {
   const hold = checkHoldProgress;
   const reach = smoother(segment(progress, 0, checkHandReachEnd)) * (1 - smoother(segment(progress, checkHandReleaseFrom, 1)));
   const slidOut = smoother(segment(progress, checkSlideOutFrom, checkSlideOutTo)) * (1 - smoother(segment(progress, checkSeatFrom, checkSeatTo)));
@@ -211,6 +256,7 @@ export function checkPose(progress: number, shape: CheckShape, out: CheckPose): 
   out.magPitchRad = shape.magTiltRad * lift;
   out.magRollRad = shape.magRollRad * lift;
   out.magVisible = true;
+  out.onMagazine = reach;
   // The hand holds the magazine, wherever it is.
   out.handX = out.magX;
   out.handY = -handLiftM * reach + out.magY;
@@ -224,6 +270,8 @@ export function checkPose(progress: number, shape: CheckShape, out: CheckPose): 
 export interface RackPose {
   /** How far back the slide or bolt is, as a share of its full travel (1 = locked open). */
   slideShare: number;
+  /** 0 to 1: how far the off hand is from its usual hold (0) to the slide or handle (1). */
+  onHandle: number;
   handY: number;
   handZ: number;
 }
@@ -231,6 +279,7 @@ export interface RackPose {
 /** The off hand reaches back, pulls the slide a little further, and lets it snap forward. Starts and ends at rest. */
 export function rackPose(progress: number, handReachM: number, out: RackPose): void {
   const bump = smooth(segment(progress, 0, 0.3)) * (1 - smooth(segment(progress, 0.75, 1)));
+  out.onHandle = bump;
   out.handZ = handReachM * bump;
   out.handY = handLiftM * bump;
   out.slideShare = 1 - smooth(segment(progress, 0.4, 0.6)) + 0.15 * Math.sin(Math.PI * segment(progress, 0.2, 0.45));

@@ -8,7 +8,7 @@ import { Gun } from '../src/weapons/gun';
 import { Knife } from '../src/weapons/knife';
 import { ViewmodelAnimator, type AnimatorInput } from '../src/weapons/viewmodel/animator';
 import { Spring } from '../src/weapons/viewmodel/spring';
-import { easeOutBack, reloadPose, segment, smooth, type ReloadPose } from '../src/weapons/viewmodel/timeline';
+import { carriedReloadPose, easeOutBack, reloadPose, restingReload, segment, smooth, type ReloadPose } from '../src/weapons/viewmodel/timeline';
 import { WeaponSet } from '../src/weapons/weaponSet';
 
 const dtSec = 1 / 60;
@@ -72,7 +72,7 @@ describe('timeline curves', () => {
 describe('reloadPose', () => {
   const shape = { handReachM: 0.26, magDropM: 0.28, handDipM: 0.32 };
   const at = (progress: number): ReloadPose => {
-    const out: ReloadPose = { handX: 0, handY: 0, handZ: 0, magY: 0, magVisible: true, tilt: 0 };
+    const out = restingReload();
     reloadPose(progress, shape, out);
     return out;
   };
@@ -107,6 +107,36 @@ describe('reloadPose', () => {
       expect(Math.abs(pose.handZ - previous.handZ)).toBeLessThan(0.02);
       if (pose.magVisible && previous.magVisible) expect(Math.abs(pose.magY - previous.magY)).toBeLessThan(0.02);
       previous = pose;
+    }
+  });
+});
+
+describe('carriedReloadPose (a gun held by real hands)', () => {
+  const at = (progress: number) => carriedReloadPose(progress, 0.32, restingReload());
+
+  it('starts and ends at rest, with the hand back on the handguard', () => {
+    for (const p of [0, 1]) {
+      const pose = at(p);
+      for (const value of [pose.magX, pose.magY, pose.magZ, pose.magPitchRad, pose.magRollRad, pose.onMagazine, pose.tilt]) expect(value).toBeCloseTo(0);
+    }
+  });
+
+  it('the hand is on the magazine the whole time it is out of the gun', () => {
+    for (let i = 0; i <= 200; i++) {
+      const pose = at(i / 200);
+      if (Math.abs(pose.magY) > 1e-6) expect(pose.onMagazine).toBeCloseTo(1);
+    }
+  });
+
+  it('the old magazine goes down out of the picture, and a new one is home before the hand lets go', () => {
+    expect(at(0.47).magY).toBeLessThan(-0.3);
+    expect(at(0.85).magY).toBeCloseTo(0);
+  });
+
+  it('is smooth: nothing jumps between two neighbouring frames', () => {
+    for (let i = 1; i <= 600; i++) {
+      const [a, b] = [at((i - 1) / 600), at(i / 600)];
+      for (const key of ['magX', 'magY', 'magZ', 'onMagazine', 'tilt'] as const) expect(Math.abs(b[key] - a[key])).toBeLessThan(0.02);
     }
   });
 });
@@ -169,14 +199,14 @@ describe('ViewmodelAnimator', () => {
     expect(animator.pose.pitchRad).toBeCloseTo(0);
   });
 
-  it('follows the reload progress it is given, and hides the magazine mid-reload', () => {
+  it('follows the reload progress it is given, and takes the magazine out of the picture mid-reload', () => {
     const animator = new ViewmodelAnimator();
     animator.update(dtSec, { ...idle, reloadProgress: 0.4 });
-    expect(animator.pose.magVisible).toBe(false);
-    expect(animator.pose.handY).toBeLessThan(-0.1);
+    expect(animator.pose.magY).toBeLessThan(-0.2); // carried down, out of the picture
+    expect(animator.pose.onMagazine).toBeCloseTo(1);
     animator.update(dtSec, { ...idle, reloadProgress: null });
-    expect(animator.pose.magVisible).toBe(true);
-    expect(animator.pose.handY).toBe(0);
+    expect(animator.pose.magY).toBe(0);
+    expect(animator.pose.onMagazine).toBe(0);
   });
 
   it('eases into the sprint pose and back out', () => {
@@ -213,11 +243,11 @@ describe('ViewmodelAnimator', () => {
     let sawMagGone = false;
     for (let i = 0; i < 90; i++) {
       animator.update(dtSec, idle);
-      if (!animator.pose.magVisible) sawMagGone = true;
+      if (animator.pose.magY < -0.3) sawMagGone = true;
     }
     expect(sawMagGone).toBe(true);
-    expect(animator.pose.magVisible).toBe(true);
-    expect(animator.pose.handY).toBe(0);
+    expect(animator.pose.magY).toBe(0);
+    expect(animator.pose.onMagazine).toBe(0);
   });
 
   it('slow motion stretches a preview', () => {
@@ -228,7 +258,7 @@ describe('ViewmodelAnimator', () => {
       animator.playPreview('reload', 1);
       for (let i = 0; i < 60; i++) animator.update(dtSec, idle); // 1 s of real time is only 0.25 s of animation
       animator.update(dtSec, idle);
-      expect(animator.pose.handZ).toBeGreaterThan(0.1); // still early in the reload (reaching)
+      expect(animator.pose.onMagazine).toBeGreaterThan(0.1); // still early in the reload (reaching)
     } finally {
       viewmodelConfig.slowMotionScale = viewmodelConfigDefaults.slowMotionScale;
     }

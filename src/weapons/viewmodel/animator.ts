@@ -3,8 +3,8 @@ import type { GunId } from '../events';
 import type { ViewWeapon } from './models';
 import { Spring } from './spring';
 import {
+  carriedReloadPose,
   checkPose,
-  type CheckPose,
   type CheckShape,
   clamp01,
   easeOutBack,
@@ -15,6 +15,7 @@ import {
   knifeSlashKeys,
   rackPose,
   reloadPose,
+  restingReload,
   sampleKeys,
   segment,
   smooth,
@@ -49,6 +50,9 @@ export interface Pose {
   handX: number;
   handY: number;
   handZ: number;
+  /** For real hands (7c.1): how far the off hand is from its usual hold (0) to the magazine, or to the charging handle (1). */
+  onMagazine: number;
+  onHandle: number;
 }
 
 /** What the game tells the animator each frame. The optional ones default to "nothing is happening". */
@@ -92,6 +96,8 @@ const previewRackShare = 0.2; // how much of an "empty reload" preview is the ra
 const inspectBusyAim = 0.05; // aiming even a little cancels an inspect
 const bobSmoothingPerSec = 10; // how fast the bob fades in and out when starting or stopping
 const notStarted = Infinity;
+/** The guns held by real hands, which carry the magazine out and in (7c.1). The others still drop it. */
+const carriesMagazine: Record<GunId, boolean> = { rifle: true, pistol: false };
 
 /** Eases `value` toward +/- `limit` without ever passing it (nearly unchanged when small). */
 const softLimit = (value: number, limit: number): number => (limit <= 0 ? 0 : limit * Math.tanh(value / limit));
@@ -102,17 +108,17 @@ const softLimit = (value: number, limit: number): number => (limit <= 0 ? 0 : li
 export class ViewmodelAnimator {
   readonly pose: Pose = {
     x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0,
-    magY: 0, magX: 0, magZ: 0, magPitchRad: 0, magRollRad: 0, magVisible: true, slideZ: 0, stuckCasing: false, handX: 0, handY: 0, handZ: 0,
+    magY: 0, magX: 0, magZ: 0, magPitchRad: 0, magRollRad: 0, magVisible: true, slideZ: 0, stuckCasing: false, handX: 0, handY: 0, handZ: 0, onMagazine: 0, onHandle: 0,
   };
 
   private readonly kickBack = new Spring(config.kickFrequencyHz, config.kickDampingRatio);
   private readonly kickUp = new Spring(config.kickFrequencyHz, config.kickDampingRatio);
   private readonly swayYaw = new Spring(config.swayFrequencyHz, config.swayDampingRatio);
   private readonly swayPitch = new Spring(config.swayFrequencyHz, config.swayDampingRatio);
-  private readonly reload: ReloadPose = { handX: 0, handY: 0, handZ: 0, magY: 0, magVisible: true, tilt: 0 };
-  private readonly check: CheckPose = { handX: 0, handY: 0, handZ: 0, magY: 0, magVisible: true, tilt: 0, magX: 0, magZ: 0, magPitchRad: 0, magRollRad: 0 };
+  private readonly swap = restingReload();
+  private readonly check = restingReload();
   private readonly checkShape: CheckShape = { handReachM: 0, magPullM: 0, liftUpM: 0, liftSideM: 0, liftTowardM: 0, magTiltRad: 0, magRollRad: 0 };
-  private readonly rack: RackPose = { slideShare: 0, handY: 0, handZ: 0 };
+  private readonly rack: RackPose = { slideShare: 0, onHandle: 0, handY: 0, handZ: 0 };
   private readonly keyed: Transform = { x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0 };
   private sinceShotSec = notStarted;
   private sinceSwingSec = notStarted;
@@ -224,6 +230,7 @@ export class ViewmodelAnimator {
     pose.handX = pose.handY = pose.handZ = pose.magY = 0;
     pose.magX = pose.magZ = pose.magPitchRad = pose.magRollRad = 0;
     pose.magVisible = true;
+    pose.onMagazine = pose.onHandle = 0;
 
     this.addBobAndSway(dtSec, input, pose);
 
@@ -240,6 +247,7 @@ export class ViewmodelAnimator {
         pose.slideZ = Math.max(pose.slideZ, slideTravelM * bump);
         pose.handZ = rackReachM[gun] * bump;
         pose.handY = 0.02 * bump;
+        pose.onHandle = bump;
       }
     }
 
@@ -250,18 +258,24 @@ export class ViewmodelAnimator {
       reloadShape.handReachM = magazineReachM[gun];
       reloadShape.magDropM = config.magDropM;
       reloadShape.handDipM = config.handDipM;
-      reloadPose(swap, reloadShape, this.reload);
-      pose.handX = this.reload.handX;
-      pose.handY = this.reload.handY;
-      pose.handZ = this.reload.handZ;
-      pose.magY = this.reload.magY;
-      pose.magVisible = this.reload.magVisible;
-      pose.pitchRad += this.reload.tilt * config.reloadTiltRad;
-      pose.rollRad += this.reload.tilt * config.reloadTiltRad;
+      const { tilt } = carriesMagazine[gun] ? carriedReloadPose(swap, config.handDipM, this.swap) : reloadPose(swap, reloadShape, this.swap);
+      this.holdMagazine(pose, this.swap);
+      if (gun === 'rifle') {
+        pose.x += tilt * config.rifleReloadXM;
+        pose.y += tilt * config.rifleReloadYM;
+        pose.z += tilt * config.rifleReloadZM;
+        pose.pitchRad += tilt * config.rifleReloadPitchRad;
+        pose.yawRad += tilt * config.rifleReloadYawRad;
+        pose.rollRad += tilt * config.rifleReloadRollRad;
+      } else {
+        pose.pitchRad += tilt * config.reloadTiltRad;
+        pose.rollRad += tilt * config.reloadTiltRad;
+      }
       if (rackShare > 0 && reloadProgress >= swapEnd) {
         rackPose(clamp01((reloadProgress - swapEnd) / rackShare), rackReachM[gun], this.rack);
         pose.handY = this.rack.handY;
         pose.handZ = this.rack.handZ;
+        pose.onHandle = this.rack.onHandle;
         pose.slideZ = slideTravelM * this.rack.slideShare;
       }
     } else if (gun !== null && checkProgress !== null) {
@@ -274,14 +288,7 @@ export class ViewmodelAnimator {
       shape.magTiltRad = config.checkMagTiltRad;
       shape.magRollRad = config.checkMagRollRad;
       checkPose(checkProgress, shape, this.check);
-      pose.handX = this.check.handX;
-      pose.handY = this.check.handY;
-      pose.handZ = this.check.handZ;
-      pose.magY = this.check.magY;
-      pose.magX = this.check.magX;
-      pose.magZ = this.check.magZ;
-      pose.magPitchRad = this.check.magPitchRad;
-      pose.magRollRad = this.check.magRollRad;
+      this.holdMagazine(pose, this.check);
       pose.rollRad += this.check.tilt * config.checkRollRad;
     } else if (this.inspectSec !== null) {
       this.addInspect(pose, gun, slideTravelM);
@@ -346,6 +353,21 @@ export class ViewmodelAnimator {
     const check = inspectChamberCheck(t);
     pose.slideZ = Math.max(pose.slideZ, slideTravelM * check);
     pose.handZ = rackReachM[gun] * check;
+    pose.onHandle = check;
+  }
+
+  /** The off hand and the magazine during a reload or a check. */
+  private holdMagazine(pose: Pose, from: ReloadPose): void {
+    pose.handX = from.handX;
+    pose.handY = from.handY;
+    pose.handZ = from.handZ;
+    pose.magX = from.magX;
+    pose.magY = from.magY;
+    pose.magZ = from.magZ;
+    pose.magPitchRad = from.magPitchRad;
+    pose.magRollRad = from.magRollRad;
+    pose.magVisible = from.magVisible;
+    pose.onMagazine = from.onMagazine;
   }
 
   private addTransform(pose: Pose, transform: Transform): void {

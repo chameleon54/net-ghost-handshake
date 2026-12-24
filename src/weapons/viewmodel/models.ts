@@ -1,11 +1,14 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { rifleGrips } from '../../config/hands';
+import { attachSharedTextures } from '../../level/models';
 import type { WeaponId } from '../events';
+import { gripPoint } from './arms';
 
-// The weapons, built from simple boxes and cylinders in code (the fallback assets.md allows: no downloads, no licences).
+// The weapons. The rifle is a model from a file, held by Rook's real hands (7c.1); the others are still simple boxes and
+// cylinders made in code, held by plain gloved blocks, until their own milestones (7c.4 to 7c.6).
 // Each gun is separate pieces so the animation can move them. Local space: forward is -z, up is +y, right is +x,
 // with the origin in the middle of the receiver (rifle), frame (pistol) or handle (knife). Sizes are in metres.
-// The hands are named anchors (`handStrong`, `handOff`) holding plain gloved blocks. A hand with fingers can later
-// replace the contents of an anchor without touching the animation or the rules.
 
 /** What the viewmodel can show: a weapon in hand, or the grenade being thrown. */
 export type ViewWeapon = WeaponId | 'grenade';
@@ -16,8 +19,11 @@ export interface WeaponModel {
   mag: THREE.Object3D | null;
   /** The slide (pistol) or charging handle (rifle) that cycles on a shot. Null for the knife. */
   slide: THREE.Object3D | null;
-  handStrong: THREE.Object3D;
-  /** The hand that dips out of frame to fetch a magazine. Null for the knife. */
+  /** The rifle's charging handle: follows the hand that pulls it, not the shots. */
+  chargingHandle?: THREE.Object3D;
+  /** Where the real hands hold the gun (`src/config/hands.ts`). Only the rifle has them so far. */
+  grips?: Record<keyof typeof rifleGrips, THREE.Object3D>;
+  /** The block hand that dips out of frame to fetch a magazine. Null for the knife, and for a gun held by real hands. */
   handOff: THREE.Object3D | null;
   /** The part that leaves the hand when thrown (the grenade). Null for weapons. */
   held: THREE.Object3D | null;
@@ -31,7 +37,7 @@ export interface WeaponModel {
   rest: { x: number; y: number; z: number; pitchRad: number; yawRad: number; rollRad: number };
   aimed: { x: number; y: number; z: number };
   /** The parts' rest places, so the pose can be added to them. */
-  base: { magX: number; magY: number; magZ: number; slideZ: number; handOff: THREE.Vector3 };
+  base: { magX: number; magY: number; magZ: number; slideZ: number; handleZ: number; handOff: THREE.Vector3 };
 }
 
 const colours = {
@@ -85,32 +91,57 @@ function anchor(parent: THREE.Object3D, x: number, y: number, z: number): THREE.
 
 const noRotation = { pitchRad: 0, yawRad: 0, rollRad: 0 };
 
-function buildRifle(): WeaponModel {
+/** The files of the hands and the rifle (7c.1). */
+const viewFiles = import.meta.glob<string>('../../assets/viewmodel/*.glb', { query: '?url', import: 'default', eager: true });
+
+/** Rook's arms (a skeleton and its skin) and the rifle's parts, each a mesh named by what it is. */
+export interface ViewFiles {
+  arms: THREE.Object3D;
+  rifle: THREE.Object3D;
+}
+
+/** Loads the arms and the rifle; done before the first frame. */
+export async function loadViewFiles(): Promise<ViewFiles> {
+  const load = async (name: string) => {
+    const { scene } = await new GLTFLoader().loadAsync(viewFiles[`../../assets/viewmodel/${name}.glb`]);
+    attachSharedTextures(scene);
+    return scene;
+  };
+  const [arms, rifle] = await Promise.all([load('view-arms'), load('view-rifle')]);
+  return { arms, rifle };
+}
+
+/** Takes a named part out of the rifle's file and makes it turn round `x, y, z` instead of the gun's origin. */
+function part(root: THREE.Object3D, file: THREE.Object3D, name: string, x: number, y: number, z: number): THREE.Mesh {
+  const mesh = file.getObjectByName(name) as THREE.Mesh | undefined;
+  if (!mesh) throw new Error(`The rifle's file has no part "${name}"`);
+  mesh.geometry.translate(-x, -y, -z);
+  mesh.position.set(x, y, z);
+  root.add(mesh);
+  return mesh;
+}
+
+function buildRifle(file: THREE.Object3D): WeaponModel {
   const root = new THREE.Group();
-  box(root, 0.06, 0.09, 0.34, colours.metal, 0, 0, 0); // receiver
-  box(root, 0.055, 0.06, 0.22, colours.dark, 0, -0.005, -0.28); // handguard
-  barrel(root, 0.011, 0.3, colours.metal, 0, 0.005, -0.54);
-  barrel(root, 0.016, 0.05, colours.suppressor, 0, 0.005, -0.69); // muzzle brake
-  box(root, 0.045, 0.085, 0.18, colours.dark, 0, -0.01, 0.26); // stock
-  box(root, 0.034, 0.1, 0.04, colours.dark, 0, -0.085, 0.1, 0.25); // grip
-  box(root, 0.008, 0.02, 0.015, colours.sight, 0, -0.055, 0.04); // trigger
-  box(root, 0.008, 0.03, 0.008, colours.sight, 0, 0.055, -0.4); // front sight
-  box(root, 0.02, 0.02, 0.02, colours.sight, 0, 0.055, 0.1); // rear sight
-  const mag = box(root, 0.03, 0.13, 0.05, colours.magazine, 0, -0.105, -0.03);
-  const slide = box(root, 0.018, 0.02, 0.05, colours.sight, 0.04, 0.02, 0.05); // charging handle on the right
-  const handStrong = anchor(root, 0, -0.125, 0.1);
-  box(handStrong, 0.045, 0.06, 0.09, colours.glove, 0, 0, 0);
-  const handOff = anchor(root, 0, -0.06, -0.3);
-  box(handOff, 0.06, 0.055, 0.1, colours.glove, 0, 0, 0);
-  const muzzle = anchor(root, 0, 0.005, -0.72);
-  const ejection = anchor(root, 0.035, 0.03, 0.0); // the port on the right of the receiver
-  const stuckCasing = box(root, 0.025, 0.012, 0.035, colours.brass, 0.045, 0.03, 0.0);
+  part(root, file, 'body', 0, 0, 0);
+  const mag = part(root, file, 'magazine', 0, -0.085, -0.06);
+  const slide = part(root, file, 'bolt', 0, 0.024, -0.04); // what moves in the ejection port on every shot
+  const chargingHandle = part(root, file, 'handle', 0, 0.042, 0.1); // moves only when a hand pulls it
+  const muzzle = anchor(root, 0, 0.02, -0.545);
+  const ejection = anchor(root, 0.02, 0.024, -0.04);
+  const stuckCasing = box(root, 0.025, 0.012, 0.035, colours.brass, 0.025, 0.026, -0.04);
   stuckCasing.visible = false;
   return {
-    root, mag, slide, handStrong, handOff, muzzle, ejection, stuckCasing, held: null,
-    rest: { x: 0.17, y: -0.2, z: -0.4, ...noRotation },
-    aimed: { x: 0, y: -0.095, z: -0.4 },
-    base: { magX: mag.position.x, magY: mag.position.y, magZ: mag.position.z, slideZ: slide.position.z, handOff: handOff.position.clone() },
+    root, mag, slide, chargingHandle, handOff: null, muzzle, ejection, stuckCasing, held: null,
+    grips: {
+      strong: gripPoint(root, rifleGrips.strong),
+      guard: gripPoint(root, rifleGrips.guard),
+      magazine: gripPoint(mag, rifleGrips.magazine),
+      handle: gripPoint(chargingHandle, rifleGrips.handle),
+    },
+    rest: { x: 0.13, y: -0.165, z: -0.36, ...noRotation },
+    aimed: { x: 0.001, y: -0.09, z: -0.4 },
+    base: { magX: mag.position.x, magY: mag.position.y, magZ: mag.position.z, slideZ: slide.position.z, handleZ: chargingHandle.position.z, handOff: new THREE.Vector3() },
   };
 }
 
@@ -133,10 +164,10 @@ function buildPistol(): WeaponModel {
   const stuckCasing = box(root, 0.02, 0.012, 0.03, colours.brass, 0.03, 0.05, 0.0);
   stuckCasing.visible = false;
   return {
-    root, mag, slide, handStrong, handOff, muzzle, ejection, stuckCasing, held: null,
+    root, mag, slide, handOff, muzzle, ejection, stuckCasing, held: null,
     rest: { x: 0.13, y: -0.17, z: -0.33, ...noRotation },
     aimed: { x: 0, y: -0.075, z: -0.33 },
-    base: { magX: mag.position.x, magY: mag.position.y, magZ: mag.position.z, slideZ: slide.position.z, handOff: handOff.position.clone() },
+    base: { magX: mag.position.x, magY: mag.position.y, magZ: mag.position.z, slideZ: slide.position.z, handleZ: 0, handOff: handOff.position.clone() },
   };
 }
 
@@ -148,11 +179,11 @@ function buildKnife(): WeaponModel {
   const handStrong = anchor(root, 0, -0.012, 0.05);
   box(handStrong, 0.04, 0.045, 0.06, colours.glove, 0, 0, 0);
   return {
-    root, mag: null, slide: null, handStrong, handOff: null, muzzle: null, ejection: null, stuckCasing: null, held: null,
+    root, mag: null, slide: null, handOff: null, muzzle: null, ejection: null, stuckCasing: null, held: null,
     // Held blade-up and angled across, ready to swing.
     rest: { x: 0.14, y: -0.17, z: -0.36, pitchRad: 0.6, yawRad: 0.3, rollRad: -0.2 },
     aimed: { x: 0.14, y: -0.17, z: -0.36 },
-    base: { magX: 0, magY: 0, magZ: 0, slideZ: 0, handOff: new THREE.Vector3() },
+    base: { magX: 0, magY: 0, magZ: 0, slideZ: 0, handleZ: 0, handOff: new THREE.Vector3() },
   };
 }
 
@@ -166,13 +197,13 @@ function buildGrenade(): WeaponModel {
   const handStrong = anchor(root, 0, -0.05, 0.01);
   box(handStrong, 0.055, 0.07, 0.07, colours.glove, 0, 0, 0);
   return {
-    root, mag: null, slide: null, handStrong, handOff: null, muzzle: null, ejection: null, stuckCasing: null, held,
+    root, mag: null, slide: null, handOff: null, muzzle: null, ejection: null, stuckCasing: null, held,
     rest: { x: 0.14, y: -0.16, z: -0.32, ...noRotation },
     aimed: { x: 0.14, y: -0.16, z: -0.32 },
-    base: { magX: 0, magY: 0, magZ: 0, slideZ: 0, handOff: new THREE.Vector3() },
+    base: { magX: 0, magY: 0, magZ: 0, slideZ: 0, handleZ: 0, handOff: new THREE.Vector3() },
   };
 }
 
-export function buildModels(): Record<ViewWeapon, WeaponModel> {
-  return { rifle: buildRifle(), pistol: buildPistol(), knife: buildKnife(), grenade: buildGrenade() };
+export function buildModels(rifleFile: THREE.Object3D): Record<ViewWeapon, WeaponModel> {
+  return { rifle: buildRifle(rifleFile), pistol: buildPistol(), knife: buildKnife(), grenade: buildGrenade() };
 }

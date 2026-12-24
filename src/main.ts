@@ -89,6 +89,7 @@ import type { WeaponEvents, WeaponId } from './weapons/events';
 import { Gun } from './weapons/gun';
 import { Knife } from './weapons/knife';
 import { KnifeStrike } from './weapons/knifeStrike';
+import { loadViewFiles } from './weapons/viewmodel/models';
 import { Viewmodel } from './weapons/viewmodel/viewmodel';
 import { Shooter } from './weapons/shooter';
 import { WeaponSet } from './weapons/weaponSet';
@@ -119,6 +120,7 @@ const levelData = import.meta.env.DEV && new URLSearchParams(location.search).ge
 const levelFloor = levelLayout(levelData);
 // The boxes' and the decoration's models (5.5b, 5.5c) load before the first frame; a box whose model cannot load is drawn
 // grey (and an open one stays solid), decoration whose model cannot load is not drawn.
+const viewFiles = loadViewFiles(); // Rook's arms and the rifle (7c.1), fetched along with the level's models
 const levelModels = await loadLevelModels(levelData.boxes, levelData.dressing);
 const level = buildGreybox(levelData.boxes, levelFloor, new Set(modelledBoxes(levelData.boxes, levelModels)), texturedMaterial, openShapes(levelData.boxes, levelModels));
 const dressingDrawing = drawDressing(levelData.dressing, levelModels);
@@ -160,7 +162,7 @@ const player = new Player(level.collision, spotRad(levelData.start));
 const weaponEvents = new EventBus<WeaponEvents>();
 const guns = { rifle: new Gun(weaponEvents, 'rifle', rifleConfig, true), pistol: new Gun(weaponEvents, 'pistol', pistolConfig, false) };
 const weapons = new WeaponSet(weaponEvents, guns.rifle, guns.pistol, new Knife(weaponEvents));
-const viewmodel = new Viewmodel(weaponEvents); // the weapon in hand, drawn in its own pass after the world
+const viewmodel = new Viewmodel(weaponEvents, await viewFiles); // the weapon in hand, drawn in its own pass after the world
 viewmodel.setAspect(window.innerWidth / window.innerHeight);
 const aim = new Aim();
 const gunConfigs = { rifle: rifleConfig, pistol: pistolConfig };

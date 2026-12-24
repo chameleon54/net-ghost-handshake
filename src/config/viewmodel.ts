@@ -34,6 +34,13 @@ export const viewmodelConfigDefaults = {
   magDropM: 0.28,
   handDipM: 0.32,
   reloadTiltRad: 0.25,
+  // The rifle is held up and rolled over in a reload, so its magazine well and Rook's hand are in the picture (7c.1).
+  rifleReloadXM: -0.02,
+  rifleReloadYM: 0.1,
+  rifleReloadZM: -0.06,
+  rifleReloadPitchRad: 0.3,
+  rifleReloadYawRad: 0.25,
+  rifleReloadRollRad: -0.5,
 
   // Clearing a jam: each tap of R is one fast rack. While jammed the slide or bolt sits part way back.
   rackTapSec: 0.18,
