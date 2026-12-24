@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import armsFile from '../src/assets/viewmodel/view-arms.glb?inline';
 import rifleFile from '../src/assets/viewmodel/view-rifle.glb?inline';
 import { longestReachShare, rifleGrips, rifleReloadClip } from '../src/config/hands';
+import { viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { Arms, gripPoint, placeElbow } from '../src/weapons/viewmodel/arms';
 import { ClipPlayer } from '../src/weapons/viewmodel/clips';
 
@@ -92,6 +93,8 @@ describe('the reload clips', async () => {
   const arms = new Arms(armsModel.scene, armsModel.animations);
   const gunClips = new ClipPlayer(rifle.scene, rifle.animations);
   const [magazine, handle] = ['magazine', 'handle'].map((name) => rifle.scene.getObjectByName(name)!);
+  const bolt = rifle.scene.getObjectByName('bolt')!;
+  const boltAt = bolt.position.clone();
   const [magazineAt, handleAt] = [magazine.position.clone(), handle.position.clone()];
   const at = (timeSec: number) => {
     arms.clips.mix('reload', timeSec, 1);
@@ -106,9 +109,11 @@ describe('the reload clips', async () => {
   });
 
   it('the charging handle is back when the pull is heard, and home at the end', () => {
-    at(rifleReloadClip.handleReleasedSec - 0.2);
+    at(rifleReloadClip.handlePulledSec + 0.1);
     expect(handle.position.z - handleAt.z).toBeGreaterThan(0.04);
-    at(rifleReloadClip.lastUsedSec);
+    at(rifleReloadClip.handleReleasedSec); // the clip takes the bolt over from being locked back, so it must hold it back here
+    expect(bolt.position.z - boltAt.z).toBeGreaterThan(viewmodelConfigDefaults.rifleBoltBackM);
+    at(rifleReloadClip.emptyLengthSec);
     expect(handle.position.distanceTo(handleAt)).toBeLessThan(0.005);
   });
 

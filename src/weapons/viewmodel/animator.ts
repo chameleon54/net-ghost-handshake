@@ -1,3 +1,4 @@
+import { rifleReloadClip } from '../../config/hands';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { GunId } from '../events';
 import type { ViewWeapon } from './models';
@@ -262,18 +263,19 @@ export class ViewmodelAnimator {
       reloadShape.magDropM = config.magDropM;
       reloadShape.handDipM = config.handDipM;
       if (gun === 'rifle') {
-        reloadClipPose(reloadProgress, rackShare, pose.reloadClip);
+        const { timeSec } = reloadClipPose(reloadProgress, rackShare, pose.reloadClip);
+        if (rackShare > 0 && timeSec >= rifleReloadClip.handleReleasedSec) pose.slideZ = 0; // no longer locked back: the clip lets the bolt go
       } else {
         reloadPose(swap, reloadShape, this.swap);
         this.holdMagazine(pose, this.swap);
         pose.pitchRad += this.swap.tilt * config.reloadTiltRad;
         pose.rollRad += this.swap.tilt * config.reloadTiltRad;
       }
-      if (rackShare > 0 && reloadProgress >= swapEnd) {
+      if (gun === 'pistol' && rackShare > 0 && reloadProgress >= swapEnd) {
         rackPose(clamp01((reloadProgress - swapEnd) / rackShare), rackReachM[gun], this.rack);
         pose.handY = this.rack.handY;
         pose.handZ = this.rack.handZ;
-        if (gun === 'pistol') pose.onHandle = this.rack.onHandle; // the rifle's clip pulls its own handle
+        pose.onHandle = this.rack.onHandle;
         pose.slideZ = slideTravelM * this.rack.slideShare;
       }
     } else if (gun !== null && checkProgress !== null) {

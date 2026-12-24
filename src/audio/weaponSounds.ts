@@ -1,4 +1,4 @@
-import { rackPullAt, rackReleaseAt, reloadMagInAt, reloadMagOutAt } from '../weapons/reloadTiming';
+import { reloadMoments } from '../weapons/reloadTiming';
 import { audioConfig } from '../config/audio';
 import { exposureConfig } from '../config/exposure';
 import type { EventBus } from '../core/events';
@@ -79,16 +79,15 @@ export class WeaponSounds {
       const own = tap < taps ? (`rack-tap-${Math.min(tap, distinctRackSounds)}` as SoundName) : 'rack-final';
       this.play(own);
     });
-    events.on('weapon:reload-started', ({ durationSec, rackShare }) => {
+    events.on('weapon:reload-started', ({ weapon, durationSec, rackShare }) => {
       this.cancelAll();
-      const swapSec = durationSec * (1 - rackShare);
-      this.later(swapSec * reloadMagOutAt, 'reload', () => this.play('mag-out'));
-      this.later(swapSec * reloadMagInAt, 'reload', () => this.play('mag-in'));
+      const at = reloadMoments(weapon, durationSec, rackShare);
+      this.later(at.magOutSec, 'reload', () => this.play('mag-out'));
+      this.later(at.magInSec, 'reload', () => this.play('mag-in'));
       if (rackShare > 0) {
-        // An empty gun: the rack pulls the slide, then lets it snap forward.
-        const rackSec = durationSec * rackShare;
-        this.later(swapSec + rackSec * rackPullAt, 'reload', () => this.play('rack-tap-1'));
-        this.later(swapSec + rackSec * rackReleaseAt, 'reload', () => this.play('slide-release'));
+        // An empty gun: the slide or bolt is pulled back, then snaps forward.
+        this.later(at.rackPullSec, 'reload', () => this.play('rack-tap-1'));
+        this.later(at.rackReleaseSec, 'reload', () => this.play('slide-release'));
       }
     });
     events.on('weapon:check-started', ({ durationSec }) => {

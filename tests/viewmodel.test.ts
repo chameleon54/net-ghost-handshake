@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pistolConfig } from '../src/config/pistol';
-import { rifleConfig } from '../src/config/rifle';
+import { rifleConfig, rifleConfigDefaults } from '../src/config/rifle';
 import { viewmodelConfig, viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { EventBus } from '../src/core/events';
 import type { WeaponEvents } from '../src/weapons/events';
@@ -10,7 +10,6 @@ import { ViewmodelAnimator, type AnimatorInput } from '../src/weapons/viewmodel/
 import { Spring } from '../src/weapons/viewmodel/spring';
 import { easeOutBack, reloadClipPose, reloadPose, restingReload, segment, smooth, type ReloadPose } from '../src/weapons/viewmodel/timeline';
 import { rifleReloadClip } from '../src/config/hands';
-import { rackReleaseAt, reloadMagInAt, reloadMagOutAt } from '../src/weapons/reloadTiming';
 import { WeaponSet } from '../src/weapons/weaponSet';
 
 const dtSec = 1 / 60;
@@ -113,31 +112,23 @@ describe('reloadPose', () => {
   });
 });
 
-describe('reloadClipPose (the rifle\'s reload clip on the game\'s clock)', () => {
+describe('reloadClipPose (the rifle\'s reload clip at its own speed)', () => {
+  const { lengthSec, emptyLengthSec, magazineInSec } = rifleReloadClip;
   const at = (progress: number, rackShare: number) => reloadClipPose(progress, rackShare, { timeSec: 0, share: 0 });
 
   it('starts and ends on the usual hold', () => {
-    for (const rackShare of [0, 0.18]) for (const progress of [0, 1]) expect(at(progress, rackShare).share).toBeCloseTo(0);
+    for (const rackShare of [0, 0.37]) for (const progress of [0, 1]) expect(at(progress, rackShare).share).toBeCloseTo(0);
   });
 
-  it('the magazine leaves and clicks in when it is heard, and an empty gun is racked when it is heard', () => {
-    for (const rackShare of [0, 0.18]) {
-      const swap = 1 - rackShare;
-      expect(at(swap * reloadMagOutAt, rackShare)).toEqual({ timeSec: rifleReloadClip.magazineOutSec, share: 1 });
-      expect(at(swap * reloadMagInAt, rackShare)).toEqual({ timeSec: rifleReloadClip.magazineInSec, share: 1 });
-    }
-    expect(at(0.82 + 0.18 * rackReleaseAt, 0.18).timeSec).toBeCloseTo(rifleReloadClip.handleReleasedSec);
+  it('a second of the game\'s reload is a second of the clip, with the configured times', () => {
+    const { reloadTimeSec, emptyReloadRackSec } = rifleConfigDefaults;
+    expect(at(1 / reloadTimeSec, 0).timeSec).toBeCloseTo(1);
+    expect(at(1 / (reloadTimeSec + emptyReloadRackSec), 0.37).timeSec).toBeCloseTo(1);
   });
 
-  it('never runs backward and nothing jumps', () => {
-    for (const rackShare of [0, 0.18]) {
-      for (let i = 1; i <= 600; i++) {
-        const [a, b] = [at((i - 1) / 600, rackShare), at(i / 600, rackShare)];
-        expect(b.timeSec).toBeGreaterThanOrEqual(a.timeSec);
-        expect(b.timeSec - a.timeSec).toBeLessThan(0.05);
-        expect(Math.abs(b.share - a.share)).toBeLessThan(0.05);
-      }
-    }
+  it('the clip shows in full until the magazine is home, and from empty until the very end', () => {
+    expect(at(magazineInSec / lengthSec, 0).share).toBe(1);
+    expect(at((emptyLengthSec - 0.2) / emptyLengthSec, 0.37).share).toBe(1);
   });
 });
 

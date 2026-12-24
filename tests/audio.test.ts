@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Scene, PerspectiveCamera, Vector3 } from 'three';
 import { audioConfig, audioConfigDefaults } from '../src/config/audio';
 import { pistolConfigDefaults } from '../src/config/pistol';
+import { rifleReloadClip } from '../src/config/hands';
 import { rifleConfigDefaults } from '../src/config/rifle';
 import { WeaponSounds } from '../src/audio/weaponSounds';
 import { makeSound, recipes, soundNames, type SoundName } from '../src/audio/recipes';
@@ -154,7 +155,7 @@ describe('WeaponSounds', () => {
 
   it('a reload plays the magazine out and in at the moments the animation shows them, scaled to its length', () => {
     const { events, player, sounds } = setup();
-    events.emit('weapon:reload-started', { weapon: 'rifle', durationSec: 2, rackShare: 0 });
+    events.emit('weapon:reload-started', { weapon: 'pistol', durationSec: 2, rackShare: 0 });
     wait(sounds, 0.3);
     expect(player.names).toEqual([]);
     wait(sounds, 0.2); // 0.5 s: past the magazine coming out (20% of 2 s = 0.4 s)
@@ -163,6 +164,18 @@ describe('WeaponSounds', () => {
     expect(player.names).toEqual(['mag-out']);
     wait(sounds, 0.3);
     expect(player.names).toEqual(['mag-out', 'mag-in']);
+  });
+
+  it("the rifle's reload is heard at the clip's own moments", () => {
+    const { events, player, sounds } = setup();
+    const { emptyLengthSec, lengthSec, handlePulledSec, handleReleasedSec } = rifleReloadClip;
+    events.emit('weapon:reload-started', { weapon: 'rifle', durationSec: emptyLengthSec, rackShare: 1 - lengthSec / emptyLengthSec });
+    wait(sounds, handlePulledSec - 0.05);
+    expect(player.names).toEqual(['mag-out', 'mag-in']);
+    wait(sounds, 0.1);
+    expect(player.names).toEqual(['mag-out', 'mag-in', 'rack-tap-1']);
+    wait(sounds, handleReleasedSec - handlePulledSec);
+    expect(player.names).toEqual(['mag-out', 'mag-in', 'rack-tap-1', 'slide-release']);
   });
 
   it('an empty reload adds the rack: a pull, then the slide snapping forward, near the end', () => {

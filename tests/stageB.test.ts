@@ -164,7 +164,7 @@ describe('ViewmodelAnimator, stage B', () => {
     const animator = new ViewmodelAnimator();
     let previous = -1;
     for (let i = 0; i <= 300; i++) {
-      animator.update(dtSec, { ...idle, lockedOpen: true, reloadProgress: i / 300, reloadRackShare: 0.25 });
+      animator.update(dtSec, { ...idle, weapon: 'pistol', lockedOpen: true, reloadProgress: i / 300, reloadRackShare: 0.25 });
       if (previous >= 0) expect(Math.abs(animator.pose.slideZ - previous)).toBeLessThan(0.01);
       previous = animator.pose.slideZ;
     }

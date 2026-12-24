@@ -50,15 +50,20 @@ export const rifleAimUpDeg = 1.12;
 /** The arm is never quite straight: past this share of its length the shoulder follows the hand instead. */
 export const longestReachShare = 0.96;
 
-/** When things happen in the rifle's reload clip, in its own seconds. They are matched to the game's reload times. */
+/**
+ * When things happen in the rifle's reload clip, in its own seconds. The clip plays at the speed its author made it, and the
+ * game's reload times are taken from it (`src/config/rifle.ts`), not the other way round (decision 316).
+ */
 export const rifleReloadClip = {
-  magazineOutSec: 0.55,
+  magazineOutSec: 0.57,
   /** The two magazines are changed while out of the picture. */
   newMagazineSec: 1,
-  magazineInSec: 1.6,
-  /** A reload with rounds left goes back to the hold from here; an empty one goes on to the charging handle. */
-  settledSec: 1.85,
-  handlePulledSec: 2.25,
-  handleReleasedSec: 2.65,
-  lastUsedSec: 3,
+  magazineInSec: 1.53,
+  /** With rounds left the hand goes back to the hold from here, and is there at `lengthSec`: the handle is not needed. */
+  leaveSec: 1.65,
+  lengthSec: 2.1,
+  /** An empty reload is the whole clip: the charging handle is pulled and let go. */
+  handlePulledSec: 2.27,
+  handleReleasedSec: 2.6,
+  emptyLengthSec: 3.33,
 } as const;

@@ -1,6 +1,5 @@
 import { rifleReloadClip as clip } from '../../config/hands';
 import { checkHoldProgress } from '../checkTiming';
-import { rackPullAt, rackReleaseAt, reloadMagInAt, reloadMagOutAt } from '../reloadTiming';
 
 // Pure motion curves for the weapon animations. Each takes a progress number and gives positions; no drawing code,
 // so they can be tested. Progress goes from 0 (start) to 1 (end); the curves start and end at rest so nothing pops.
@@ -103,27 +102,18 @@ export interface ReloadClipPose {
   share: number;
 }
 
-/** A clip moment that must be reached at a share of the reload. */
-type Moment = readonly [progress: number, clipSec: number];
-
-const clipEase = 0.06; // the share of a reload in which the clip takes over from the hold (or the aim)
+const clipEaseSec = 0.12; // how long the clip takes to take over from the hold or the aim, and to give it back at its end
 
 /**
- * The rifle's reload is a finished clip (7c.1b). Its moments are matched to the game's times, so the magazine leaves and
- * clicks in with their sounds: `rackShare` is the share of the reload that racks an empty gun, 0 with rounds left.
+ * The rifle's reload is a finished clip, played at its own speed (decision 316): with rounds left, up to the magazine being
+ * home and then back to the hold; from empty (`rackShare` above 0), all of it, with the charging handle.
  */
 export function reloadClipPose(progress: number, rackShare: number, out: ReloadClipPose): ReloadClipPose {
-  const swap = 1 - rackShare;
-  const moments: Moment[] = [[0, 0], [swap * reloadMagOutAt, clip.magazineOutSec], [swap * reloadMagInAt, clip.magazineInSec]];
-  if (rackShare > 0) moments.push([swap + rackShare * rackPullAt, clip.handlePulledSec], [swap + rackShare * rackReleaseAt, clip.handleReleasedSec], [1, clip.lastUsedSec]);
-  else moments.push([1, clip.settledSec]);
-  const next = Math.max(moments.findIndex(([at]) => progress <= at), 1);
-  const [fromAt, fromSec] = moments[next - 1];
-  const [toAt, toSec] = moments[next];
-  out.timeSec = fromSec + (toSec - fromSec) * segment(progress, fromAt, toAt);
-  // Back to the hold over the last stretch, once the magazine is in (or the handle let go).
-  const leaveFrom = moments[moments.length - 2][0];
-  out.share = smooth(segment(progress, 0, clipEase)) * (1 - smooth(segment(progress, leaveFrom, 1)));
+  const empty = rackShare > 0;
+  const lengthSec = empty ? clip.emptyLengthSec : clip.lengthSec;
+  const leaveSec = empty ? lengthSec - clipEaseSec : clip.leaveSec;
+  out.timeSec = progress * lengthSec;
+  out.share = smooth(segment(out.timeSec, 0, clipEaseSec)) * (1 - smooth(segment(out.timeSec, leaveSec, lengthSec)));
   return out;
 }
 
