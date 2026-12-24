@@ -651,6 +651,7 @@ const loop = new Loop(
         eye,
         forward: lookDirection,
       });
+      if (carrier.holding && !carrying) viewmodel.pickedUp();
     }
     const handsFree = !thrower.busy && !heals.busy && !(carrier?.holding ?? false);
     if (!handsFree) select = null;

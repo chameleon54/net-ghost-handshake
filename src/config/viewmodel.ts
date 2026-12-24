@@ -29,6 +29,13 @@ export const viewmodelConfigDefaults = {
   sprintPitchRad: -0.25,
   sprintYawRad: 0.6,
   sprintRollRad: -0.3,
+  // The rifle's own, since it is held in real hands (7c.2): lowered and across, but in the picture.
+  rifleSprintOffsetXM: -0.02,
+  rifleSprintOffsetYM: -0.045,
+  rifleSprintOffsetZM: 0,
+  rifleSprintPitchRad: -0.15,
+  rifleSprintYawRad: 0.5,
+  rifleSprintRollRad: -0.2,
 
   // Reload: the off hand takes the magazine out, dips out of frame and brings a new one.
   magDropM: 0.28,

@@ -304,6 +304,12 @@ export const viewmodelFolders: Folder<ViewmodelKey>[] = [
       { key: 'sprintPitchRad', label: 'Sprint: muzzle up (rad)', min: -1, max: 1, step: 0.05 },
       { key: 'sprintYawRad', label: 'Sprint: muzzle left (rad)', min: -1, max: 1, step: 0.05 },
       { key: 'sprintRollRad', label: 'Sprint: roll (rad)', min: -1, max: 1, step: 0.05 },
+      { key: 'rifleSprintOffsetXM', label: 'Rifle sprint: right (m)', min: -0.2, max: 0.2, step: 0.005 },
+      { key: 'rifleSprintOffsetYM', label: 'Rifle sprint: up (m)', min: -0.3, max: 0.1, step: 0.005 },
+      { key: 'rifleSprintOffsetZM', label: 'Rifle sprint: toward you (m)', min: -0.2, max: 0.2, step: 0.005 },
+      { key: 'rifleSprintPitchRad', label: 'Rifle sprint: muzzle up (rad)', min: -1, max: 1, step: 0.05 },
+      { key: 'rifleSprintYawRad', label: 'Rifle sprint: muzzle left (rad)', min: -1, max: 1, step: 0.05 },
+      { key: 'rifleSprintRollRad', label: 'Rifle sprint: roll (rad)', min: -1, max: 1, step: 0.05 },
     ],
   },
   {

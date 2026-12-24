@@ -238,7 +238,7 @@ describe('ViewmodelAnimator, stage B', () => {
       let low = Infinity;
       let high = -Infinity;
       for (let i = 0; i < 240; i++) {
-        animator.update(dtSec, { ...idle, ...input });
+        animator.update(dtSec, { ...idle, weapon: 'pistol', ...input }); // the rifle walks with its clips (tests/movementClips.test.ts)
         if (i > 60) {
           low = Math.min(low, animator.pose.x);
           high = Math.max(high, animator.pose.x);

@@ -27,14 +27,30 @@ async function convert() {
   const armsAt = `${pack}FP_Arms/FBX_Files/`;
   const rifleArms = `${armsAt}Animations/Rifle_01_Animations/`;
   const rifle = `${pack}Guns/Rifle_01/Fbx_Files/`;
-  /** [name in the game, file, one frame only]. */
-  const armClips = [
-    ['hold', `${rifleArms}Poses/FP_Arms_Rifle_01_BasePose.fbx`, true],
-    ['aim', `${rifleArms}Poses/FP_Arms_Rifle_01_AimPose.fbx`, true],
-    ['reload', `${rifleArms}OneTimeAnimations/FP_Arms_Rifle_01_Reload.fbx`, false],
-  ];
-  const gunClips = [['reload', `${rifle}Animations/Rifle_01_Reload.fbx`, false]];
   const clipFps = 30;
+  const slowFps = 10; // breathing
+  /** [name in the game, file, what is kept: 'pose' (one frame), 'whole', or 'moves' (only what moves: laid over a pose), keys a second]. */
+  const armClips = [
+    ['hold', `${rifleArms}Poses/FP_Arms_Rifle_01_BasePose.fbx`, 'pose'],
+    ['aim', `${rifleArms}Poses/FP_Arms_Rifle_01_AimPose.fbx`, 'pose'],
+    ['reload', `${rifleArms}OneTimeAnimations/FP_Arms_Rifle_01_Reload.fbx`, 'whole'],
+    ['crouch', `${rifleArms}Cycles/FP_Arms_Rifle_01_Breathing_Crouching.fbx`, 'pose'],
+    ['breathe', `${rifleArms}Cycles/FP_Arms_Rifle_01_Breathing.fbx`, 'moves', slowFps],
+    ['breatheCrouch', `${rifleArms}Cycles/FP_Arms_Rifle_01_Breathing_Crouching.fbx`, 'moves', slowFps],
+    ['breatheAim', `${rifleArms}Cycles/FP_Arms_Rifle_01_Breathing_Aiming.fbx`, 'moves', slowFps],
+    ['walk', `${rifleArms}Cycles/FP_Arms_Rifle_01_Walk.fbx`, 'moves'],
+    ['walkCrouch', `${rifleArms}Cycles/FP_Arms_Rifle_01_Walk_Crouching.fbx`, 'moves'],
+    ['walkAim', `${rifleArms}Cycles/FP_Arms_Rifle_01_Walk_Aiming.fbx`, 'moves'],
+    ['run', `${rifleArms}Cycles/FP_Arms_Rifle_01_Run.fbx`, 'moves'],
+    ['fire', `${rifleArms}OneTimeAnimations/FP_Arms_Rifle_01_Fire.fbx`, 'moves'],
+    ['fireAim', `${rifleArms}OneTimeAnimations/FP_Arms_Rifle_01_Fire_Aiming.fbx`, 'moves'],
+    ['interact', `${rifleArms}OneTimeAnimations/FP_Arms_Rifle_01_Interact.fbx`, 'moves'],
+  ];
+  /** [name in the game, file, the parts it moves]. */
+  const gunClips = [
+    ['reload', `${rifle}Animations/Rifle_01_Reload.fbx`, ['bolt', 'handle', 'magazine']],
+    ['fire', `${rifle}Animations/Rifle_01_Fire.fbx`, ['bolt']],
+  ];
   const metres = 0.01;
   const toGame = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 2); // the pack's forward is +x
 
@@ -68,13 +84,13 @@ async function convert() {
     return made;
   };
   /** Samples a track at `clipFps`; one key if it never changes. */
-  const thin = (track, durationSec, one, change = (v) => v) => {
+  const thin = (track, durationSec, one, change = (v) => v, fps = clipFps) => {
     const read = track.createInterpolant();
     const times = [];
     const values = [];
-    const count = one ? 1 : Math.round(durationSec * clipFps) + 1;
+    const count = one ? 1 : Math.round(durationSec * fps) + 1;
     for (let i = 0; i < count; i++) {
-      const t = Math.min(i / clipFps, durationSec);
+      const t = Math.min(i / fps, durationSec);
       times.push(t);
       values.push(...change([...read.evaluate(t)]));
     }
@@ -187,11 +203,13 @@ async function convert() {
   arms.name = 'arms';
 
   const armAnimations = [];
-  for (const [name, file, one] of armClips) {
+  for (const [name, file, kept, fps] of armClips) {
+    const one = kept === 'pose';
     const [clip] = (await load(file)).animations;
     const tracks = clip.tracks
       .filter((track) => !/^(ctrl_|camera|root|.*Armature)|\.scale$/.test(track.name))
-      .map((track) => thin(track, clip.duration, one, track.name.endsWith('.position') ? (v) => v.map((n) => n * metres) : undefined));
+      .map((track) => thin(track, clip.duration, one, track.name.endsWith('.position') ? (v) => v.map((n) => n * metres) : undefined, fps))
+      .filter((track) => kept !== 'moves' || track.times.length > 1);
     armAnimations.push(new T.AnimationClip(name, one ? 0 : clip.duration, tracks));
   }
   await exportGlb('view-arms', arms, armAnimations);
@@ -210,7 +228,7 @@ async function convert() {
     return made;
   };
   const clipFiles = [];
-  for (const [name, file, one] of gunClips) clipFiles.push([name, (await load(file)).animations[0], one]);
+  for (const [name, file, parts] of gunClips) clipFiles.push([name, (await load(file)).animations[0], parts]);
   const partOf = { DustCover_Mesh: 'bolt', ChargeHandle_Mesh: 'handle', Magazine: 'magazine' };
   const boneOf = { bolt: 'DustCover', handle: 'ChargeHandle', magazine: 'Magazine' };
   const firstKey = (part, kind) => clipFiles[0][1].tracks.find((track) => track.name === `${boneOf[part]}.${kind}`).values;
@@ -258,15 +276,16 @@ async function convert() {
   }
   root.add(magazine);
 
-  const gunAnimations = clipFiles.map(([name, clip, one]) => {
+  const gunAnimations = clipFiles.map(([name, clip, parts]) => {
     const tracks = [];
-    for (const [part, bone] of Object.entries(boneOf)) {
+    for (const part of parts) {
+      const bone = boneOf[part];
       for (const track of clip.tracks.filter((t) => t.name.startsWith(`${bone}.`) && !t.name.endsWith('.scale'))) {
         const turnBack = new T.Quaternion().fromArray(firstKey(part, 'quaternion')).invert();
         const change = track.name.endsWith('.position')
           ? (v) => inGame(new T.Vector3().fromArray(v)).toArray()
           : (v) => toGame.clone().multiply(new T.Quaternion().fromArray(v).multiply(turnBack)).multiply(toGame.clone().invert()).toArray();
-        const made = thin(track, clip.duration, one, change);
+        const made = thin(track, clip.duration, false, change);
         made.name = track.name.replace(bone, part);
         tracks.push(made);
       }

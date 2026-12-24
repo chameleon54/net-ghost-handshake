@@ -117,6 +117,29 @@ describe('the reload clips', async () => {
     expect(handle.position.distanceTo(handleAt)).toBeLessThan(0.005);
   });
 
+  it('a shot throws the bolt back and brings it home', () => {
+    let furthestM = 0;
+    for (let sec = 0; sec <= gunClips.lengthSec('fire') + 0.02; sec += 0.01) {
+      gunClips.mix('fire', sec, 1);
+      furthestM = Math.max(furthestM, bolt.position.z - boltAt.z);
+    }
+    expect(furthestM).toBeGreaterThan(0.05);
+    expect(bolt.position.distanceTo(boltAt)).toBeLessThan(0.002);
+  });
+
+  it('a movement laid over a pose moves it from that pose, and its start changes nothing', () => {
+    const hand = armsModel.scene.getObjectByName('hand_r')!;
+    const at = () => hand.getWorldPosition(v(0, 0, 0));
+    arms.clips.mix('aim', 0, 1);
+    const aimed = at();
+    arms.clips.add('walk', 0, 1);
+    expect(at().distanceTo(aimed)).toBeLessThan(1e-5);
+    arms.clips.add('walk', arms.clips.lengthSec('walk') * 0.4, 1);
+    const movedM = at().distanceTo(aimed);
+    expect(movedM).toBeGreaterThan(0.001);
+    expect(movedM).toBeLessThan(0.03); // still at the eye, not thrown back to the walking clip's own pose
+  });
+
   it('a clip that moves something the model lacks is an error, not a silent miss', () => {
     expect(() => new ClipPlayer(new THREE.Object3D(), rifle.animations)).toThrow(/does not have/);
   });

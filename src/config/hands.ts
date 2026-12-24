@@ -50,6 +50,24 @@ export const rifleAimUpDeg = 1.12;
 /** The arm is never quite straight: past this share of its length the shoulder follows the hand instead. */
 export const longestReachShare = 0.96;
 
+/** Standing, walking and running with the rifle (7c.2). The loops follow the footsteps, not their own speed (decision 317). */
+export const rifleLoops = {
+  /** How fast one gives way to another: standing up, stopping, breaking into a run. */
+  changePerSec: 10,
+  /** From this speed the walking clip shows in full. */
+  fullSpeedMps: 1.5,
+  /** Faster than walking by this share, he runs. */
+  runFromWalkShare: 1.1,
+} as const;
+
+/** Where the short clips start: their first moments are still, and a shot must be seen at once. */
+export const rifleShortClips = {
+  fireFromSec: 0.05,
+  /** The next shot of a burst comes before the clip is over: how long going back to its start takes. */
+  fireBlendSec: 0.03,
+  interactFromSec: 0.05,
+} as const;
+
 /**
  * When things happen in the rifle's reload clip, in its own seconds. The clip plays at the speed its author made it, and the
  * game's reload times are taken from it (`src/config/rifle.ts`), not the other way round (decision 316).

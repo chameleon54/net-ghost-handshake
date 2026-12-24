@@ -5,6 +5,8 @@ import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { EventBus } from '../../core/events';
 import type { GunId, WeaponEvents } from '../events';
 import { ViewmodelAnimator, type AnimatorInput, type Pose, type PreviewKind } from './animator';
+import type { ClipPlayer } from './clips';
+import type { LoopName } from './movementClips';
 import { buildModels, type RealHands, type ViewFiles, type ViewWeapon, type WeaponModel } from './models';
 
 const nearM = 0.01;
@@ -14,6 +16,8 @@ const lightColours = { sky: 0xffffff, ground: 0x444a50 } as const;
 // tell the dark rifle and gloves from the dim room (7c.1). The sun is on the left, the side of the gun the player sees.
 const lightStrength = { sky: 1, sun: 2 } as const;
 const sunPositionM = { x: -1, y: 2, z: 1.5 };
+
+const loopNames: readonly LoopName[] = ['breathe', 'breatheCrouch', 'breatheAim', 'walk', 'walkCrouch', 'walkAim', 'run'];
 
 // The weapon in front of the player. It lives in its own scene, drawn after the world with the depth cleared and its own
 // camera at a fixed field of view, so it never sinks into walls and does not grow when the view zooms in to aim.
@@ -45,6 +49,8 @@ export class Viewmodel {
     events.on('weapon:fired', ({ weapon }) => this.animator.fired(weapon));
     events.on('weapon:swing', () => this.animator.swung());
     events.on('weapon:rack', () => this.animator.racked());
+    events.on('player:step', () => this.animator.movement.stepped());
+    events.on('pickup:taken', () => this.pickedUp());
   }
 
   setAspect(aspect: number): void {
@@ -68,6 +74,11 @@ export class Viewmodel {
     out.x = this.magazinePoint.x;
     out.y = this.magazinePoint.y;
     return true;
+  }
+
+  /** Rook picked up a prop, a grenade or a magazine. */
+  pickedUp(): void {
+    this.animator.pickedUp();
   }
 
   /** Hold F: inspect the weapon. Ignored if something else is going on. */
@@ -121,6 +132,13 @@ export class Viewmodel {
     }
   }
 
+  /** One of the fire clips, going over from where the shot before left it. */
+  private addShot(clips: ClipPlayer, name: 'fire' | 'fireAim', strength: number, pose: Pose): void {
+    if (pose.fireSec >= clips.lengthSec(name)) return;
+    clips.add(name, pose.lastFireSec, strength * pose.lastShare);
+    clips.add(name, pose.fireSec, strength * (1 - pose.lastShare));
+  }
+
   /**
    * The rifle in Rook's real hands (7c.1b): the clips place the arms and the gun's parts, the gun follows the right hand,
    * and for what the clips lack the left hand is sent to the magazine or the charging handle.
@@ -129,12 +147,24 @@ export class Viewmodel {
     const { arms, gun, atEyes, clips, grips, chargingHandle } = real;
     const { timeSec, share } = pose.reloadClip;
     atEyes.rotation.x = THREE.MathUtils.degToRad(rifleAimUpDeg) * (input.aimBlend ?? 0);
+    const { movement } = this.animator;
+    const aimBlend = input.aimBlend ?? 0;
     arms.clips.mix('hold', 0, 1);
-    arms.clips.mix('aim', 0, input.aimBlend ?? 0);
+    arms.clips.mix('crouch', 0, movement.crouch);
+    arms.clips.mix('aim', 0, aimBlend);
     arms.clips.mix('reload', timeSec, share);
+    // Laid over whichever pose that is: breathing or walking, the shot, picking something up.
+    for (const name of loopNames) {
+      const lengthSec = arms.clips.lengthSec(name);
+      arms.clips.add(name, name.startsWith('breathe') ? movement.breathSec % lengthSec : movement.strideShare * lengthSec, movement.shares[name]);
+    }
+    this.addShot(arms.clips, 'fire', 1 - aimBlend, pose);
+    this.addShot(arms.clips, 'fireAim', aimBlend, pose);
+    if (pose.interactSec < arms.clips.lengthSec('interact')) arms.clips.add('interact', pose.interactSec, 1);
     const { mag, slide, base } = model;
     chargingHandle.position.z = real.handleZ + pose.slideZ * pose.onHandle;
     if (slide) slide.position.z = base.slideZ;
+    clips.mix('fire', pose.fireSec, 1);
     clips.mix('reload', timeSec, share);
     if (slide) slide.position.z = Math.max(slide.position.z, base.slideZ + pose.slideZ); // locked back when empty, or cycling
 

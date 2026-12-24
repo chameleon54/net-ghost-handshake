@@ -156,15 +156,17 @@ describe('ViewmodelAnimator', () => {
     expect(Math.abs(animator.pose.pitchRad)).toBeLessThan(0.001);
   });
 
-  it('the bolt goes back and returns after each shot', () => {
+  it('the slide goes back and returns after each shot', () => {
     const animator = new ViewmodelAnimator();
-    animator.fired('rifle');
+    const pistol: AnimatorInput = { ...idle, weapon: 'pistol' }; // the rifle's is in its fire clip (tests/arms.test.ts)
+    animator.update(dtSec, pistol);
+    animator.fired('pistol');
     let furthest = 0;
     for (let i = 0; i < 30; i++) {
-      animator.update(dtSec, idle);
+      animator.update(dtSec, pistol);
       furthest = Math.max(furthest, animator.pose.slideZ);
     }
-    expect(furthest).toBeGreaterThan(viewmodelConfigDefaults.rifleBoltBackM * 0.5);
+    expect(furthest).toBeGreaterThan(viewmodelConfigDefaults.pistolSlideBackM * 0.5);
     expect(animator.pose.slideZ).toBeCloseTo(0);
   });
 
@@ -204,8 +206,8 @@ describe('ViewmodelAnimator', () => {
   it('eases into the sprint pose and back out', () => {
     const animator = new ViewmodelAnimator();
     run(animator, { ...idle, sprinting: true }, 0.5);
-    expect(animator.pose.yawRad).toBeCloseTo(viewmodelConfigDefaults.sprintYawRad);
-    expect(animator.pose.y).toBeCloseTo(viewmodelConfigDefaults.sprintOffsetYM);
+    expect(animator.pose.yawRad).toBeCloseTo(viewmodelConfigDefaults.rifleSprintYawRad);
+    expect(animator.pose.y).toBeCloseTo(viewmodelConfigDefaults.rifleSprintOffsetYM);
     run(animator, idle, 0.5);
     expect(animator.pose.yawRad).toBeCloseTo(0);
   });

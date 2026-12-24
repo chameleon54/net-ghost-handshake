@@ -1,7 +1,8 @@
-import { rifleReloadClip } from '../../config/hands';
+import { rifleReloadClip, rifleShortClips } from '../../config/hands';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { GunId } from '../events';
 import type { ViewWeapon } from './models';
+import { MovementClips } from './movementClips';
 import { Spring } from './spring';
 import {
   checkPose,
@@ -57,6 +58,12 @@ export interface Pose {
   onHandle: number;
   /** The rifle's reload clip (7c.1b). */
   reloadClip: ReloadClipPose;
+  /** The rifle's fire clips (7c.2): where they are, and where the shot before left them, shown `lastShare` strong. */
+  fireSec: number;
+  lastFireSec: number;
+  lastShare: number;
+  /** The nudge of picking something up. */
+  interactSec: number;
 }
 
 /** What the game tells the animator each frame. The optional ones default to "nothing is happening". */
@@ -112,8 +119,11 @@ const softLimit = (value: number, limit: number): number => (limit <= 0 ? 0 : li
 export class ViewmodelAnimator {
   readonly pose: Pose = {
     x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0,
-    magY: 0, magX: 0, magZ: 0, magPitchRad: 0, magRollRad: 0, magVisible: true, slideZ: 0, stuckCasing: false, handX: 0, handY: 0, handZ: 0, onMagazine: 0, onHandle: 0, reloadClip: { timeSec: 0, share: 0 },
+    magY: 0, magX: 0, magZ: 0, magPitchRad: 0, magRollRad: 0, magVisible: true, slideZ: 0, stuckCasing: false, handX: 0, handY: 0, handZ: 0, onMagazine: 0, onHandle: 0, reloadClip: { timeSec: 0, share: 0 }, fireSec: 0, lastFireSec: 0, lastShare: 0, interactSec: 0,
   };
+
+  /** Breathing, walking and running (the rifle only). */
+  readonly movement = new MovementClips();
 
   private readonly kickBack = new Spring(config.kickFrequencyHz, config.kickDampingRatio);
   private readonly kickUp = new Spring(config.kickFrequencyHz, config.kickDampingRatio);
@@ -127,6 +137,7 @@ export class ViewmodelAnimator {
   private sinceShotSec = notStarted;
   private sinceSwingSec = notStarted;
   private sinceRackSec = notStarted;
+  private sincePickUpSec = notStarted;
   private inspectSec: number | null = null;
   private sprintBlend = 0;
   private bobPhase = 0;
@@ -139,8 +150,14 @@ export class ViewmodelAnimator {
   fired(weapon: GunId): void {
     this.kickBack.impulse(weapon === 'rifle' ? config.rifleKickBackM : config.pistolKickBackM);
     this.kickUp.impulse(weapon === 'rifle' ? config.rifleKickUpRad : config.pistolKickUpRad);
+    this.pose.lastFireSec = this.pose.fireSec;
     this.sinceShotSec = 0;
     this.inspectSec = null;
+  }
+
+  /** Rook picked something up. */
+  pickedUp(): void {
+    this.sincePickUpSec = 0;
   }
 
   /** One fast rack while clearing a jam. */
@@ -187,6 +204,7 @@ export class ViewmodelAnimator {
     this.sinceShotSec += motionDtSec;
     this.sinceSwingSec += motionDtSec;
     this.sinceRackSec += motionDtSec;
+    this.sincePickUpSec += motionDtSec;
 
     // Sprint pose eases in and out over its time.
     const sprintStep = dtSec / Math.max(config.sprintPoseTimeSec, 0.01);
@@ -225,22 +243,27 @@ export class ViewmodelAnimator {
     const draw = easeOutBack(clamp01(drawProgress), config.drawOvershoot);
 
     // Base pose: draw, kick, sprint.
-    pose.x = sprint * config.sprintOffsetXM;
-    pose.y = sprint * config.sprintOffsetYM - config.drawLowerM * (1 - draw);
-    pose.z = this.kickBack.value + sprint * config.sprintOffsetZM;
-    pose.pitchRad = this.kickUp.value + sprint * config.sprintPitchRad + config.drawTiltRad * (1 - draw);
-    pose.yawRad = sprint * config.sprintYawRad;
-    pose.rollRad = sprint * config.sprintRollRad;
+    const rifle = gun === 'rifle';
+    pose.x = sprint * (rifle ? config.rifleSprintOffsetXM : config.sprintOffsetXM);
+    pose.y = sprint * (rifle ? config.rifleSprintOffsetYM : config.sprintOffsetYM) - config.drawLowerM * (1 - draw);
+    pose.z = this.kickBack.value + sprint * (rifle ? config.rifleSprintOffsetZM : config.sprintOffsetZM);
+    pose.pitchRad = this.kickUp.value + sprint * (rifle ? config.rifleSprintPitchRad : config.sprintPitchRad) + config.drawTiltRad * (1 - draw);
+    pose.yawRad = sprint * (rifle ? config.rifleSprintYawRad : config.sprintYawRad);
+    pose.rollRad = sprint * (rifle ? config.rifleSprintRollRad : config.sprintRollRad);
     pose.handX = pose.handY = pose.handZ = pose.magY = 0;
     pose.magX = pose.magZ = pose.magPitchRad = pose.magRollRad = 0;
     pose.magVisible = true;
     pose.onMagazine = pose.onHandle = pose.reloadClip.share = 0;
 
     this.addBobAndSway(dtSec, input, pose);
+    this.movement.update(dtSec, input);
+    pose.fireSec = this.sinceShotSec + rifleShortClips.fireFromSec;
+    pose.lastShare = 1 - smooth(clamp01(this.sinceShotSec / rifleShortClips.fireBlendSec));
+    pose.interactSec = this.sincePickUpSec + rifleShortClips.interactFromSec;
 
     // The slide or bolt: cycles on a shot, and stays locked back when the gun is empty.
     const slideTravelM = gun === null ? 0 : gun === 'rifle' ? config.rifleBoltBackM : config.pistolSlideBackM;
-    pose.slideZ = this.slideOffset(slideTravelM, lockedOpen);
+    pose.slideZ = gun === 'rifle' && !lockedOpen ? 0 : this.slideOffset(slideTravelM, lockedOpen); // the rifle's fire clip cycles its bolt
     pose.stuckCasing = gun !== null && (input.jammed ?? false);
     if (pose.stuckCasing) pose.slideZ = slideTravelM * config.jammedSlideShare;
     if (gun !== null) {
@@ -321,8 +344,11 @@ export class ViewmodelAnimator {
     this.bobAmount += (bobTarget - this.bobAmount) * (1 - Math.exp(-bobSmoothingPerSec * dtSec));
     this.bobPhase += (speedMps / Math.max(config.bobStrideM, 0.1)) * 2 * Math.PI * dtSec;
     const bobScale = this.bobAmount * (input.crouching ? config.bobCrouchScale : 1) * (1 - aim * (1 - config.bobAimScale));
-    pose.x += Math.sin(this.bobPhase) * config.bobSideM * bobScale;
-    pose.y += Math.sin(2 * this.bobPhase) * config.bobUpM * bobScale;
+    if (input.weapon !== 'rifle') {
+      // The rifle walks with its clips.
+      pose.x += Math.sin(this.bobPhase) * config.bobSideM * bobScale;
+      pose.y += Math.sin(2 * this.bobPhase) * config.bobUpM * bobScale;
+    }
 
     this.swayYaw.frequencyHz = this.swayPitch.frequencyHz = config.swayFrequencyHz;
     this.swayYaw.dampingRatio = this.swayPitch.dampingRatio = config.swayDampingRatio;
@@ -397,6 +423,7 @@ export class ViewmodelAnimator {
     this.sinceShotSec = notStarted;
     this.sinceSwingSec = notStarted;
     this.sinceRackSec = notStarted;
+    this.sincePickUpSec = notStarted;
     this.inspectSec = null;
     this.preview = null;
   }
