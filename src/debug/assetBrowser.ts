@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { codeModelNames, codePrefix } from '../data/codeModels';
+import { materialDefs } from '../data/materials';
+import { materialPictureUrl } from '../level/materials';
 import { kitPrefix, maxTexturePx, propTriangleBudget } from '../level/modelFit';
 import { disposeModel, isModelKept, loadModel, loadModelOnce, type LoadedModel } from '../level/models';
 
@@ -6,7 +9,8 @@ import { disposeModel, isModelKept, loadModel, loadModelOnce, type LoadedModel }
 // picture of every model in the kits folder: the pictures are drawn as their tiles scroll into view, one at a time, by a
 // small second renderer, and kept for the session; a model loaded only for its picture is freed at once. Click a tile to
 // see it turning with the asset rules beside it; "Put on selected boxes" (or a double-click) puts it on the selection.
-// The window has a Models tab; 5.5c adds Materials.
+// The window has a Models tab; 5.5c adds Materials. 5.5c Part 2: with no box selected, a model is picked up to place by
+// hand (as decoration, or as equipment with the switch), and a material can be painted on box after box.
 
 /** A model file in the kits folder, as the dev server lists it (vite.config.ts): its size with every file it uses, and its widest texture. */
 export interface KitFile {
@@ -14,6 +18,13 @@ export interface KitFile {
   bytes: number;
   texturePx: number;
 }
+
+/** The asset browser's pack of models made in code (5.5d): no files, listed as if they were, under this folder name. */
+const codePack = 'made in code';
+export const codeModelFiles: readonly KitFile[] = codeModelNames.map((name) => ({ path: `${codePack}/${name}`, bytes: 0, texturePx: 0 }));
+
+/** The name a level uses for a listed file: `code:<name>` for the made-in-code pack, `kit:<path>` for a kit file. */
+export const listedModelName = (file: KitFile): string => (file.path.startsWith(`${codePack}/`) ? codePrefix + file.path.slice(codePack.length + 1) : kitPrefix + file.path);
 
 /** What the browser needs from the editor. */
 export interface BrowserParts {
@@ -23,7 +34,16 @@ export interface BrowserParts {
   selectedBoxes: () => number;
   /** Puts this model on the selected boxes (one undo step). */
   apply: (model: string) => void;
+  /** Puts this material on the selected boxes; undefined puts back their kind's default (5.5c). */
+  applyMaterial: (material: string | undefined) => void;
+  /** Picks this model up to place it in the level by hand: as walk-through decoration, or as equipment (a solid box). */
+  pickUp: (model: string, equipment: boolean) => void;
+  /** Paint mode: each box clicked in the level gets this material (undefined: its kind's default), until Esc. */
+  paint: (material: string | undefined) => void;
 }
+
+/** The Materials tab's first tile: no material named, so the box takes its kind's default. */
+const defaultMaterialTile = '(default)';
 
 const thumbPx = 112;
 const previewWidthPx = 300;
@@ -90,6 +110,9 @@ export class AssetBrowser {
   private readonly pack = document.createElement('select');
   private readonly info = document.createElement('div');
   private readonly applyButton = document.createElement('button');
+  private readonly paintButton = document.createElement('button');
+  private readonly equipment = document.createElement('input');
+  private readonly equipmentRow = document.createElement('label');
   // Pictures: drawn one at a time for the tiles in view, kept by model name for the session.
   private readonly thumbRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   private readonly thumbStage = new Stage();
@@ -106,6 +129,10 @@ export class AssetBrowser {
   private chosen: string | null = null;
   private lastFrameMs = 0;
   private frameRequest = 0;
+  // The tabs (5.5c): models, or the lab's materials; the material preview is a picture, not the turning model.
+  private tab: 'models' | 'materials' = 'models';
+  private readonly tabButtons = { models: document.createElement('button'), materials: document.createElement('button') };
+  private readonly materialPreview = document.createElement('img');
 
   constructor(private readonly parts: BrowserParts) {
     this.window.style.cssText = style.window;
@@ -113,13 +140,14 @@ export class AssetBrowser {
     header.style.cssText = style.header;
     const title = document.createElement('b');
     title.textContent = 'Assets';
-    const tab = document.createElement('span');
-    tab.textContent = '[Models]'; // 5.5c adds Materials
+    this.tabButtons.models.textContent = 'Models';
+    this.tabButtons.materials.textContent = 'Materials';
+    for (const tab of ['models', 'materials'] as const) this.tabButtons[tab].addEventListener('click', () => this.switchTab(tab));
     const close = document.createElement('button');
     close.textContent = 'Close (B)';
     close.style.marginLeft = 'auto';
     close.addEventListener('click', () => this.hide());
-    header.append(title, tab, close);
+    header.append(title, this.tabButtons.models, this.tabButtons.materials, close);
     this.dragBy(header);
 
     const filters = document.createElement('div');
@@ -142,11 +170,18 @@ export class AssetBrowser {
     const side = document.createElement('div');
     side.style.cssText = 'flex:1;display:flex;flex-direction:column;gap:6px;word-break:break-all';
     this.info.textContent = 'Click a picture to see it here.';
-    this.applyButton.textContent = 'Put on selected boxes (or double-click a picture)';
     this.applyButton.disabled = true;
     this.applyButton.addEventListener('click', () => this.applyChosen());
-    side.append(this.info, this.applyButton);
-    preview.append(this.previewRenderer.domElement, side);
+    this.equipment.type = 'checkbox';
+    this.equipmentRow.title = 'Off: decoration you walk through, never cover. On: a solid box the size of the model, with the model on it, that blocks and gives cover.';
+    this.equipmentRow.append(this.equipment, ' place as equipment (solid, cover)');
+    this.paintButton.textContent = 'Paint mode: click boxes in the level (Esc ends)';
+    this.paintButton.disabled = true;
+    this.paintButton.addEventListener('click', () => this.chosen && this.parts.paint(this.chosen === defaultMaterialTile ? undefined : this.chosen));
+    side.append(this.info, this.applyButton, this.equipmentRow, this.paintButton);
+    this.materialPreview.style.cssText = `width:${previewHeightPx}px;height:${previewHeightPx}px;object-fit:contain;image-rendering:pixelated;background:#2a2f35;display:none`;
+    preview.append(this.previewRenderer.domElement, this.materialPreview, side);
+    this.markTab();
 
     this.thumbRenderer.setSize(thumbPx, thumbPx);
     this.window.append(header, filters, this.grid, preview);
@@ -184,8 +219,77 @@ export class AssetBrowser {
     this.fillGrid();
   }
 
+  /** Models or materials: the grid, the filters and the preview change with the tab. */
+  private switchTab(tab: 'models' | 'materials'): void {
+    if (tab === this.tab) return;
+    this.tab = tab;
+    this.chosen = null;
+    this.applyButton.disabled = true;
+    this.paintButton.disabled = true;
+    this.info.textContent = 'Click a picture to see it here.';
+    this.markTab();
+    this.fillGrid();
+  }
+
+  private markTab(): void {
+    for (const tab of ['models', 'materials'] as const) this.tabButtons[tab].style.fontWeight = tab === this.tab ? 'bold' : 'normal';
+    this.pack.style.display = this.tab === 'models' ? '' : 'none';
+    this.previewRenderer.domElement.style.display = this.tab === 'models' ? '' : 'none';
+    this.materialPreview.style.display = this.tab === 'materials' ? '' : 'none';
+    this.equipmentRow.style.display = this.tab === 'models' ? '' : 'none';
+    this.paintButton.style.display = this.tab === 'materials' ? '' : 'none';
+    this.applyButton.textContent = this.tab === 'models' ? 'Put on selected boxes; with none selected, pick it up to place (or double-click)' : 'Put on selected boxes (or double-click a picture)';
+  }
+
+  /** The Materials tab: the default tile, then every material in src/data/materials.ts, with its picture and tile size. */
+  private fillMaterials(): void {
+    const words = this.search.value.toLowerCase().split(/\s+/).filter((word) => word !== '');
+    const entries = [{ name: defaultMaterialTile, label: "the box's default (walls: lab wall, props: metal panel)", size: '' }, ...materialDefs.map((def) => ({ name: def.name, label: def.label, size: `${def.tileM[0]} x ${def.tileM[1]} m${def.front ? ', front face' : ''}` }))].filter((entry) =>
+      words.every((word) => `${entry.name} ${entry.label}`.toLowerCase().includes(word)),
+    );
+    if (entries.length === 0) this.grid.textContent = 'no match';
+    for (const entry of entries) {
+      const tile = document.createElement('div');
+      tile.style.cssText = style.tile + (entry.name === this.chosen ? `;${style.tileSelected}` : '');
+      tile.title = entry.label;
+      tile.dataset.material = entry.name;
+      const picture = document.createElement('img');
+      picture.style.cssText = style.picture;
+      picture.alt = '';
+      if (entry.name !== defaultMaterialTile) picture.src = materialPictureUrl(entry.name);
+      const label = document.createElement('div');
+      label.style.cssText = style.name;
+      label.textContent = entry.name;
+      const size = document.createElement('div');
+      size.textContent = entry.size;
+      tile.append(picture, label, size);
+      tile.addEventListener('click', () => this.chooseMaterial(entry.name, entry.label, entry.size));
+      tile.addEventListener('dblclick', () => {
+        this.chooseMaterial(entry.name, entry.label, entry.size);
+        this.applyChosen();
+      });
+      this.grid.append(tile);
+    }
+  }
+
+  private chooseMaterial(name: string, label: string, size: string): void {
+    this.chosen = name;
+    for (const tile of this.grid.querySelectorAll<HTMLElement>('[data-material]')) tile.style.cssText = style.tile + (tile.dataset.material === name ? `;${style.tileSelected}` : '');
+    this.materialPreview.src = name === defaultMaterialTile ? '' : materialPictureUrl(name);
+    this.info.replaceChildren(...[name, label, size ? `one picture covers ${size}` : ''].filter(Boolean).map((text) => Object.assign(document.createElement('div'), { textContent: text })));
+    this.applyButton.disabled = false;
+    this.paintButton.disabled = false;
+  }
+
   /** The tiles for the current search and pack. A tile's picture is drawn once it scrolls into view. */
   private fillGrid(): void {
+    if (this.tab === 'materials') {
+      this.observer.disconnect();
+      this.tiles.clear();
+      this.grid.replaceChildren();
+      this.fillMaterials();
+      return;
+    }
     const files = this.parts.files();
     this.observer.disconnect();
     this.inView.clear();
@@ -199,7 +303,7 @@ export class AssetBrowser {
     const matches = files.filter((file) => (this.pack.value === '' || file.path.startsWith(`${this.pack.value}/`)) && words.every((word) => file.path.toLowerCase().includes(word)));
     if (matches.length === 0) this.grid.textContent = files.length === 0 ? 'no model files in the kits folder (see vite.config.ts)' : 'no match';
     for (const file of matches) {
-      const name = kitPrefix + file.path;
+      const name = listedModelName(file);
       const tile = document.createElement('div');
       tile.style.cssText = style.tile + (name === this.chosen ? `;${style.tileSelected}` : '');
       tile.title = file.path;
@@ -230,7 +334,7 @@ export class AssetBrowser {
     const fact = this.facts.get(name);
     const overTriangles = fact && 'triangles' in fact && fact.triangles > propTriangleBudget;
     const overTexture = file.texturePx > maxTexturePx;
-    line.textContent = sizeText(file.bytes);
+    line.textContent = file.bytes === 0 ? 'made in code' : sizeText(file.bytes);
     if (fact && 'error' in fact) line.append(' · no load');
     if (overTriangles || overTexture) {
       const over = document.createElement('span');
@@ -291,7 +395,7 @@ export class AssetBrowser {
   /** A tile's picture and badge, once they are known. */
   private updateTile(name: string): void {
     const tile = this.tiles.get(name);
-    const file = this.parts.files()?.find((kitFile) => kitPrefix + kitFile.path === name);
+    const file = this.parts.files()?.find((kitFile) => listedModelName(kitFile) === name);
     if (!tile || !file) return;
     const url = this.pictures.get(name);
     if (url) (tile.querySelector('img') as HTMLImageElement).src = url;
@@ -302,7 +406,7 @@ export class AssetBrowser {
   private async choose(name: string): Promise<void> {
     this.chosen = name;
     for (const [tileName, tile] of this.tiles) tile.style.cssText = style.tile + (tileName === name ? `;${style.tileSelected}` : '');
-    const file = this.parts.files()?.find((kitFile) => kitPrefix + kitFile.path === name);
+    const file = this.parts.files()?.find((kitFile) => listedModelName(kitFile) === name);
     this.info.textContent = `${file?.path ?? name}: loading...`;
     this.applyButton.disabled = true;
     try {
@@ -325,10 +429,12 @@ export class AssetBrowser {
   private applyChosen(): void {
     if (!this.chosen) return;
     if (this.parts.selectedBoxes() === 0) {
-      this.info.textContent = 'Select one or more boxes in the level first (click them), then apply.';
+      if (this.tab === 'models') this.parts.pickUp(this.chosen, this.equipment.checked); // nothing selected: place it by hand
+      else this.info.textContent = 'Select one or more boxes in the level first (click them), then apply; or use paint mode.';
       return;
     }
-    this.parts.apply(this.chosen);
+    if (this.tab === 'materials') this.parts.applyMaterial(this.chosen === defaultMaterialTile ? undefined : this.chosen);
+    else this.parts.apply(this.chosen);
   }
 
   /** While open: the preview turns slowly. */

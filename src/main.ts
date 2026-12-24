@@ -5,7 +5,8 @@ import { Loop } from './core/loop';
 import { uiText } from './data/uiText';
 import type { DebugTools } from './debug';
 import { buildGreybox } from './level/greybox';
-import { drawBoxModels, loadLevelModels, modelledBoxes } from './level/models';
+import { drawBoxModels, drawDressing, loadLevelModels, modelledBoxes, openShapes } from './level/models';
+import { texturedMaterial } from './level/materials';
 import { Navigation } from './level/navigation';
 import { GlassSystem } from './level/glassSystem';
 import { CoverPoints, levelCover } from './level/cover';
@@ -50,6 +51,19 @@ import type { NoiseKind } from './stealth/noise';
 import { BulletMarks } from './fx/bulletMarks';
 import { Tracers } from './fx/tracers';
 import { GlassFx } from './fx/glassFx';
+import { PropFx } from './fx/propFx';
+import { PropSystem } from './props/props';
+import { PropsView } from './props/propsView';
+import { Life } from './life/life';
+import { drawMarkings } from './life/markings';
+import { PropCarrier } from './props/carry';
+import { Lighting } from './level/lighting';
+import { Picture } from './fx/postProcessing';
+import { MuzzleLight } from './fx/muzzleLight';
+import { loadRapier, PhysicsWorld } from './props/physicsWorld';
+import { lightingConfig } from './config/lighting';
+import { loopConfig } from './config/loop';
+import { playerConfig } from './config/player';
 import { ImpactSparks } from './fx/impactSparks';
 import { Exposure, type Glimpse } from './player/exposure';
 import { pistolConfig } from './config/pistol';
@@ -75,6 +89,7 @@ import type { WeaponEvents, WeaponId } from './weapons/events';
 import { Gun } from './weapons/gun';
 import { Knife } from './weapons/knife';
 import { KnifeStrike } from './weapons/knifeStrike';
+import { loadViewFiles } from './weapons/viewmodel/models';
 import { Viewmodel } from './weapons/viewmodel/viewmodel';
 import { Shooter } from './weapons/shooter';
 import { WeaponSet } from './weapons/weaponSet';
@@ -85,32 +100,40 @@ const fireButton = 0; // left mouse
 const aimButton = 2; // right mouse
 const weaponKeys: Record<string, WeaponId> = { Digit1: 'rifle', Digit2: 'pistol', Digit3: 'knife' };
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// No antialiasing on the screen itself: since 5.6 the picture is finished off-screen (src/fx/postProcessing.ts), which antialiases.
+const renderer = new THREE.WebGLRenderer({ antialias: false });
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.autoClear = false; // the world and the weapon are drawn in two passes (see the render step)
+// Each lamp's shadows are drawn only when the lighting asks (src/level/lighting.ts), not every frame.
+renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x101418);
 const camera = new THREE.PerspectiveCamera(viewConfig.baseFovDeg, window.innerWidth / window.innerHeight, 0.05, 100);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x333a40, 1.2));
-const sun = new THREE.DirectionalLight(0xffffff, 1.5);
-sun.position.set(4, 8, 3);
-scene.add(sun);
 
 // The level (5.3): the central chamber. On the dev server, `?level=test-arena` in the address loads the test arena
 // (decision 236) instead, for comparing the AI between the two.
 const levelData = import.meta.env.DEV && new URLSearchParams(location.search).get('level') === 'test-arena' ? testArenaLevel : chamberLevel;
 const levelFloor = levelLayout(levelData);
-// The boxes' models (5.5b) load before the first frame; a box whose model cannot load is drawn grey.
-const levelModels = await loadLevelModels(levelData.boxes);
-const level = buildGreybox(levelData.boxes, levelFloor, new Set(modelledBoxes(levelData.boxes, levelModels)));
-const levelModelMeshes = drawBoxModels(levelData.boxes, levelModels);
+// The boxes' and the decoration's models (5.5b, 5.5c) load before the first frame; a box whose model cannot load is drawn
+// grey (and an open one stays solid), decoration whose model cannot load is not drawn.
+const viewFiles = loadViewFiles(); // Rook's arms and the rifle (7c.1), fetched along with the level's models
+const levelModels = await loadLevelModels(levelData.boxes, levelData.dressing);
+const level = buildGreybox(levelData.boxes, levelFloor, new Set(modelledBoxes(levelData.boxes, levelModels)), texturedMaterial, openShapes(levelData.boxes, levelModels));
+const dressingDrawing = drawDressing(levelData.dressing, levelModels);
+const levelModelMeshes = [...drawBoxModels(levelData.boxes, levelModels), ...dressingDrawing.meshes, ...drawMarkings(levelData.markings)];
 if (levelModelMeshes.length > 0) level.group.add(...levelModelMeshes);
 level.boxMeshes.push(...levelModelMeshes); // hidden with the grey boxes while the editor draws its own copy
 scene.add(level.group);
+// Signs of life (5.5d): fans and the beacon turn, lights blink, screens show moving pictures. Made after the level's
+// materials, so it finds the racks and console faces that use them.
+const life = new Life(levelData.dressing, dressingDrawing, levelModels);
+// The lighting (5.6): the light fittings' lights, the ceiling's light, and which level pieces cast shadows; the room's picture is taken
+// just before the game starts, when everything is in the scene.
+const lighting = new Lighting(scene, level.group, levelData.dressing, levelModels);
 // The navigation mesh (4.2): built once from the room, where enemies can walk. Takes milliseconds, before the first frame.
 // A room with floor-standing glass (5.4) gets a mesh that can open a gap when a pane breaks; one without is as before.
 // If the library cannot start, the game still runs: enemies find no routes and stand still, and the start screen says so.
@@ -139,7 +162,7 @@ const player = new Player(level.collision, spotRad(levelData.start));
 const weaponEvents = new EventBus<WeaponEvents>();
 const guns = { rifle: new Gun(weaponEvents, 'rifle', rifleConfig, true), pistol: new Gun(weaponEvents, 'pistol', pistolConfig, false) };
 const weapons = new WeaponSet(weaponEvents, guns.rifle, guns.pistol, new Knife(weaponEvents));
-const viewmodel = new Viewmodel(weaponEvents); // the weapon in hand, drawn in its own pass after the world
+const viewmodel = new Viewmodel(weaponEvents, await viewFiles); // the weapon in hand, drawn in its own pass after the world
 viewmodel.setAspect(window.innerWidth / window.innerHeight);
 const aim = new Aim();
 const gunConfigs = { rifle: rifleConfig, pistol: pistolConfig };
@@ -354,7 +377,34 @@ new KnifeStrike(weaponEvents, level.collision, camera, targets);
 const tracers = new Tracers(scene, weaponEvents);
 // Breakable glass (5.4): bullets and blasts crack and shatter panes; the effects show it, the sound and the noise follow.
 const glassSystem = new GlassSystem(weaponEvents, level, navigation);
-const glassFx = new GlassFx(scene, weaponEvents, level.glassMeshes);
+const glassFx = new GlassFx(scene, weaponEvents, level.glassMeshes, level.collision);
+// Props that react to shots (5.5e), as solid bodies in a physics world (Part 2, decision 298): bullets and blasts push,
+// topple and break the decoration, props knock each other, bodies shove them, Rook can carry and throw them, and they
+// stop bullets. The view draws where they went.
+// The physics library is large (1.65 MB compressed), so it downloads after the first frame (the 2 MB first-load budget,
+// decision 258): the game starts as before and the props come alive when it arrives. If it cannot start, they stay put.
+let propSystem: PropSystem | null = null;
+let propsView: PropsView | null = null;
+let carrier: PropCarrier | null = null;
+let rookMover: ReturnType<PhysicsWorld['addMover']> | null = null;
+let enemyMovers: ReturnType<PhysicsWorld['addMover']>[] = [];
+loadRapier()
+  .then((rapier) => {
+    const physics = new PhysicsWorld(rapier, level.rayGeometry, 1 / loopConfig.updateRateHz);
+    propSystem = new PropSystem(weaponEvents, levelData.dressing, levelModels, physics, level.collision);
+    level.collision.setPropRay(propSystem.bulletRay);
+    propsView = new PropsView(propSystem, dressingDrawing.slots, (at) => lighting.moved(at));
+    bulletMarks.stickTo(propsView.surfaceHit); // holes land on the props' drawn surfaces and move with them
+    carrier = new PropCarrier(propSystem);
+    // Rook's and each enemy's capsule in the physics world: walking into a prop shoves it.
+    rookMover = propSystem.addMover(playerConfig.capsuleRadiusM, playerConfig.heightM, 'player');
+    const props = propSystem;
+    enemyMovers = standIns.map(() => props.addMover(standInConfig.capsuleRadiusM, dummyConfig.heightM, 'enemy'));
+  })
+  .catch((error: unknown) => console.error('Prop physics could not load; props will not move:', error));
+const eye = new THREE.Vector3();
+const lookDirection = new THREE.Vector3();
+const propFx = new PropFx(scene, weaponEvents);
 const impactSparks = new ImpactSparks(scene, weaponEvents);
 const barrelSmoke = new BarrelSmoke(scene, camera, viewmodel.muzzles.rifle);
 // Sound: the audio system starts from the Play click (browser rule); the weapon sounds listen to the weapon events.
@@ -413,6 +463,7 @@ function placeSquad(): void {
   blastTargets.length = 0;
   blastTargets.push(...targets.map((target) => dummyBlastTarget(target, weaponEvents)));
   squad.reset();
+  lighting.redrawShadows();
 }
 placeSquad();
 const playerHealth = new PlayerHealth(weaponEvents);
@@ -432,10 +483,15 @@ const healthScreen = new HealthScreen(renderer.domElement);
 const healthSounds = new HealthSounds(sounds);
 weaponEvents.on('player:damaged', ({ amount }) => healthFeel.hit(amount));
 
+// The finished picture (5.6): the world, the weapon over it, glow and the filmic finish. Muzzle flashes light the room.
+const picture = new Picture(renderer, scene, camera, viewmodel.scene, viewmodel.camera);
+const muzzleLight = new MuzzleLight(scene, weaponEvents, camera);
+
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  picture.setSize(window.innerWidth, window.innerHeight);
   viewmodel.setAspect(window.innerWidth / window.innerHeight);
 });
 
@@ -489,6 +545,9 @@ function restart(): void {
   bulletMarks.clear();
   glassSystem.reset();
   glassFx.clear();
+  carrier?.letGo();
+  propSystem?.reset();
+  propFx.clear();
   tracers.clear();
   impactSparks.clear();
   exposure.reset();
@@ -525,7 +584,7 @@ if (import.meta.env.DEV) {
 // An inspect only starts when nothing else is going on (the animator drops it otherwise), so its sounds match.
 function canInspect(): boolean {
   const gun = weapons.gun;
-  const busy = thrower.busy || weapons.drawing || player.isSprinting || aim.eased > 0.05 || (gun !== null && (gun.reloading || gun.checking || gun.jammed));
+  const busy = thrower.busy || (carrier?.holding ?? false) || weapons.drawing || player.isSprinting || aim.eased > 0.05 || (gun !== null && (gun.reloading || gun.checking || gun.jammed));
   return !busy;
 }
 
@@ -550,7 +609,8 @@ const loop = new Loop(
     // Aiming is allowed with a gun out that is not being drawn, and not while sprinting, climbing or vaulting.
     // Reloading does not stop it (owner's choice).
     const gunInHand = weapons.gun;
-    const canAim = gunInHand !== null && !weapons.drawing && !thrower.busy && !heals.busy && !player.isSprinting && !player.mantle.active;
+    const carrying = carrier?.holding ?? false;
+    const canAim = gunInHand !== null && !carrying && !weapons.drawing && !thrower.busy && !heals.busy && !player.isSprinting && !player.mantle.active;
     aim.update(stepSec, canAim && input.isButtonDown(aimButton), gunInHand ? gunConfigs[gunInHand.id] : null);
     player.speedScale = aim.moveSpeedScale;
     shooter.aimBlend = aim.eased;
@@ -572,13 +632,27 @@ const loop = new Loop(
     const gunBusy = weapons.drawing || (gunInHand !== null && (gunInHand.reloading || gunInHand.checking));
     thrower.update(stepSec, {
       pressed: input.consumePress('KeyG'),
-      canThrow: !player.isSprinting && !player.mantle.active && !gunBusy && !heals.busy,
+      canThrow: !player.isSprinting && !player.mantle.active && !gunBusy && !heals.busy && !carrying,
     });
     if (thrower.justFinished) weapons.redraw(); // the weapon comes back up after the throw
     // While the hands are busy with the grenade nothing else can be done with the weapons.
     // H: use a heal item. Same hands rules as a throw; the health lands when the use ends.
-    heals.update(stepSec, { pressed: input.consumePress('KeyH'), canUse: !player.mantle.active && !thrower.busy && !gunBusy });
-    const handsFree = !thrower.busy && !heals.busy;
+    heals.update(stepSec, { pressed: input.consumePress('KeyH'), canUse: !player.mantle.active && !thrower.busy && !gunBusy && !carrying });
+    // A tap of F picks up the prop Rook looks at or puts it down; a left click throws it (5.5e Part 2, decision 298).
+    if (carrier) {
+      camera.getWorldPosition(eye);
+      camera.getWorldDirection(lookDirection);
+      const throwPressed = carrier.holding && input.consumeButtonPress(fireButton);
+      if (throwPressed) input.buttonUp(fireButton); // the throw uses up the whole click: the rifle must not fire while it is still held
+      carrier.update({
+        usePressed: inspectKey.tapped,
+        throwPressed,
+        canPickUp: !thrower.busy && !heals.busy && !gunBusy && !player.mantle.active,
+        eye,
+        forward: lookDirection,
+      });
+    }
+    const handsFree = !thrower.busy && !heals.busy && !(carrier?.holding ?? false);
     if (!handsFree) select = null;
     const wheelSteps = input.consumeWheelSteps();
     weapons.update(stepSec, {
@@ -600,6 +674,20 @@ const loop = new Loop(
     tracers.update(stepSec);
     impactSparks.update(stepSec);
     glassFx.update(stepSec);
+    if (propSystem && rookMover) {
+      const { physics } = propSystem;
+      physics.moveMover(rookMover, player.position, playerConfig.heightM);
+      standIns.forEach(({ enemy }, i) => {
+        const inFight = activeEnemies.includes(enemy) && enemy.state !== 'down' && enemy.state !== 'falling';
+        physics.moveMover(enemyMovers[i], inFight ? enemy.feet : null, dummyConfig.heightM);
+      });
+      propSystem.update(stepSec);
+    }
+    propsView?.update();
+    bulletMarks.update();
+    life.update(stepSec);
+    lighting.update();
+    propFx.update(stepSec);
     casings.update(stepSec);
     weaponSounds.update(stepSec);
     audio.update(stepSec);
@@ -609,7 +697,7 @@ const loop = new Loop(
     barrelSmoke.update(stepSec, weapons.rifleHeat, weapons.current === 'rifle');
     dummies.forEach((dummy, i) => {
       dummy.update(stepSec);
-      dummyViews[i].update();
+      if (dummyViews[i].update()) lighting.moved(dummyViews[i].group.position);
     });
     camera.getWorldDirection(quarry.forward);
     const aiStartMs = performance.now(); // the AI's time, for the dev performance readout (4.13b)
@@ -718,7 +806,7 @@ const loop = new Loop(
     glimpses.length = 0;
     for (const { enemy, world, view } of activeStandIns) {
       enemy.update(stepSec, player.position);
-      view.update();
+      if (view.update() && lightingConfig.enemyShadows) lighting.moved(enemy.feet);
       glimpses.push(world.glimpse(enemy, stepSec));
     }
     exposure.update(stepSec, glimpses, player.stance.stance === 'crouching', camera.position);
@@ -776,7 +864,8 @@ const loop = new Loop(
     animatorInput.checkProgress = gun?.checking ? gun.checkProgress : null;
     animatorInput.lockedOpen = gun?.empty ?? false;
     animatorInput.jammed = gun?.jammed ?? false;
-    animatorInput.sprinting = player.isSprinting;
+    animatorInput.magazineRounds = gun?.magazines.magRounds;
+    animatorInput.sprinting = player.isSprinting || (carrier?.holding ?? false); // carrying a prop lowers the gun like a sprint
     animatorInput.aimBlend = aim.eased;
     // The bob only runs while walking on the ground, not while sliding, climbing or in the air.
     const walking = player.grounded && !player.mantle.active && player.stance.stance !== 'sliding';
@@ -786,16 +875,13 @@ const loop = new Loop(
     animatorInput.lookPitchRad = lookPitchRad;
     viewmodel.update(frameSec, animatorInput);
     hud.update({ weapons, aimBlend: aim.eased, grenades: thrower.count, heals: heals.count, healing: heals.busy, camera, enemyGrenades: grenades.liveEnemyGrenades() });
+    muzzleLight.update(frameSec);
     const renderStartMs = performance.now();
-    renderer.clear();
-    renderer.render(scene, camera);
-    if (!debug?.freeCameraActive) {
-      // The weapon is drawn over the world, so it never sinks into walls. Not while the free camera (and the level editor) flies.
-      renderer.clearDepth();
-      renderer.render(viewmodel.scene, viewmodel.camera);
-    }
+    // The weapon is drawn over the world, so it never sinks into walls. Not while the free camera (and the level editor) flies.
+    picture.render(!debug?.freeCameraActive);
     debug?.perf.addRender(performance.now() - renderStartMs);
   },
   () => game.isPlaying,
 );
+lighting.capture(renderer, viewmodel.scene);
 loop.start();

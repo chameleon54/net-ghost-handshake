@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { dummyConfig } from '../config/dummy';
 import type { EnemyGun } from '../config/enemyGuns';
+import { lightingConfig } from '../config/lighting';
 import type { Role } from '../config/roles';
 import { standInConfig } from '../config/standInEnemy';
 import type { StandInEnemy } from './standInEnemy';
@@ -17,6 +18,7 @@ const leaderBandColour = 0xc0302a;
 const bandHeightM = 0.05;
 const bandWidenM = 0.01; // just outside the head, so it does not flicker against it
 const gunColour = 0x15171a;
+const stillWithin = 1e-3; // a change smaller than this (metres, radians, shares) is not movement
 /**
  * Placeholder gun shapes (4.12, until the real model in phase 7b), so the threat can be read at a glance: a short pistol, a
  * long rifle, and a long, thick machine gun with a box magazine under it.
@@ -35,6 +37,8 @@ export class StandInView {
   private readonly body: THREE.Mesh;
   private readonly head: THREE.Mesh;
   private readonly gun = new THREE.Group();
+  /** Its pose as last drawn, to tell whether it moved. */
+  private pose: readonly number[] = [];
   private readonly standingBodyHeightM = dummyConfig.heightM - 2 * dummyConfig.headRadiusM;
 
   constructor(private readonly enemy: StandInEnemy) {
@@ -64,12 +68,17 @@ export class StandInView {
       this.gun.add(box);
     }
     this.group.add(this.body, this.head, this.gun);
+    this.group.traverse((object) => (object.castShadow = lightingConfig.enemyShadows));
     this.group.rotation.order = 'YXZ'; // turn to face first, then tip over relative to that facing
   }
 
-  /** Called every update. */
-  update(): void {
+  /** Called every update. True if it looks different from the last one (so its shadow must be drawn again). */
+  update(): boolean {
     const enemy = this.enemy;
+    const pose = [enemy.xM, enemy.feet.y, enemy.zM, enemy.yawRad, enemy.heightM, enemy.muzzleHeightNowM, enemy.fallProgress, enemy.flinchShare];
+    const moved = pose.some((value, i) => Math.abs(value - (this.pose[i] ?? Infinity)) > stillWithin);
+    if (!moved) return false;
+    this.pose = pose;
     const bodyHeightM = enemy.heightM - 2 * dummyConfig.headRadiusM;
     this.body.scale.y = bodyHeightM / this.standingBodyHeightM;
     this.body.position.y = bodyHeightM / 2;
@@ -79,5 +88,6 @@ export class StandInView {
     this.group.rotation.y = enemy.yawRad;
     // Tips over backwards when it falls, and a little during a flinch (decision 246).
     this.group.rotation.x = (Math.PI / 2) * enemy.fallProgress + standInConfig.flinchTiltDeg * (Math.PI / 180) * enemy.flinchShare;
+    return true;
   }
 }

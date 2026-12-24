@@ -18,6 +18,8 @@ const small = (): LevelData => ({
     { id: 'crate', label: 'crate', kind: 'prop', xM: 0, zM: 0, widthM: 1, depthM: 1, heightM: 1 },
     { id: 'wall', label: 'north wall', kind: 'wall', xM: 0, zM: -4.15, widthM: 10.6, depthM: 0.3, heightM: 3 },
   ],
+  dressing: [],
+  markings: [],
   coverAdd: [],
   coverRemove: [],
   acousticZones: [],
@@ -38,7 +40,7 @@ const problemsOf = (raw: unknown): readonly string[] => {
 
 describe('the level data format (5.2)', () => {
   it('the test arena file passes the checker and writes back exactly as it is', () => {
-    expect(testArenaLevel.boxes).toHaveLength(26);
+    expect(testArenaLevel.boxes).toHaveLength(27); // with the window to shoot a way through (5.6C)
     expect(levelToJson(checkLevel(JSON.parse(arenaText)))).toBe(arenaText);
   });
 
@@ -65,7 +67,7 @@ describe('the level data format (5.2)', () => {
     const noSpeakers: Partial<LevelData> = small();
     delete noSpeakers.speakers;
     expect(problemsOf(noSpeakers)).toEqual(['speakers must be a list']);
-    expect(problemsOf({ ...small(), formatVersion: 6 })).toEqual(['formatVersion must be one of 1, 2, 3, 4, 5 (this game reads all of them)']);
+    expect(problemsOf({ ...small(), formatVersion: 13 })).toEqual(['formatVersion must be one of 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 (this game reads all of them)']);
   });
 
   it('keeps optional fields out unless the file has them, and rounds editing dust off distances', () => {
@@ -198,9 +200,9 @@ describe('ids and dragging (5.2b, decision 281)', () => {
     for (const spot of [old.start, ...old.dummies, ...old.spawns]) delete (spot as Partial<typeof spot>).id;
     old.boxes[0].id = 'spawn-1'; // a box already holds the name a spawn would get
     const checked = checkLevel(old);
-    expect(checked.formatVersion).toBe(5);
+    expect(checked.formatVersion).toBe(12);
     expect([checked.start.id, checked.dummies[0].id, checked.spawns[0].id]).toEqual(['start', 'dummy-1', 'spawn-2']);
-    expect(levelToJson(checked)).toContain('"formatVersion": 5');
+    expect(levelToJson(checked)).toContain('"formatVersion": 12');
   });
 
   it('two items with one id are a problem, boxes and markers alike', () => {

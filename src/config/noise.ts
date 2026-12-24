@@ -21,8 +21,13 @@ export const noiseConfigDefaults = {
   /** A grenade bouncing, and its blast. */
   grenadeBounceM: 8,
   grenadeBlastM: 80,
-  /** A pane of glass shattering (5.4): about like a bullet impact. */
+  /** A bullet knocking a hole in glass (5.6C), and a sheet of it coming down (5.4): that one about like a bullet impact. */
+  glassHitM: 8,
   glassBreakM: 15,
+  /** A prop knocked off a table hitting the ground, glassware shattering, a paper stack bursting (5.5e). */
+  propFallM: 8,
+  propGlassBreakM: 10,
+  propPaperM: 3,
   /** Footsteps (milestone 3.4): crouching is close to silent, sprinting is loud (gameplay.md). */
   walkStepM: 6,
   crouchStepM: 2,

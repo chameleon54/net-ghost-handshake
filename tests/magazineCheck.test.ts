@@ -8,7 +8,7 @@ import { EventBus } from '../src/core/events';
 import { checkHoldProgress } from '../src/weapons/checkTiming';
 import type { WeaponEvents } from '../src/weapons/events';
 import { Gun, type GunInput } from '../src/weapons/gun';
-import { checkPose, type CheckPose, type CheckShape } from '../src/weapons/viewmodel/timeline';
+import { checkPose, restingReload, type ReloadPose, type CheckShape } from '../src/weapons/viewmodel/timeline';
 
 const dt = 1 / 60;
 const shape: CheckShape = {
@@ -20,8 +20,8 @@ const shape: CheckShape = {
   magTiltRad: c.checkMagTiltRad,
   magRollRad: c.checkMagRollRad,
 };
-const at = (progress: number): CheckPose => {
-  const out: CheckPose = { handX: 0, handY: 0, handZ: 0, magY: 0, magVisible: true, tilt: 0, magX: 0, magZ: 0, magPitchRad: 0, magRollRad: 0 };
+const at = (progress: number): ReloadPose => {
+  const out = restingReload();
   checkPose(progress, shape, out);
   return out;
 };

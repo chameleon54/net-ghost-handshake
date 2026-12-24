@@ -22,14 +22,18 @@ export class DummyView {
       new THREE.MeshStandardMaterial({ color: headColour }),
     );
     head.position.y = bodyHeightM + headRadiusM;
+    body.castShadow = head.castShadow = true;
     this.group.add(body, head);
     this.group.position.set(dummy.xM, 0, dummy.zM);
     this.group.rotation.order = 'YXZ'; // turn to face first, then tip over relative to that facing
     this.group.rotation.y = dummy.yawRad;
   }
 
-  /** Tip over backwards (away from the way it faces) as it dies. Called every update. */
-  update(): void {
-    this.group.rotation.x = (Math.PI / 2) * this.dummy.fallProgress;
+  /** Tip over backwards (away from the way it faces) as it dies. Called every update; true if it moved. */
+  update(): boolean {
+    const tiltRad = (Math.PI / 2) * this.dummy.fallProgress;
+    const moved = tiltRad !== this.group.rotation.x;
+    this.group.rotation.x = tiltRad;
+    return moved;
   }
 }

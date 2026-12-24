@@ -1,0 +1,43 @@
+import * as THREE from 'three';
+
+// Plays finished animation clips by the clock the game gives it (7c.1b, decision 315), not by its own: a reload clip takes
+// exactly as long as the rules say. Three's AnimationMixer is not used, because it does not write a value again that has
+// not changed, and the hands are moved further by code after the clip.
+
+interface Channel {
+  target: THREE.Object3D;
+  turns: boolean;
+  read: THREE.Interpolant;
+}
+
+export class ClipPlayer {
+  private readonly clips = new Map<string, Channel[]>();
+
+  constructor(root: THREE.Object3D, animations: readonly THREE.AnimationClip[]) {
+    for (const clip of animations) {
+      const channels: Channel[] = [];
+      for (const track of clip.tracks) {
+        const dot = track.name.lastIndexOf('.');
+        const target = root.getObjectByName(track.name.slice(0, dot));
+        if (!target) throw new Error(`The clip "${clip.name}" moves "${track.name}", which the model does not have`);
+        channels.push({ target, turns: track.name.endsWith('.quaternion'), read: (track as unknown as { createInterpolant(): THREE.Interpolant }).createInterpolant() });
+      }
+      this.clips.set(clip.name, channels);
+    }
+  }
+
+  /** Moves everything the clip moves `share` of the way (0 to 1) from where it is now to where the clip has it at `timeSec`. */
+  mix(name: string, timeSec: number, share: number): void {
+    if (share <= 0) return;
+    const channels = this.clips.get(name);
+    if (!channels) throw new Error(`There is no clip "${name}"`);
+    for (const { target, turns, read } of channels) {
+      const value = read.evaluate(timeSec) as ArrayLike<number>;
+      if (turns) target.quaternion.slerp(turn.fromArray(value as number[]).normalize(), share);
+      else target.position.lerp(place.fromArray(value as number[]), share);
+    }
+  }
+}
+
+const turn = new THREE.Quaternion();
+const place = new THREE.Vector3();

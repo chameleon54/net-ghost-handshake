@@ -1,16 +1,19 @@
 import * as THREE from 'three';
+import { rifleAimUpDeg, rifleGrips, rifleReloadClip } from '../../config/hands';
 import { viewConfig } from '../../config/view';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { EventBus } from '../../core/events';
 import type { GunId, WeaponEvents } from '../events';
-import { ViewmodelAnimator, type AnimatorInput, type PreviewKind } from './animator';
-import { buildModels, type ViewWeapon } from './models';
+import { ViewmodelAnimator, type AnimatorInput, type Pose, type PreviewKind } from './animator';
+import { buildModels, type RealHands, type ViewFiles, type ViewWeapon, type WeaponModel } from './models';
 
 const nearM = 0.01;
 const farM = 5;
 const lightColours = { sky: 0xffffff, ground: 0x444a50 } as const;
-const lightStrength = { sky: 1.5, sun: 1.8 } as const;
-const sunPositionM = { x: 1, y: 2, z: 1.5 };
+// Since 5.6 the room's picture (src/level/lighting.ts) also lights the weapon, so these only lift it, enough to
+// tell the dark rifle and gloves from the dim room (7c.1). The sun is on the left, the side of the gun the player sees.
+const lightStrength = { sky: 1, sun: 2 } as const;
+const sunPositionM = { x: -1, y: 2, z: 1.5 };
 
 // The weapon in front of the player. It lives in its own scene, drawn after the world with the depth cleared and its own
 // camera at a fixed field of view, so it never sinks into walls and does not grow when the view zooms in to aim.
@@ -23,12 +26,14 @@ export class Viewmodel {
   /** Each gun's ejection port in camera space, kept up to date every frame, for the casings. */
   readonly ejectionPorts: Record<GunId, THREE.Vector3> = { rifle: new THREE.Vector3(), pistol: new THREE.Vector3() };
 
-  private readonly models = buildModels();
+  private readonly models: Record<ViewWeapon, WeaponModel>;
   private currentWeapon: ViewWeapon = 'rifle';
   private readonly magazinePoint = new THREE.Vector3();
+  private readonly inHand = new THREE.Matrix4();
   private readonly animator = new ViewmodelAnimator();
 
-  constructor(events: EventBus<WeaponEvents>) {
+  constructor(events: EventBus<WeaponEvents>, files: ViewFiles) {
+    this.models = buildModels(files);
     this.scene.add(new THREE.HemisphereLight(lightColours.sky, lightColours.ground, lightStrength.sky));
     const sun = new THREE.DirectionalLight(0xffffff, lightStrength.sun);
     sun.position.set(sunPositionM.x, sunPositionM.y, sunPositionM.z);
@@ -81,7 +86,7 @@ export class Viewmodel {
     this.animator.update(dtSec, input);
     const pose = this.animator.pose;
 
-    for (const [id, model] of Object.entries(this.models) as [ViewWeapon, (typeof this.models)[ViewWeapon]][]) {
+    for (const [id, model] of Object.entries(this.models) as [ViewWeapon, WeaponModel][]) {
       model.root.visible = id === input.weapon;
     }
     this.currentWeapon = input.weapon;
@@ -106,11 +111,42 @@ export class Viewmodel {
     if (model.held) model.held.visible = (input.throwProgress ?? 0) < (input.throwReleaseShare ?? 1);
     if (model.handOff) model.handOff.position.set(base.handOff.x + pose.handX, base.handOff.y + pose.handY, base.handOff.z + pose.handZ);
 
+    if (model.real) this.placeRealHands(model, model.real, pose, input);
+
     // Tracers start where the muzzle really is this frame, and casings where the ejection port is.
     if (model.muzzle && model.ejection && (input.weapon === 'rifle' || input.weapon === 'pistol')) {
       this.scene.updateMatrixWorld();
       model.muzzle.getWorldPosition(this.muzzles[input.weapon]);
       model.ejection.getWorldPosition(this.ejectionPorts[input.weapon]);
     }
+  }
+
+  /**
+   * The rifle in Rook's real hands (7c.1b): the clips place the arms and the gun's parts, the gun follows the right hand,
+   * and for what the clips lack the left hand is sent to the magazine or the charging handle.
+   */
+  private placeRealHands(model: WeaponModel, real: RealHands, pose: Pose, input: AnimatorInput): void {
+    const { arms, gun, atEyes, clips, grips, chargingHandle } = real;
+    const { timeSec, share } = pose.reloadClip;
+    atEyes.rotation.x = THREE.MathUtils.degToRad(rifleAimUpDeg) * (input.aimBlend ?? 0);
+    arms.clips.mix('hold', 0, 1);
+    arms.clips.mix('aim', 0, input.aimBlend ?? 0);
+    arms.clips.mix('reload', timeSec, share);
+    const { mag, slide, base } = model;
+    chargingHandle.position.z = real.handleZ + pose.slideZ * pose.onHandle;
+    if (slide) slide.position.z = base.slideZ;
+    clips.mix('reload', timeSec, share);
+    if (slide) slide.position.z = Math.max(slide.position.z, base.slideZ + pose.slideZ); // locked back when empty, or cycling
+
+    // The new magazine is full; it takes the old one's place while both are out of the picture.
+    const swapped = share > 0 && timeSec >= rifleReloadClip.newMagazineSec;
+    const showing = swapped ? real.rounds.length - 1 : Math.min(input.magazineRounds ?? Infinity, real.rounds.length - 1);
+    real.rounds.forEach((version, rounds) => (version.visible = rounds === showing));
+
+    model.root.updateMatrixWorld(true);
+    this.inHand.copy(atEyes.matrixWorld).invert().multiply(arms.gunHand.matrixWorld).decompose(gun.position, gun.quaternion, gun.scale);
+    gun.updateMatrixWorld(true);
+    const [name, reach] = pose.onHandle > 0 ? (['handle', pose.onHandle] as const) : (['magazine', pose.onMagazine] as const);
+    arms.reach(grips[name], mag ? reach : 0, rifleGrips[name]);
   }
 }

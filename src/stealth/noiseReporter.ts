@@ -44,9 +44,20 @@ export class NoiseReporter {
     );
     events.on('grenade:bounced', ({ position }) => this.at('grenade-bounce', position, noiseConfig.grenadeBounceM));
     events.on('grenade:exploded', ({ position }) => this.at('grenade-blast', position, noiseConfig.grenadeBlastM));
-    // Glass shattering is loud (decision 179). A pane an enemy's bullet breaks is not a noise the player made.
+    // Glass shattering is loud (decision 179), a hole shot in it less so. What an enemy's bullet breaks is not a noise the player made.
+    events.on('glass:cracked', ({ position, by }) => {
+      if (by !== 'enemy') this.at('glass-hit', position, noiseConfig.glassHitM);
+    });
     events.on('glass:broken', ({ position, by }) => {
       if (by !== 'enemy') this.at('glass-break', position, noiseConfig.glassBreakM);
+    });
+    // Props (5.5e): a knock and a break are heard when Rook (his bullets, his body, a throw) or a blast caused them; not
+    // when an enemy did, or a prop settled by itself.
+    events.on('prop:landed', ({ position, by }) => {
+      if (by === 'player' || by === 'blast') this.at('prop-fall', position, noiseConfig.propFallM);
+    });
+    events.on('prop:broken', ({ position, kind, by }) => {
+      if (by === 'player' || by === 'blast') this.at('prop-break', position, kind === 'glass' ? noiseConfig.propGlassBreakM : noiseConfig.propPaperM);
     });
   }
 

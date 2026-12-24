@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { defineConfig, isRunnableDevEnvironment, type Plugin } from 'vite';
 
@@ -102,7 +102,7 @@ function levelSave(): Plugin {
 const kitListUrl = '/__kits/list';
 const kitFilesUrl = '/__kits/file';
 const kitsFolder = '../../game kits'; // from the project folder: WORK/game kits
-const modelFile = /\.(glb|gltf|obj)$/i;
+const modelFile = /\.(glb|gltf|obj|fbx)$/i;
 const kitFileTypes: Record<string, string> = {
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
@@ -112,6 +112,7 @@ const kitFileTypes: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.obj': 'text/plain',
+  '.fbx': 'application/octet-stream',
   '.mtl': 'text/plain',
 };
 
@@ -121,7 +122,11 @@ interface KitFile {
   texturePx: number;
 }
 
-/** Every model file in every kit, as `<kit folder>/<path>`. A kit with glTF files is listed with those only (most kits also ship the same pieces as OBJ). */
+/**
+ * Every model file in every kit, as `<kit folder>/<path>`. A kit with glTF files is listed with those only (most kits also
+ * ship the same pieces as OBJ and FBX); one without, with its FBX files (the low-poly pack has nothing else, decision 295);
+ * else its OBJ files.
+ */
 function listKits(root: string): KitFile[] {
   kitFileIndex.clear();
   const files: KitFile[] = [];
@@ -130,8 +135,10 @@ function listKits(root: string): KitFile[] {
     const models = readdirSync(join(root, kit.name), { recursive: true, encoding: 'utf8' })
       .filter((file) => modelFile.test(file))
       .map((file) => file.split(sep).join('/'));
-    const gltf = models.filter((file) => !/\.obj$/i.test(file));
-    for (const file of gltf.length > 0 ? gltf : models) files.push(measureKitFile(root, `${kit.name}/${file}`));
+    const gltf = models.filter((file) => /\.(glb|gltf)$/i.test(file));
+    const fbx = models.filter((file) => /\.fbx$/i.test(file));
+    const obj = models.filter((file) => /\.obj$/i.test(file));
+    for (const file of gltf.length > 0 ? gltf : fbx.length > 0 ? fbx : obj) files.push(measureKitFile(root, `${kit.name}/${file}`));
   }
   return files;
 }
@@ -170,7 +177,7 @@ function measureKitFile(root: string, path: string): KitFile {
           if (texture) used.add(resolve(folder, texture[1]));
         }
       }
-    } else {
+    } else if (/\.gl(b|tf)$/i.test(file)) {
       const data = readFileSync(file);
       const json = /\.glb$/i.test(file) ? data.toString('utf8', 20, 20 + data.readUInt32LE(12)) : data.toString('utf8'); // a .glb's first chunk is its JSON
       const gltf = JSON.parse(json) as { buffers?: { uri?: string }[]; images?: { uri?: string }[] };
@@ -198,12 +205,100 @@ function measureKitFile(root: string, path: string): KitFile {
   return { path, bytes, texturePx };
 }
 
+// "Copy kit models into the game" (5.5b Part 2, decision 289): the editor sends the level; the plan (src/level/kitCopy.ts)
+// says which kit files from credited packs to copy into src/assets/models/ and renames the boxes' models; every file is
+// checked before anything is written, then the files are copied and the level saved in one go (the page then reloads).
+// Since decision 295 the editor also sends each FBX file it converted to .glb (base64, by kit path): those bytes are
+// written instead of the FBX, once they are checked to be a .glb.
+const kitCopyUrl = '/__kits/copy';
+/** The level and the converted models together (a converted low-poly prop is a few KB, so this is generous). */
+const maxCopyBytes = maxLevelBytes + 32_000_000;
+/** "glTF", the first four bytes of every .glb. */
+const glbMagic = 0x46546c67;
+const modelsFolder = 'src/assets/models';
+/** Shared pictures (5.5f, decision 300): a converted .gltf's trim sheets, stored once each, shrunk, as WebP (assets.md). */
+const texturesFolder = 'src/assets/textures';
+const sharedTextureName = /^tex-[a-z0-9-]+$/;
+type KitCopyModule = typeof import('./src/level/kitCopy');
+type LevelDataModule = typeof import('./src/level/levelData');
+
 function kits(): Plugin {
   return {
     name: 'kits',
     apply: 'serve',
     configureServer(server) {
       const root = resolve(server.config.root, kitsFolder);
+      server.middlewares.use(kitCopyUrl, (req, res) => {
+        const answer = (status: number, text: string) => {
+          res.statusCode = status;
+          res.setHeader('content-type', 'text/plain; charset=utf-8');
+          res.end(text);
+        };
+        if (req.method !== 'POST') return answer(405, 'POST only');
+        let body = '';
+        req.setEncoding('utf8');
+        req.on('data', (chunk: string) => (body += chunk));
+        req.on('end', async () => {
+          if (body.length > maxCopyBytes) return answer(413, 'The level and its converted models are too big.');
+          const environment = server.environments.ssr;
+          if (!isRunnableDevEnvironment(environment)) return answer(500, 'The dev server cannot run the level checker.');
+          const { creditsWithCopies, needsConversion, planKitCopy, creditedPacks } = await environment.runner.import<KitCopyModule>('/src/level/kitCopy.ts');
+          const { checkLevel, levelToJson } = await environment.runner.import<LevelDataModule>('/src/level/levelData.ts');
+          const { levelSaveRequest } = await environment.runner.import<LevelSaveModule>('/src/level/levelSave.ts');
+          let plan: ReturnType<typeof planKitCopy>;
+          let converted: Record<string, string>;
+          let textures: Record<string, { from: string; data: string }>;
+          try {
+            const sent = JSON.parse(body) as { level: unknown; converted?: Record<string, string>; textures?: Record<string, { from: string; data: string }> };
+            plan = planKitCopy(checkLevel(sent.level));
+            converted = sent.converted ?? {};
+            textures = sent.textures ?? {};
+          } catch (error) {
+            return answer(400, `The level does not pass the checker: ${String(error)}`);
+          }
+          const header = req.headers[levelNameHeader];
+          const saved = levelSaveRequest(typeof header === 'string' ? header : undefined, levelToJson(plan.level));
+          if (!saved.ok) return answer(saved.status, saved.message);
+          // Every file is checked first, so nothing is half done.
+          const target = join(server.config.root, modelsFolder);
+          const written = new Map<string, Buffer>();
+          for (const copy of plan.copies) {
+            const source = resolve(root, copy.from);
+            const inside = relative(root, source);
+            if (inside.startsWith('..') || isAbsolute(inside) || !existsSync(source)) return answer(404, `Not found in the kits folder: ${copy.from}`);
+            const data = needsConversion(copy.from) ? Buffer.from(converted[copy.from] ?? '', 'base64') : readFileSync(source);
+            if (data.length < 12 || data.readUInt32LE(0) !== glbMagic) return answer(400, `${copy.from} was not converted to a .glb (the editor converts FBX files before copying).`);
+            const file = join(target, `${copy.to}.glb`);
+            const before = written.get(copy.to) ?? (existsSync(file) ? readFileSync(file) : null);
+            if (before && !before.equals(data)) return answer(409, `${copy.to}.glb already exists with different content (from another file of the same name): rename one first.`);
+            written.set(copy.to, data);
+          }
+          // Shared pictures: a tex- name, from a credited pack, WebP bytes (the editor shrinks them).
+          const pictures = new Map<string, Buffer>();
+          for (const [name, picture] of Object.entries(textures)) {
+            if (!sharedTextureName.test(name) || !creditedPacks.includes(picture.from.split('/')[0])) return answer(400, `Shared picture ${name} has a bad name or comes from a pack that is not credited.`);
+            const data = Buffer.from(picture.data, 'base64');
+            if (data.length < 12 || data.toString('latin1', 0, 4) !== 'RIFF' || data.toString('latin1', 8, 12) !== 'WEBP') return answer(400, `Shared picture ${name} is not a WebP picture.`);
+            pictures.set(name, data);
+          }
+          mkdirSync(target, { recursive: true });
+          for (const [name, data] of written) writeFileSync(join(target, `${name}.glb`), data);
+          if (pictures.size > 0) mkdirSync(join(server.config.root, texturesFolder), { recursive: true });
+          for (const [name, data] of pictures) writeFileSync(join(server.config.root, texturesFolder, `${name}.webp`), data);
+          const creditsFile = join(server.config.root, 'CREDITS.md');
+          // Credited by where the picture really is (the MegaKit's models name them beside themselves; they are in Textures/).
+          const realPath = (from: string) => {
+            const named = resolve(root, from);
+            const found = existsSync(named) ? named : textureElsewhereInKit(root, named);
+            return found ? relative(root, found).split('\\').join('/') : from;
+          };
+          const pictureCopies = Object.entries(textures).map(([to, picture]) => ({ from: realPath(picture.from), to }));
+          if (existsSync(creditsFile)) writeFileSync(creditsFile, creditsWithCopies(creditsWithCopies(readFileSync(creditsFile, 'utf8'), plan.copies), pictureCopies, '.webp'));
+          writeFileSync(join(server.config.root, levelsFolder, saved.fileName), saved.text);
+          res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify({ copied: [...written.keys(), ...[...pictures.keys()].map((name) => `${name}.webp`)], refused: plan.refused }));
+        });
+      });
       server.middlewares.use(kitListUrl, (_req, res) => {
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify(existsSync(root) ? listKits(root) : []));
@@ -233,4 +328,6 @@ function kits(): Plugin {
 
 export default defineConfig({
   plugins: [debugLog(), levelSave(), kits()],
+  // Models (5.5b) are assets: the game loads them by URL, the tests read their bytes (`?inline`) to check the asset rules.
+  assetsInclude: ['**/*.glb'],
 });

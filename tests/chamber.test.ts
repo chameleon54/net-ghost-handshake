@@ -171,6 +171,26 @@ describe('Rook in the chamber (5.3)', () => {
     expect(off.at.y).toBeLessThan(upM - 1);
   });
 
+  it('climbs the plant room with Space held: cooling unit, power cabinet, then the NE catwalk through the parapet gap', () => {
+    const input = new Input();
+    input.enabled = true;
+    const player = new Player(level.collision, { xM: 11.75, zM: -7, yawRad: 0 }); // facing north at the cooling unit
+    input.keyDown('KeyW');
+    let highestM = 0;
+    for (let i = 0; i < Math.round(6 / dtSec); i++) {
+      // A fresh press of Space every half second (a climb starts on a press), held in between so it climbs, not vaults.
+      if (i % 30 === 0) {
+        input.keyUp('Space');
+        input.keyDown('Space');
+      }
+      player.fixedUpdate(dtSec, input);
+      highestM = Math.max(highestM, player.position.y);
+    }
+    expect(highestM).toBeCloseTo(upM, 1);
+    expect(player.position.y).toBeCloseTo(upM, 1);
+    expect(player.position.z).toBeLessThan(-10); // on the catwalk, past its edge
+  });
+
   it("the steps are drawn but not solid, and each stair's ramp is solid but not drawn", () => {
     const steps = chamberLevel.boxes.filter((b) => b.label.includes('stairs step'));
     const ramps = chamberLevel.boxes.filter((b) => b.ramp);
@@ -288,19 +308,26 @@ describe('a squad in the chamber (5.3)', () => {
   });
 });
 
-describe('enemy grenades under a ceiling (5.3c; the chamber has none until 5.6)', () => {
-  it('with a test ceiling (9 m over the hall, 7.5 m over the ring) every planned lob stays under it, and most throws are still possible', async () => {
+describe('the ceiling (5.3c, built in 5.5f)', () => {
+  it('stops anything going up: 9 m over the hall, 7.5 m over the ring', () => {
+    const up = new Vector3(0, 1, 0);
+    expect(level.collision.rayDistance(new Vector3(5, 1, 8), up, 20)).toBeCloseTo(8, 1);
+    expect(level.collision.rayDistance(new Vector3(-16.5, 5, 0), up, 20)).toBeCloseTo(2.5, 1);
+  });
+
+  it('changes no cover: the architecture is decoration, and the ceiling boxes are walls', () => {
+    const without = { ...chamberLevel, boxes: chamberLevel.boxes.filter((box) => !box.id.startsWith('arch-')) };
+    expect(chamberLevel.boxes.length - without.boxes.length).toBe(5);
+    expect(levelCover(chamberLevel)).toEqual(levelCover(without));
+  });
+
+  it('every planned enemy lob stays under it, and most throws are still possible', async () => {
     // Without a ceiling over a third of the lobs peak above 9 m (the highest about 13.8 m). The lob check follows the whole
-    // flight through the level's collision, so once a ceiling is there the steep throws fail and a flatter angle is used.
+    // flight through the level's collision, so with the ceiling the steep throws fail and a flatter angle is used. These
+    // were the 5.3c test ceiling's numbers; 5.5f built that ceiling into the chamber.
     const hallM = 9;
     const ringM = 7.5;
-    const ceilings = [
-      { id: 'ceiling-hall', label: 'test ceiling', kind: 'wall' as const, xM: 0, zM: 0, widthM: 30.6, depthM: 24.6, heightM: 0.3, yM: hallM },
-      { id: 'ceiling-ring-w', label: 'test ceiling', kind: 'wall' as const, xM: -16.55, zM: 1.1, widthM: 2.8, depthM: 27.8, heightM: 0.3, yM: ringM },
-      { id: 'ceiling-ring-e', label: 'test ceiling', kind: 'wall' as const, xM: 16.55, zM: 1.1, widthM: 2.8, depthM: 27.8, heightM: 0.3, yM: ringM },
-      { id: 'ceiling-ring-s', label: 'test ceiling', kind: 'wall' as const, xM: 0, zM: 13.55, widthM: 35.6, depthM: 2.8, heightM: 0.3, yM: ringM },
-    ];
-    const roofed = buildGreybox([...chamberLevel.boxes, ...ceilings], levelLayout(chamberLevel));
+    const roofed = level;
     const points = new CoverPoints(cover, roofed.collision);
     const rooks = [new Vector3(-6, 0, 10.5), new Vector3(0, 0, 5), new Vector3(8, 0, -2), new Vector3(-16.5, upM, 0), new Vector3(0, upM, 13.5), new Vector3(4, upM, -8.5)];
     let pairs = 0;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rifleConfig } from '../config/rifle';
 import type { EventBus } from '../core/events';
 import type { WeaponEvents } from '../weapons/events';
+import { nextPositions } from './spareBuffers';
 
 const burstCount = 16; // the oldest burst is reused; a spray needs a handful at once
 const sparksPerBurst = 8;
@@ -50,7 +51,7 @@ export class ImpactSparks {
   private spawn(at: THREE.Vector3, normal: THREE.Vector3): void {
     const burst = this.bursts[this.next];
     this.next = (this.next + 1) % burstCount;
-    const position = burst.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const position = nextPositions(burst.points.geometry);
     for (let i = 0; i < sparksPerBurst; i++) {
       position.setXYZ(i, at.x, at.y, at.z);
       // Mostly out along the normal, scattered sideways, each at its own speed.
@@ -59,7 +60,6 @@ export class ImpactSparks {
       burst.velocities[i * 3 + 1] = (normal.y + (Math.random() * 2 - 1) * spreadShare) * speedMps;
       burst.velocities[i * 3 + 2] = (normal.z + (Math.random() * 2 - 1) * spreadShare) * speedMps;
     }
-    position.needsUpdate = true;
     burst.material.size = rifleConfig.sparkSizeM;
     burst.material.opacity = 1;
     burst.ageSec = 0;
@@ -77,13 +77,12 @@ export class ImpactSparks {
         burst.points.visible = false;
         continue;
       }
-      const position = burst.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const position = nextPositions(burst.points.geometry);
       const v = burst.velocities;
       for (let i = 0; i < sparksPerBurst; i++) {
         v[i * 3 + 1] -= gravityMps2 * dtSec;
         position.setXYZ(i, position.getX(i) + v[i * 3] * dtSec, position.getY(i) + v[i * 3 + 1] * dtSec, position.getZ(i) + v[i * 3 + 2] * dtSec);
       }
-      position.needsUpdate = true;
       burst.material.opacity = 1 - burst.ageSec / lifeSec;
     }
   }

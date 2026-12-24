@@ -897,14 +897,22 @@ export class StandInWorld implements StandInHooks {
     let onSurface = false;
     if (shot === 'hit') {
       this.end.copy(this.aim);
-      // A shot through a whole pane cracks it (the glass system counts the line) and still hurts him, unless the setting says
+      // A shot through glass knocks a hole in it (the glass system counts the line) and still hurts him, unless the setting says
       // the glass takes the shot (5.4, decision 283).
       const glassTakesIt = !glassConfig.enemyHitsLandThroughGlass && this.glass?.intactOnSegment(this.muzzle, this.aim);
-      if (!glassTakesIt) this.damagePlayer(enemyGunConfig[enemy.gun].damagePerHit, this.muzzle); // the gun decides the damage (4.12)
+      // A prop in the line takes the bullet instead (decision 298: props stop bullets): a bin can be cover against fire.
+      this.direction.subVectors(this.aim, this.muzzle);
+      const toAimM = this.direction.length();
+      this.direction.divideScalar(Math.max(toAimM, 1e-6));
+      if (this.collision.propRaycast(this.muzzle, this.direction, toAimM, this.hit)) {
+        onSurface = true;
+        this.end.copy(this.hit.point);
+        this.normal.copy(this.hit.normal);
+      } else if (!glassTakesIt) this.damagePlayer(enemyGunConfig[enemy.gun].damagePerHit, this.muzzle); // the gun decides the damage (4.12)
     } else {
       if (shot === 'miss') this.placeMiss();
       this.direction.subVectors(this.aim, this.muzzle).normalize();
-      if (this.collision.raycast(this.muzzle, this.direction, rifleConfig.maxRangeM, this.hit)) {
+      if (this.collision.bulletRaycast(this.muzzle, this.direction, rifleConfig.maxRangeM, this.hit)) {
         onSurface = true;
         this.end.copy(this.hit.point);
         this.normal.copy(this.hit.normal);
@@ -919,7 +927,7 @@ export class StandInWorld implements StandInHooks {
 
   /**
    * Picks a miss's aim point (in `aim`, which holds Rook's chest): a few tries off his chest, keeping the first that
-   * strikes a surface near him (his cover takes the fire); if none does, the first try, which flies past him. A whole pane of
+   * strikes a surface near him (his cover takes the fire); if none does, the first try, which flies past him. Standing
    * glass near him is better still: a try whose line goes through one wins at once, so panes burst around him (5.4).
    */
   private placeMiss(): void {
@@ -944,9 +952,9 @@ export class StandInWorld implements StandInHooks {
     this.aim.copy(hasSolidMiss ? this.solidMiss : this.firstMiss);
   }
 
-  /** True if the line from the muzzle to `end` goes through a whole pane within the near-surface distance of Rook's chest. */
+  /** True if the line from the muzzle to `end` goes through standing glass within the near-surface distance of Rook's chest. */
   private glassNearHim(glass: GlassPanes, end: Vector3): boolean {
-    return glass.panes.some((pane) => !pane.broken && glass.crossing(pane, this.muzzle, end, this.glassPoint) && this.glassPoint.distanceTo(this.chestNow) <= exposureConfig.missNearSurfaceM);
+    return glass.panes.some((pane) => glass.crossing(pane, this.muzzle, end, this.glassPoint) && this.glassPoint.distanceTo(this.chestNow) <= exposureConfig.missNearSurfaceM);
   }
 
   /** A round that flew past his head within the crack radius (not one that stopped short of him) sends `shot:near-miss`. */

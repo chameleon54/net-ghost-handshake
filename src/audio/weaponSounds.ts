@@ -1,3 +1,4 @@
+import { reloadMoments } from '../weapons/reloadTiming';
 import { audioConfig } from '../config/audio';
 import { exposureConfig } from '../config/exposure';
 import type { EventBus } from '../core/events';
@@ -9,10 +10,6 @@ import type { Rng } from './synth';
 
 // Where each part of an animation happens, as a share of its length. They match the animations in
 // weapons/viewmodel/timeline.ts, so a magazine is heard leaving when it is seen leaving.
-const reloadMagOutAt = 0.2;
-const reloadMagInAt = 0.82;
-const rackPullAt = 0.15;
-const rackReleaseAt = 0.5;
 const checkMagOutAt = 0.22; // the magazine leaves the well (timeline.ts: slides out from 0.15 to 0.3)
 const checkMagInAt = 0.9; // and is pushed home (back in from 0.7 to 0.95)
 const inspectChamberPullAt = 0.66;
@@ -29,6 +26,10 @@ const clinkMinVolume = 0.2;
 const grenadeBounceMinGapSec = 0.05;
 const bounceSpeedForFullVolumeMps = 6;
 const bounceMinVolume = 0.25;
+const crackVolume = { first: 0.6, last: 1 }; // each hole sounds louder...
+const crackRate = { first: 1.15, last: 0.75 }; // ...and deeper, the less of the sheet still stands
+const propShatterVolume = 0.5; // a flask is smaller than a window: quieter...
+const propShatterRate = 1.4; // ...and higher
 
 interface Scheduled {
   inSec: number;
@@ -78,16 +79,15 @@ export class WeaponSounds {
       const own = tap < taps ? (`rack-tap-${Math.min(tap, distinctRackSounds)}` as SoundName) : 'rack-final';
       this.play(own);
     });
-    events.on('weapon:reload-started', ({ durationSec, rackShare }) => {
+    events.on('weapon:reload-started', ({ weapon, durationSec, rackShare }) => {
       this.cancelAll();
-      const swapSec = durationSec * (1 - rackShare);
-      this.later(swapSec * reloadMagOutAt, 'reload', () => this.play('mag-out'));
-      this.later(swapSec * reloadMagInAt, 'reload', () => this.play('mag-in'));
+      const at = reloadMoments(weapon, durationSec, rackShare);
+      this.later(at.magOutSec, 'reload', () => this.play('mag-out'));
+      this.later(at.magInSec, 'reload', () => this.play('mag-in'));
       if (rackShare > 0) {
-        // An empty gun: the rack pulls the slide, then lets it snap forward.
-        const rackSec = durationSec * rackShare;
-        this.later(swapSec + rackSec * rackPullAt, 'reload', () => this.play('rack-tap-1'));
-        this.later(swapSec + rackSec * rackReleaseAt, 'reload', () => this.play('slide-release'));
+        // An empty gun: the slide or bolt is pulled back, then snaps forward.
+        this.later(at.rackPullSec, 'reload', () => this.play('rack-tap-1'));
+        this.later(at.rackReleaseSec, 'reload', () => this.play('slide-release'));
       }
     });
     events.on('weapon:check-started', ({ durationSec }) => {
@@ -127,9 +127,22 @@ export class WeaponSounds {
     events.on('shot:landed', ({ hit, end }) => {
       if (hit) this.player.play('impact', { position: end, rate: this.rate() }); // a bullet in a wall or the floor, where it landed
     });
-    // Glass (5.4): a crack for each bullet through a whole pane, the shatter when it breaks, both from where it was hit.
-    events.on('glass:cracked', ({ position }) => this.player.play('glass-crack', { position, rate: this.rate(), note: 'glass cracks' }));
+    // Glass (5.4): a crack for each bullet through it, the shatter when the last of a sheet comes down, both from where it was hit.
+    events.on('glass:cracked', ({ pane, position }) => {
+      const gone = 1 - pane.standing.length / pane.pieces.length;
+      const between = ({ first, last }: { first: number; last: number }) => first + (last - first) * gone;
+      this.player.play('glass-crack', { position, volume: between(crackVolume), rate: this.rate() * between(crackRate), note: 'glass cracks' });
+    });
     events.on('glass:broken', ({ position }) => this.player.play('glass-break', { position, rate: this.rate(), note: 'glass shatters' }));
+    // Props (5.5e), with sounds the game already has until 7d: a thud when one lands (louder the faster), a small shatter for
+    // glassware. A paper stack bursting is quiet: the bullet's own impact covers it.
+    events.on('prop:landed', ({ position, speedMps }) => {
+      const volume = Math.min(Math.max(speedMps / bounceSpeedForFullVolumeMps, bounceMinVolume), 1);
+      this.player.play('land-soft', { position, volume, rate: this.rate(), note: 'a prop lands' });
+    });
+    events.on('prop:broken', ({ position, kind }) => {
+      if (kind === 'glass') this.player.play('glass-break', { position, volume: propShatterVolume, rate: this.rate() * propShatterRate, note: 'glassware shatters' });
+    });
     events.on('grenade:pin', () => this.play('grenade-pin'));
     events.on('grenade:thrown', () => this.play('grenade-throw'));
     events.on('grenade:bounced', ({ position, speedMps }) => {

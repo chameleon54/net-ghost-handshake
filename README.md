@@ -2,7 +2,7 @@
 
 A single-player browser first-person shooter built with three.js.
 
-Work in progress.
+Play it in the browser: https://net-ghost-handshake.vercel.app/
 
 ## Run it
 

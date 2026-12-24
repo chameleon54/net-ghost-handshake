@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pistolConfig } from '../src/config/pistol';
-import { rifleConfig } from '../src/config/rifle';
+import { rifleConfig, rifleConfigDefaults } from '../src/config/rifle';
 import { viewmodelConfig, viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { EventBus } from '../src/core/events';
 import type { WeaponEvents } from '../src/weapons/events';
@@ -8,7 +8,8 @@ import { Gun } from '../src/weapons/gun';
 import { Knife } from '../src/weapons/knife';
 import { ViewmodelAnimator, type AnimatorInput } from '../src/weapons/viewmodel/animator';
 import { Spring } from '../src/weapons/viewmodel/spring';
-import { easeOutBack, reloadPose, segment, smooth, type ReloadPose } from '../src/weapons/viewmodel/timeline';
+import { easeOutBack, reloadClipPose, reloadPose, restingReload, segment, smooth, type ReloadPose } from '../src/weapons/viewmodel/timeline';
+import { rifleReloadClip } from '../src/config/hands';
 import { WeaponSet } from '../src/weapons/weaponSet';
 
 const dtSec = 1 / 60;
@@ -72,7 +73,7 @@ describe('timeline curves', () => {
 describe('reloadPose', () => {
   const shape = { handReachM: 0.26, magDropM: 0.28, handDipM: 0.32 };
   const at = (progress: number): ReloadPose => {
-    const out: ReloadPose = { handX: 0, handY: 0, handZ: 0, magY: 0, magVisible: true, tilt: 0 };
+    const out = restingReload();
     reloadPose(progress, shape, out);
     return out;
   };
@@ -108,6 +109,26 @@ describe('reloadPose', () => {
       if (pose.magVisible && previous.magVisible) expect(Math.abs(pose.magY - previous.magY)).toBeLessThan(0.02);
       previous = pose;
     }
+  });
+});
+
+describe('reloadClipPose (the rifle\'s reload clip at its own speed)', () => {
+  const { lengthSec, emptyLengthSec, magazineInSec } = rifleReloadClip;
+  const at = (progress: number, rackShare: number) => reloadClipPose(progress, rackShare, { timeSec: 0, share: 0 });
+
+  it('starts and ends on the usual hold', () => {
+    for (const rackShare of [0, 0.37]) for (const progress of [0, 1]) expect(at(progress, rackShare).share).toBeCloseTo(0);
+  });
+
+  it('a second of the game\'s reload is a second of the clip, with the configured times', () => {
+    const { reloadTimeSec, emptyReloadRackSec } = rifleConfigDefaults;
+    expect(at(1 / reloadTimeSec, 0).timeSec).toBeCloseTo(1);
+    expect(at(1 / (reloadTimeSec + emptyReloadRackSec), 0.37).timeSec).toBeCloseTo(1);
+  });
+
+  it('the clip shows in full until the magazine is home, and from empty until the very end', () => {
+    expect(at(magazineInSec / lengthSec, 0).share).toBe(1);
+    expect(at((emptyLengthSec - 0.2) / emptyLengthSec, 0.37).share).toBe(1);
   });
 });
 
@@ -169,14 +190,15 @@ describe('ViewmodelAnimator', () => {
     expect(animator.pose.pitchRad).toBeCloseTo(0);
   });
 
-  it('follows the reload progress it is given, and hides the magazine mid-reload', () => {
+  it('follows the reload progress it is given, and takes the magazine out of the picture mid-reload', () => {
     const animator = new ViewmodelAnimator();
     animator.update(dtSec, { ...idle, reloadProgress: 0.4 });
-    expect(animator.pose.magVisible).toBe(false);
-    expect(animator.pose.handY).toBeLessThan(-0.1);
+    expect(animator.pose.reloadClip.share).toBeCloseTo(1); // the clip carries it down
+    expect(animator.pose.reloadClip.timeSec).toBeGreaterThan(rifleReloadClip.magazineOutSec);
     animator.update(dtSec, { ...idle, reloadProgress: null });
-    expect(animator.pose.magVisible).toBe(true);
-    expect(animator.pose.handY).toBe(0);
+    expect(animator.pose.reloadClip.share).toBe(0);
+    animator.update(dtSec, { ...idle, weapon: 'pistol', reloadProgress: 0.4 });
+    expect(animator.pose.magY).toBeLessThan(-0.2); // the pistol still drops it by code
   });
 
   it('eases into the sprint pose and back out', () => {
@@ -210,14 +232,13 @@ describe('ViewmodelAnimator', () => {
     const animator = new ViewmodelAnimator();
     animator.update(dtSec, idle);
     animator.playPreview('reload', 1);
-    let sawMagGone = false;
+    let sawClip = false;
     for (let i = 0; i < 90; i++) {
       animator.update(dtSec, idle);
-      if (!animator.pose.magVisible) sawMagGone = true;
+      if (animator.pose.reloadClip.share > 0.99) sawClip = true;
     }
-    expect(sawMagGone).toBe(true);
-    expect(animator.pose.magVisible).toBe(true);
-    expect(animator.pose.handY).toBe(0);
+    expect(sawClip).toBe(true);
+    expect(animator.pose.reloadClip.share).toBe(0);
   });
 
   it('slow motion stretches a preview', () => {
@@ -228,7 +249,8 @@ describe('ViewmodelAnimator', () => {
       animator.playPreview('reload', 1);
       for (let i = 0; i < 60; i++) animator.update(dtSec, idle); // 1 s of real time is only 0.25 s of animation
       animator.update(dtSec, idle);
-      expect(animator.pose.handZ).toBeGreaterThan(0.1); // still early in the reload (reaching)
+      expect(animator.pose.reloadClip.share).toBeGreaterThan(0.1); // still in the reload
+      expect(animator.pose.reloadClip.timeSec).toBeLessThan(rifleReloadClip.newMagazineSec); // and early in it
     } finally {
       viewmodelConfig.slowMotionScale = viewmodelConfigDefaults.slowMotionScale;
     }

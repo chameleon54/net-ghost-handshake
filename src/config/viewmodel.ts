@@ -11,7 +11,7 @@ export const viewmodelConfigDefaults = {
   pistolKickUpRad: 0.14,
 
   // Cycling the slide (pistol) or bolt (rifle) on a shot.
-  rifleBoltBackM: 0.035,
+  rifleBoltBackM: 0.08,
   pistolSlideBackM: 0.05,
   slideBackSec: 0.04,
   slideForwardSec: 0.07,

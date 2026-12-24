@@ -297,15 +297,15 @@ export function installDebugTools({ scene, input, player, viewmodel, weapons, au
   // Weapon animation: play each one on demand, slow it down to judge it, and tune its numbers.
   const animationFolder = gui.addFolder('Weapon animation');
   animationFolder.close();
-  const previewSec = { reload: 1.8, draw: 0.4, check: 1.0 };
+  const previewSec = { draw: 0.4, check: 1.0 };
   animationFolder.add(viewmodelConfig, 'slowMotionScale', 0.05, 1, 0.05).name('Slow motion (kicks and previews)');
-  animationFolder.add(previewSec, 'reload', 0.5, 5, 0.1).name('Preview reload time (s)');
+  const heldGun = () => (weapons.current === 'pistol' ? pistolConfig : rifleConfig); // a reload preview takes the gun's real time
   animationFolder.add(previewSec, 'draw', 0.1, 2, 0.05).name('Preview draw time (s)');
   animationFolder.add(previewSec, 'check', 0.3, 3, 0.05).name('Preview check time (s)');
   animationFolder.add({ play: () => viewmodel.preview('draw', previewSec.draw) }, 'play').name('Play: draw');
   animationFolder.add({ play: () => viewmodel.preview('fire', 0) }, 'play').name('Play: fire');
-  animationFolder.add({ play: () => viewmodel.preview('reload', previewSec.reload) }, 'play').name('Play: reload');
-  animationFolder.add({ play: () => viewmodel.preview('emptyReload', previewSec.reload + 0.4) }, 'play').name('Play: empty reload (with rack)');
+  animationFolder.add({ play: () => viewmodel.preview('reload', heldGun().reloadTimeSec) }, 'play').name('Play: reload');
+  animationFolder.add({ play: () => viewmodel.preview('emptyReload', heldGun().reloadTimeSec + heldGun().emptyReloadRackSec) }, 'play').name('Play: empty reload (with rack)');
   animationFolder.add({ play: () => viewmodel.preview('check', previewSec.check) }, 'play').name('Play: check magazine');
   animationFolder.add({ play: () => viewmodel.preview('inspect', 0) }, 'play').name('Play: inspect');
   const casingPanel = animationFolder.addFolder(casingFolder.title);

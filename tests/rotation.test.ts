@@ -99,7 +99,7 @@ describe('a turned pane of glass', () => {
     const at = turned(x, 0, yaw);
     return { kind: glass ? 'prop' : 'wall', xM: at.x, zM: at.z, widthM, depthM: glass ? 0.2 : 0.4, heightM: glass ? 2.4 : 3, yawDeg: yaw, ...(glass ? { glass: true } : {}) };
   };
-  const boxes = [piece(-13, 20), piece(13, 20), piece(0, 6, true)];
+  const boxes = [piece(-12, 20), piece(12, 20), piece(0, 4, true)];
   const layout: RoomLayout = { size: { widthM: 20, depthM: 20 }, floors: [], hazards: [] };
   const southSide = turned(0, 5, yaw);
   const northSide = turned(0, -5, yaw);
@@ -119,26 +119,26 @@ describe('a turned pane of glass', () => {
 
   it('its obstacle on the navigation mesh is turned with it: closed while whole, open once broken', () => {
     expect(reaches()).toBe(false);
-    navigation.openPane(level.floorGlass[0].id);
+    navigation.setPane(level.floorGlass[0].id, []);
     expect(reaches()).toBe(true);
-    navigation.closePane(level.floorGlass[0].id);
+    navigation.setPane(level.floorGlass[0].id, [level.floorGlass[0].box]);
     expect(reaches()).toBe(false);
   });
 
   it('a bullet through its middle crosses it; one through a corner of its square outline does not', () => {
     const pane = level.glass.panes[0];
     const out = new Vector3();
-    expect(level.glass.crossing(pane, new Vector3(southSide.x, 1.2, southSide.z), new Vector3(northSide.x, 1.2, northSide.z), out)).toBe(true);
+    expect(level.glass.crossing(pane, new Vector3(southSide.x, 1.2, southSide.z), new Vector3(northSide.x, 1.2, northSide.z), out)).not.toBeNull();
     expect(overFootprint(pane.box, out.x, out.z, 0.001)).toBe(true);
     const corner = new Vector3(pane.bounds.max.x - 0.05, 1.2, pane.bounds.max.z - 0.05);
-    expect(level.glass.crossing(pane, new Vector3(corner.x, 1.2, corner.z + 3), new Vector3(corner.x, 1.2, corner.z - 0.2), out)).toBe(false);
+    expect(level.glass.crossing(pane, new Vector3(corner.x, 1.2, corner.z + 3), new Vector3(corner.x, 1.2, corner.z - 0.2), out)).toBeNull();
   });
 
   it('a blast measures to the turned pane itself', () => {
     const pane = level.glass.panes[0];
     const beside = turned(0, 1.5, yaw); // 1.5 m off its middle, square to it
-    expect(level.glass.blast(new Vector3(beside.x, 1, beside.z), 1.3)).toEqual([]);
-    expect(level.glass.blast(new Vector3(beside.x, 1, beside.z), 1.5)).toEqual([pane]);
+    expect(level.glass.inBlast(new Vector3(beside.x, 1, beside.z), 1.3)).toEqual([]);
+    expect(level.glass.inBlast(new Vector3(beside.x, 1, beside.z), 1.5)).toEqual([pane]);
   });
 });
 
@@ -154,6 +154,8 @@ describe('the format and the editor', () => {
       { id: 'crate', label: 'crate', kind: 'prop', xM: 0, zM: 0, widthM: 2, depthM: 1, heightM: 1 },
       { id: 'bench', label: 'bench', kind: 'prop', xM: 5, zM: 0, widthM: 4, depthM: 1, heightM: 1, yawDeg: 30 },
     ],
+    dressing: [],
+    markings: [],
     coverAdd: [],
     coverRemove: [],
     acousticZones: [],

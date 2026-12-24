@@ -27,7 +27,13 @@ export function createRayHit(): RayHit {
 // plus the surface's thickness in one update: 36 m/s at 60 Hz. Walking, sprinting, sliding (8 m/s) and the fall speed cap (30 m/s) stay below that.
 // Re-check if anything faster ever carries the player.
 export class LevelCollision {
+  /** What bodies bump into (with the glass): every solid box as a box. */
   private readonly bvh: MeshBVH;
+  /**
+   * What rays meet (bullets, sight, grenades): the same, except that an open box (5.5c Part 2) is its model's triangles, so
+   * rays pass its gaps. The same BVH as `bvh` when the level has no open box.
+   */
+  private readonly rayBvh: MeshBVH;
   /** Only the parts Space may climb, or null if there are none. */
   private readonly climbableBvh: MeshBVH | null;
 
@@ -43,9 +49,13 @@ export class LevelCollision {
 
   /** What bodies bump into: the level, plus the panes of glass still whole (5.4). Rays do not see the glass: sight, cover and bullets pass through it. */
   private solids: MeshBVH[];
+  /** The props' bullet ray (5.5e Part 2, decision 298), or null before the props are in: props stop bullets, nothing else. */
+  private propRay: ((origin: Vector3, direction: Vector3, maxDistanceM: number, out: RayHit) => boolean) | null = null;
+  private readonly propHit = createRayHit();
 
-  constructor(geometry: BufferGeometry, climbableGeometry: BufferGeometry | null = null) {
+  constructor(geometry: BufferGeometry, climbableGeometry: BufferGeometry | null = null, rayGeometry: BufferGeometry | null = null) {
     this.bvh = new MeshBVH(geometry);
+    this.rayBvh = rayGeometry ? new MeshBVH(rayGeometry) : this.bvh;
     this.solids = [this.bvh];
     this.climbableBvh = climbableGeometry ? new MeshBVH(climbableGeometry) : null;
   }
@@ -60,7 +70,7 @@ export class LevelCollision {
    * With `climbableOnly` only the parts Space may climb are considered.
    */
   rayDistance(origin: Vector3, direction: Vector3, maxDistanceM: number, climbableOnly = false): number {
-    const bvh = climbableOnly ? this.climbableBvh : this.bvh;
+    const bvh = climbableOnly ? this.climbableBvh : this.rayBvh;
     if (!bvh) return Infinity;
     this.ray.origin.copy(origin);
     this.ray.direction.copy(direction);
@@ -75,7 +85,7 @@ export class LevelCollision {
   raycast(origin: Vector3, direction: Vector3, maxDistanceM: number, out: RayHit): boolean {
     this.ray.origin.copy(origin);
     this.ray.direction.copy(direction);
-    const hit = this.bvh.raycastFirst(this.ray, DoubleSide, 0, maxDistanceM);
+    const hit = this.rayBvh.raycastFirst(this.ray, DoubleSide, 0, maxDistanceM);
     let found = false;
     if (hit) {
       out.distanceM = hit.distance;
@@ -96,6 +106,26 @@ export class LevelCollision {
       }
     }
     return found;
+  }
+
+  /** Hands in the props' bullet ray (decision 298: props stop bullets, Rook's and enemies'). Sight and cover never ask it. */
+  setPropRay(ray: (origin: Vector3, direction: Vector3, maxDistanceM: number, out: RayHit) => boolean): void {
+    this.propRay = ray;
+  }
+
+  /** True if a prop is on the line within `maxDistanceM`, written into `out`. Always false before `setPropRay`. */
+  propRaycast(origin: Vector3, direction: Vector3, maxDistanceM: number, out: RayHit): boolean {
+    return this.propRay !== null && this.propRay(origin, direction, maxDistanceM, out);
+  }
+
+  /** A bullet's ray: like `raycast`, but a prop nearer than the wall stops it (decision 298). */
+  bulletRaycast(origin: Vector3, direction: Vector3, maxDistanceM: number, out: RayHit): boolean {
+    const wall = this.raycast(origin, direction, maxDistanceM, out);
+    if (!this.propRaycast(origin, direction, wall ? out.distanceM : maxDistanceM, this.propHit)) return wall;
+    out.distanceM = this.propHit.distanceM;
+    out.point.copy(this.propHit.point);
+    out.normal.copy(this.propHit.normal);
+    return true;
   }
 
   /**
