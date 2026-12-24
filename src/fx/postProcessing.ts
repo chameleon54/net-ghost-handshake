@@ -9,8 +9,8 @@ import { lightingConfig as config } from '../config/lighting';
 // The finished picture (5.6, decision 307). Each frame, in order:
 // 1. the world, into a picture that keeps brightness above white (so lights can glow);
 // 2. the weapon on top, with the depth cleared, so it never sinks into walls (as before 5.6);
-// 3. glow (bloom) round whatever is brighter than the threshold: lights, screens, muzzle flashes, worked out at a share
-//    of the resolution;
+// 3. glow (bloom) round whatever is brighter than the threshold: lights, screens, muzzle flashes. The pass works at half the
+//    screen's resolution by itself; any smaller skips pixels, and thin or far lights flicker (decision 308);
 // 4. the filmic finish (Neutral tone mapping) and the screen's colours;
 // 5. edge smoothing (FXAA).
 // Measured on integrated graphics (decision 307), two things were left out: soft darkening where things meet (three's
@@ -32,9 +32,7 @@ export class Picture {
     this.weapon.clearDepth = true;
     this.composer.addPass(this.weapon);
     const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), config.bloomStrength, config.bloomRadius, config.bloomThreshold);
-    // the composer sizes every pass to the screen; the glow is soft, so it is worked out smaller (and stretched to fit)
-    const bloomSize = bloom.setSize.bind(bloom);
-    bloom.setSize = (width, height) => bloomSize(Math.round(width * config.bloomResolutionShare), Math.round(height * config.bloomResolutionShare));
+    bloom.materialHighPassFilter.uniforms.smoothWidth.value = config.bloomSoftness;
     this.composer.addPass(bloom);
     this.composer.addPass(new OutputPass());
     this.composer.addPass(new FXAAPass());

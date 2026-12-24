@@ -5,11 +5,11 @@ export const lightingConfig = {
   /** Overall brightness of the finished picture, before the filmic finish (Neutral tone mapping). */
   exposure: 1,
   /** Glow (bloom): only what is brighter than `threshold` (1 = a white wall fully lit) spreads light round itself. */
-  bloomStrength: 0.55,
+  bloomStrength: 0.2, // three.js multiplies this by 3 inside
   bloomRadius: 0.35,
   bloomThreshold: 0.95,
-  /** The glow is worked out at this share of the screen's resolution (it is soft, and costs less smaller). */
-  bloomResolutionShare: 0.5,
+  /** How far above the threshold a light reaches its full glow. Near 0, a light at the threshold flickers on and off as Rook moves. */
+  bloomSoftness: 0.6,
   /** How much brighter than a lit white the lights made in code (strip lights, status lights, the beacon) are drawn, so they glow. */
   glowBrightness: 3,
   /** The same for screens' pictures: brighter than paint, less than a lamp. */
