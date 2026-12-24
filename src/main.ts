@@ -640,9 +640,11 @@ const loop = new Loop(
     if (carrier) {
       camera.getWorldPosition(eye);
       camera.getWorldDirection(lookDirection);
+      const throwPressed = carrier.holding && input.consumeButtonPress(fireButton);
+      if (throwPressed) input.buttonUp(fireButton); // the throw uses up the whole click: the rifle must not fire while it is still held
       carrier.update({
         usePressed: inspectKey.tapped,
-        throwPressed: carrier.holding && input.consumeButtonPress(fireButton),
+        throwPressed,
         canPickUp: !thrower.busy && !heals.busy && !gunBusy && !player.mantle.active,
         eye,
         forward: lookDirection,

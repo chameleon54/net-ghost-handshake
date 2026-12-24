@@ -18,6 +18,19 @@ describe('Input', () => {
     expect(input.isButtonDown(0)).toBe(true);
   });
 
+  it('a click used up in code (a thrown prop) no longer counts as held, until the next click', () => {
+    const input = new Input();
+    input.enabled = true;
+    input.buttonDown(0);
+    expect(input.consumeButtonPress(0)).toBe(true);
+    input.buttonUp(0); // what the throw does, with the finger still on the button
+    expect(input.isButtonDown(0)).toBe(false);
+    input.buttonUp(0); // the finger lets go
+    input.buttonDown(0);
+    expect(input.isButtonDown(0)).toBe(true);
+    expect(input.consumeButtonPress(0)).toBe(true);
+  });
+
   it('reports a key press once, even if the key was released before it was read', () => {
     const input = new Input();
     input.enabled = true;
