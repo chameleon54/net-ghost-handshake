@@ -1,4 +1,4 @@
-import { rifleCheckClip, rifleHandlingClips as handling, rifleReloadClip, rifleShortClips } from '../../config/hands';
+import { breakOffSec, checkBreakOffSec, handlingClips, pistolPullTurn, reloadClips, shortClips } from '../../config/hands';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import { inspectLengthSec } from '../checkTiming';
 import type { GunId } from '../events';
@@ -6,32 +6,26 @@ import type { ViewWeapon } from './models';
 import { MovementClips } from './movementClips';
 import { Spring } from './spring';
 import {
-  checkPose,
-  type CheckShape,
   type JamTap,
   clamp01,
   easeOutBack,
   grenadeThrowKeys,
-  gunInspectKeys,
   inspectClipPose,
+  inspectSlidePose,
+  pistolInspectKeys,
   rifleInspectKeys,
   type Key,
-  inspectChamberCheck,
   knifeSlashKeys,
-  rackPose,
   type ReloadClipPose,
   checkClipPose,
   jamClipPose,
   reloadClipPose,
   restingClip,
-  reloadPose,
-  restingReload,
   sampleKeys,
   segment,
+  slidePullPose,
   smooth,
-  type RackPose,
-  type ReloadPose,
-  type ReloadShape,
+  type SlideHandPose,
   type Transform,
 } from './timeline';
 
@@ -44,38 +38,31 @@ export interface Pose {
   pitchRad: number;
   yawRad: number;
   rollRad: number;
-  /** The magazine, and whether it is in view. */
-  magY: number;
-  /** The magazine's sideways and forward offsets and its tilt (a check lifts it up and turns it toward the camera). */
-  magX: number;
-  magZ: number;
-  magPitchRad: number;
-  magRollRad: number;
-  magVisible: boolean;
   /** The slide (pistol) or bolt (rifle), moved toward the player. */
   slideZ: number;
+  /** The left hand on the pistol's slide, and how far back the hand is. */
+  slideHand: SlideHandPose;
+  slideHandZ: number;
   /** A brass casing stuck in the ejection port (a jam). */
   stuckCasing: boolean;
-  /** The off hand. */
-  handX: number;
-  handY: number;
-  handZ: number;
-  /** The rifle's reload clip (7c.1b). */
+  /** The gun's reload clip (7c.1b). */
   reloadClip: ReloadClipPose;
-  /** The rifle's fire clips (7c.2): where they are, and where the shot before left them, shown `lastShare` strong. */
+  /** The reload is of an empty gun: at its end the slide or bolt goes home. */
+  emptyReload: boolean;
+  /** The gun's fire clips (7c.2): where they are, and where the shot before left them, shown `lastShare` strong. */
   fireSec: number;
   lastFireSec: number;
   lastShare: number;
   /** The nudge of picking something up. */
   interactSec: number;
-  /** The rifle's reload has got to the new magazine, which is full. */
+  /** The reload has got to the new magazine, which is full. */
   newMagazine: boolean;
-  /** The rifle coming to the eye and leaving it (7c.2 part B): both clips at the same height, `aimOutShare` says which shows. */
+  /** The gun coming to the eye and leaving it (7c.2 part B): both clips at the same height, `aimOutShare` says which shows. */
   aimInSec: number;
   aimOutSec: number;
   aimShare: number;
   aimOutShare: number;
-  /** The rifle coming up from below, and being put away. */
+  /** The gun coming up from below, and being put away. */
   drawSec: number;
   drawShare: number;
   hideSec: number;
@@ -120,17 +107,10 @@ export interface AnimatorInput {
 
 export type PreviewKind = 'draw' | 'fire' | 'reload' | 'emptyReload' | 'check' | 'inspect';
 
-// How far back the off hand reaches along the gun to the magazine, and to the slide or bolt to rack it. They differ between
-// guns: the pistol's hand already holds the grip by both, the rifle's holds the handguard.
-const magazineReachM: Record<GunId, number> = { rifle: 0.26, pistol: 0.04 };
-const rackReachM: Record<GunId, number> = { rifle: 0.34, pistol: 0.06 };
-const reloadShape: ReloadShape = { handReachM: 0, magDropM: 0, handDipM: 0 }; // filled in each frame
 const previewRackShare = 0.2; // how much of an "empty reload" preview is the rack
 const inspectBusyAim = 0.05; // aiming even a little cancels an inspect
 const bobSmoothingPerSec = 10; // how fast the bob fades in and out when starting or stopping
 const notStarted = Infinity;
-const brokenCheckPerSec = 3; // a magazine check broken off runs on to its end (or back to its start) this fast
-const checkBarelyBegun = 0.2;
 const aimTakesOver = 0.3; // by this share of the way to the eye the aim clip shows in full (it starts from the standing hold, not the crouched one)
 
 /** Eases `value` toward +/- `limit` without ever passing it (nearly unchanged when small). */
@@ -142,26 +122,21 @@ const softLimit = (value: number, limit: number): number => (limit <= 0 ? 0 : li
 export class ViewmodelAnimator {
   readonly pose: Pose = {
     x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0,
-    magY: 0, magX: 0, magZ: 0, magPitchRad: 0, magRollRad: 0, magVisible: true, slideZ: 0, stuckCasing: false, handX: 0, handY: 0, handZ: 0, reloadClip: restingClip(), newMagazine: false, fireSec: 0, lastFireSec: 0, lastShare: 0, interactSec: 0,
+    slideZ: 0, slideHand: { share: 0, handBack: 0, slideBack: 0 }, slideHandZ: 0, stuckCasing: false, reloadClip: restingClip(), emptyReload: false, newMagazine: false, fireSec: 0, lastFireSec: 0, lastShare: 0, interactSec: 0,
     aimInSec: 0, aimOutSec: 0, aimShare: 0, aimOutShare: 0, drawSec: 0, drawShare: 0, hideSec: 0, hideShare: 0,
   };
 
-  /** Breathing, walking and running (the rifle only). */
+  /** Breathing, walking and running with a gun. */
   readonly movement = new MovementClips();
 
   private readonly kickBack = new Spring(config.kickFrequencyHz, config.kickDampingRatio);
   private readonly kickUp = new Spring(config.kickFrequencyHz, config.kickDampingRatio);
   private readonly swayYaw = new Spring(config.swayFrequencyHz, config.swayDampingRatio);
   private readonly swayPitch = new Spring(config.swayFrequencyHz, config.swayDampingRatio);
-  private readonly swap = restingReload();
-  private readonly check = restingReload();
-  private readonly checkShape: CheckShape = { handReachM: 0, magPullM: 0, liftUpM: 0, liftSideM: 0, liftTowardM: 0, magTiltRad: 0, magRollRad: 0 };
-  private readonly rack: RackPose = { slideShare: 0, handY: 0, handZ: 0 };
   private readonly keyed: Transform = { x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0 };
   private sinceShotSec = notStarted;
   private sinceSwingSec = notStarted;
-  private sinceRackSec = notStarted;
-  /** The rifle's last tap on a jam, until the hand is back on the hold. */
+  /** The last tap on a jam, until the hand is back on the hold. */
   private jamTap: JamTap | null = null;
   private sincePickUpSec = notStarted;
   private inspectSec: number | null = null;
@@ -169,8 +144,6 @@ export class ViewmodelAnimator {
   private readonly inspectTurn: Transform = { x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0 };
   private inspectShare = 0;
   private aimWas = 0;
-  /** A magazine check broken off half way, still to be finished. */
-  private checkWas = 0;
   private sprintBlend = 0;
   private bobPhase = 0;
   private bobAmount = 0;
@@ -195,8 +168,7 @@ export class ViewmodelAnimator {
 
   /** One tap while clearing a jam: one pull of the slide or handle, which the hand may first have to reach. */
   racked(reachSec = 0, last = false): void {
-    this.sinceRackSec = 0;
-    this.jamTap = { sec: 0, reachSec, fromShare: this.pose.reloadClip.share, last };
+    this.jamTap = { sec: 0, reachSec, fromShare: this.weapon === 'pistol' ? this.pose.slideHand.share : this.pose.reloadClip.share, last };
     this.inspectSec = null;
   }
 
@@ -246,7 +218,6 @@ export class ViewmodelAnimator {
     this.kickUp.update(motionDtSec);
     this.sinceShotSec += motionDtSec;
     this.sinceSwingSec += motionDtSec;
-    this.sinceRackSec += motionDtSec;
     this.sincePickUpSec += motionDtSec;
 
     // Sprint pose eases in and out over its time.
@@ -283,89 +254,41 @@ export class ViewmodelAnimator {
     }
 
     const pose = this.pose;
-    const rifle = gun === 'rifle';
-    const draw = rifle ? 1 : easeOutBack(clamp01(drawProgress), config.drawOvershoot); // the rifle comes up with its clip
+    const draw = gun ? 1 : easeOutBack(clamp01(drawProgress), config.drawOvershoot); // a gun comes up with its clip
 
     // Base pose: draw, kick, sprint.
-    pose.x = sprint * (rifle ? config.rifleSprintOffsetXM : config.sprintOffsetXM);
-    pose.y = sprint * (rifle ? config.rifleSprintOffsetYM : config.sprintOffsetYM) - config.drawLowerM * (1 - draw);
-    pose.z = this.kickBack.value + sprint * (rifle ? config.rifleSprintOffsetZM : config.sprintOffsetZM);
-    pose.pitchRad = this.kickUp.value + sprint * (rifle ? config.rifleSprintPitchRad : config.sprintPitchRad) + config.drawTiltRad * (1 - draw);
-    pose.yawRad = sprint * (rifle ? config.rifleSprintYawRad : config.sprintYawRad);
-    pose.rollRad = sprint * (rifle ? config.rifleSprintRollRad : config.sprintRollRad);
-    pose.handX = pose.handY = pose.handZ = pose.magY = 0;
-    pose.magX = pose.magZ = pose.magPitchRad = pose.magRollRad = 0;
-    pose.magVisible = true;
-    const breakOff = dtSec / handling.breakOffSec;
-    if (rifle) this.handleRifle(pose, input, drawProgress, hideProgress, breakOff);
+    pose.x = sprint * (gun ? config.gunSprintOffsetXM : config.sprintOffsetXM);
+    pose.y = sprint * (gun ? config.gunSprintOffsetYM : config.sprintOffsetYM) - config.drawLowerM * (1 - draw);
+    pose.z = this.kickBack.value + sprint * (gun ? config.gunSprintOffsetZM : config.sprintOffsetZM);
+    pose.pitchRad = this.kickUp.value + sprint * (gun ? config.gunSprintPitchRad : config.sprintPitchRad) + config.drawTiltRad * (1 - draw);
+    pose.yawRad = sprint * (gun ? config.gunSprintYawRad : config.sprintYawRad);
+    pose.rollRad = sprint * (gun ? config.gunSprintRollRad : config.sprintRollRad);
+    const breakOff = dtSec / breakOffSec;
+    if (gun) this.handleGun(gun, pose, input, drawProgress, hideProgress, breakOff);
     if (reloadProgress !== null || checkProgress !== null) this.jamTap = null;
-    this.followReloadClip(pose, input, reloadProgress, rackShare, checkProgress, dtSec);
-    if (rifle) this.checkWas = 0; // its check is a clip, broken off like the reload
-    else if (checkProgress !== null) this.checkWas = checkProgress;
-    else if (this.checkWas > 0) {
-      this.checkWas += (this.checkWas < checkBarelyBegun ? -1 : 1) * brokenCheckPerSec * dtSec;
-      if (this.checkWas > 0 && this.checkWas < 1) checkProgress = this.checkWas;
-      else this.checkWas = 0;
-    }
+    this.followReloadClip(pose, gun, input, reloadProgress, rackShare, checkProgress, dtSec);
 
     this.addBobAndSway(dtSec, input, pose);
     this.movement.update(dtSec, input);
-    pose.fireSec = this.sinceShotSec + rifleShortClips.fireFromSec;
-    pose.lastShare = 1 - smooth(clamp01(this.sinceShotSec / rifleShortClips.fireBlendSec));
-    pose.interactSec = this.sincePickUpSec + rifleShortClips.interactFromSec;
+    pose.fireSec = this.sinceShotSec + shortClips.fireFromSec;
+    pose.lastShare = 1 - smooth(clamp01(this.sinceShotSec / shortClips.fireBlendSec));
+    pose.interactSec = this.sincePickUpSec + shortClips.interactFromSec;
 
     // The slide or bolt: cycles on a shot, and stays locked back when the gun is empty.
     const slideTravelM = gun === null ? 0 : gun === 'rifle' ? config.rifleBoltBackM : config.pistolSlideBackM;
-    pose.slideZ = gun === 'rifle' && !lockedOpen ? 0 : this.slideOffset(slideTravelM, lockedOpen); // the rifle's fire clip cycles its bolt
+    pose.slideZ = lockedOpen ? this.lockedBack(slideTravelM) : 0; // on any other shot the fire clip moves it
+    // No longer locked back: the reload clip lets it go.
+    if (gun !== null && reloadProgress !== null && rackShare > 0 && pose.reloadClip.timeSec >= reloadClips[gun].handleReleasedSec) pose.slideZ = 0;
     pose.stuckCasing = gun !== null && (input.jammed ?? false);
     if (pose.stuckCasing) pose.slideZ = slideTravelM * config.jammedSlideShare;
-    if (gun === 'pistol') {
-      // Each tap that clears a jam: the off hand reaches back and the slide or bolt is pulled and let go, fast.
-      const rack = this.sinceRackSec / Math.max(config.rackTapSec, 0.01);
-      if (rack < 1) {
-        const bump = Math.sin(Math.PI * rack);
-        pose.slideZ = Math.max(pose.slideZ, slideTravelM * bump);
-        pose.handZ = rackReachM[gun] * bump;
-        pose.handY = 0.02 * bump;
-      }
-    }
+    // The left hand goes to where the slide is and takes it along; the gun turns for it.
+    const slideHand = pose.slideHand;
+    pose.slideHandZ = Math.max(slideTravelM * slideHand.handBack, pose.slideZ);
+    pose.slideZ = Math.max(slideTravelM * slideHand.slideBack, pose.slideZ);
+    this.addTransform(pose, pistolPullTurn, slideHand.share);
 
-    if (gun !== null && reloadProgress !== null) {
-      // A reload with an empty chamber ends with a rack: the first part is the magazine swap, the last part the rack.
-      const swapEnd = 1 - rackShare;
-      const swap = swapEnd > 0 ? clamp01(reloadProgress / swapEnd) : 1;
-      reloadShape.handReachM = magazineReachM[gun];
-      reloadShape.magDropM = config.magDropM;
-      reloadShape.handDipM = config.handDipM;
-      if (gun === 'rifle') {
-        if (rackShare > 0 && pose.reloadClip.timeSec >= rifleReloadClip.handleReleasedSec) pose.slideZ = 0; // no longer locked back: the clip lets the bolt go
-      } else {
-        reloadPose(swap, reloadShape, this.swap);
-        this.holdMagazine(pose, this.swap);
-        pose.pitchRad += this.swap.tilt * config.reloadTiltRad;
-        pose.rollRad += this.swap.tilt * config.reloadTiltRad;
-      }
-      if (gun === 'pistol' && rackShare > 0 && reloadProgress >= swapEnd) {
-        rackPose(clamp01((reloadProgress - swapEnd) / rackShare), rackReachM[gun], this.rack);
-        pose.handY = this.rack.handY;
-        pose.handZ = this.rack.handZ;
-        pose.slideZ = slideTravelM * this.rack.slideShare;
-      }
-    } else if (gun === 'pistol' && checkProgress !== null) {
-      const shape = this.checkShape;
-      shape.handReachM = magazineReachM[gun];
-      shape.magPullM = config.checkMagPullM;
-      shape.liftUpM = config.checkLiftUpM;
-      shape.liftSideM = config.checkLiftSideM;
-      shape.liftTowardM = config.checkLiftTowardM;
-      shape.magTiltRad = config.checkMagTiltRad;
-      shape.magRollRad = config.checkMagRollRad;
-      checkPose(checkProgress, shape, this.check);
-      this.holdMagazine(pose, this.check);
-      pose.rollRad += this.check.tilt * config.checkRollRad;
-    }
     if (isKnife) this.flipKnife(pose);
-    else this.turnGunOver(pose, rifle, slideTravelM, breakOff);
+    else if (gun) this.turnGunOver(pose, gun === 'rifle' ? rifleInspectKeys : pistolInspectKeys, breakOff);
 
     // The grenade throw: up with the pin pulled, back, forward through the release, away.
     if (input.weapon === 'grenade') {
@@ -385,38 +308,52 @@ export class ViewmodelAnimator {
     }
   }
 
-  /** The rifle's reload clip and what uses parts of it: the magazine check and clearing a jam. */
-  private followReloadClip(pose: Pose, input: AnimatorInput, reloadProgress: number | null, rackShare: number, checkProgress: number | null, dtSec: number): void {
+  /** The gun's reload clip, and what uses parts of it: the magazine check; with the rifle also clearing a jam and the inspect. */
+  private followReloadClip(pose: Pose, gun: GunId | null, input: AnimatorInput, reloadProgress: number | null, rackShare: number, checkProgress: number | null, dtSec: number): void {
     const clip = pose.reloadClip;
     pose.newMagazine = false;
-    if (input.weapon !== 'rifle') {
-      this.jamTap = null;
-      clip.share = clip.lift = 0;
-      return;
-    }
+    pose.emptyReload = reloadProgress !== null && rackShare > 0;
+    const rifle = gun === 'rifle';
+    if (gun === null) this.jamTap = null;
     const tap = this.jamTap;
     if (tap && (input.sprinting || input.drawProgress < 1 || (tap.last && (input.aimProgress ?? 0) > 0))) this.jamTap = null; // the gun is ready: aiming comes first
-    if (reloadProgress !== null) {
-      reloadClipPose(reloadProgress, rackShare, clip);
-      pose.newMagazine = clip.timeSec >= rifleReloadClip.newMagazineSec;
-    } else if (checkProgress !== null) {
-      checkClipPose(checkProgress, clip);
-    } else if (this.jamTap) {
+    if (gun !== null && reloadProgress !== null) {
+      reloadClipPose(gun, reloadProgress, rackShare, clip);
+      pose.newMagazine = clip.timeSec >= reloadClips[gun].newMagazineSec;
+    } else if (gun !== null && checkProgress !== null) {
+      checkClipPose(gun, checkProgress, clip);
+    } else if (rifle && this.jamTap) {
       this.jamTap.sec += dtSec;
       jamClipPose(this.jamTap, clip);
       if (clip.share === 0 && this.jamTap.sec > this.jamTap.reachSec) this.jamTap = null; // back on the hold
-    } else if (this.inspectSec !== null) {
+    } else if (rifle && this.inspectSec !== null) {
       inspectClipPose(this.inspectSec, clip);
     } else {
       // Over, or broken off: the pose is given back.
-      const breakOff = dtSec / (clip.lift > 0 ? rifleCheckClip.breakOffSec : handling.breakOffSec);
+      const breakOff = dtSec / (clip.lift > 0 ? checkBreakOffSec : breakOffSec);
       clip.share = Math.max(clip.share - breakOff, 0);
       clip.lift = Math.max(clip.lift - breakOff, 0);
     }
+    if (!rifle) this.moveSlideHand(pose.slideHand, dtSec);
   }
 
-  /** Where the rifle's aim, draw and hide clips are. */
-  private handleRifle(pose: Pose, input: AnimatorInput, drawProgress: number, hideProgress: number | null, breakOff: number): void {
+  /** The left hand on the pistol's slide: clearing a jam, and the inspect. */
+  private moveSlideHand(hand: SlideHandPose, dtSec: number): void {
+    if (this.jamTap) {
+      this.jamTap.sec += dtSec;
+      slidePullPose(this.jamTap, 0, hand);
+      if (hand.share === 0 && this.jamTap.sec > this.jamTap.reachSec) this.jamTap = null; // back on the hold
+    } else if (this.inspectSec !== null && this.weapon === 'pistol') {
+      inspectSlidePose(this.inspectSec, hand);
+    } else {
+      hand.share = Math.max(hand.share - dtSec / breakOffSec, 0);
+      hand.slideBack = 0;
+    }
+  }
+
+  /** Where the gun's aim, draw and hide clips are. */
+  private handleGun(gun: GunId, pose: Pose, input: AnimatorInput, drawProgress: number, hideProgress: number | null, breakOff: number): void {
+    const handling = handlingClips[gun];
     // Going to the eye and leaving it are two clips; turned back half way, one gives way to the other at the same height.
     const aim = input.aimProgress ?? input.aimBlend ?? 0;
     if (aim !== this.aimWas) pose.aimOutShare = clamp01(pose.aimOutShare + (aim < this.aimWas ? breakOff : -breakOff));
@@ -426,7 +363,7 @@ export class ViewmodelAnimator {
     pose.aimShare = smooth(segment(aim, 0, aimTakesOver));
 
     pose.drawSec = drawProgress * handling.drawLengthSec;
-    pose.drawShare = 1 - smooth(segment(pose.drawSec, handling.drawLengthSec - handling.breakOffSec, handling.drawLengthSec));
+    pose.drawShare = 1 - smooth(segment(pose.drawSec, handling.drawLengthSec - breakOffSec, handling.drawLengthSec));
 
     if (hideProgress !== null) pose.hideSec = handling.hideFromSec + hideProgress * handling.hideLengthSec;
     pose.hideShare = clamp01(pose.hideShare + (hideProgress !== null ? breakOff : -breakOff));
@@ -441,8 +378,8 @@ export class ViewmodelAnimator {
     this.bobAmount += (bobTarget - this.bobAmount) * (1 - Math.exp(-bobSmoothingPerSec * dtSec));
     this.bobPhase += (speedMps / Math.max(config.bobStrideM, 0.1)) * 2 * Math.PI * dtSec;
     const bobScale = this.bobAmount * (input.crouching ? config.bobCrouchScale : 1) * (1 - aim * (1 - config.bobAimScale));
-    if (input.weapon !== 'rifle') {
-      // The rifle walks with its clips.
+    if (input.weapon === 'knife' || input.weapon === 'grenade') {
+      // A gun walks with its clips.
       pose.x += Math.sin(this.bobPhase) * config.bobSideM * bobScale;
       pose.y += Math.sin(2 * this.bobPhase) * config.bobUpM * bobScale;
     }
@@ -469,39 +406,18 @@ export class ViewmodelAnimator {
     pose.pitchRad += 4 * Math.PI * smooth(segment(t, 0.15, 0.85)) + 0.3 * lift;
   }
 
-  /** A gun's inspect: turned over, then the chamber is checked (the rifle's by its clip). Broken off, the gun turns back. */
-  private turnGunOver(pose: Pose, rifle: boolean, slideTravelM: number, breakOff: number): void {
+  /** A gun's inspect turns it over. Broken off, the gun turns back. */
+  private turnGunOver(pose: Pose, keys: readonly Key[], breakOff: number): void {
     if (this.inspectSec === null) {
       this.inspectShare = Math.max(this.inspectShare - breakOff, 0);
     } else {
       this.inspectShare = 1;
-      if (rifle) {
-        sampleKeys(rifleInspectKeys, this.inspectSec, this.inspectTurn);
-      } else {
-        const t = this.inspectSec / Math.max(config.inspectGunSec, 0.01);
-        sampleKeys(gunInspectKeys, t, this.inspectTurn);
-        const check = inspectChamberCheck(t);
-        pose.slideZ = Math.max(pose.slideZ, slideTravelM * check);
-        pose.handZ = rackReachM.pistol * check;
-      }
+      sampleKeys(keys, this.inspectSec, this.inspectTurn);
     }
     if (this.inspectShare > 0) this.addTransform(pose, this.inspectTurn, smooth(this.inspectShare));
   }
 
-  /** The off hand and the magazine during a reload or a check. */
-  private holdMagazine(pose: Pose, from: ReloadPose): void {
-    pose.handX = from.handX;
-    pose.handY = from.handY;
-    pose.handZ = from.handZ;
-    pose.magX = from.magX;
-    pose.magY = from.magY;
-    pose.magZ = from.magZ;
-    pose.magPitchRad = from.magPitchRad;
-    pose.magRollRad = from.magRollRad;
-    pose.magVisible = from.magVisible;
-  }
-
-  private addTransform(pose: Pose, transform: Transform, share = 1): void {
+  private addTransform(pose: Pose, transform: Readonly<Transform>, share = 1): void {
     pose.x += transform.x * share;
     pose.y += transform.y * share;
     pose.z += transform.z * share;
@@ -510,13 +426,9 @@ export class ViewmodelAnimator {
     pose.rollRad += transform.rollRad * share;
   }
 
-  /** The slide or bolt: quickly back, then forward, after each shot. Stays back when the gun is empty. */
-  private slideOffset(travelM: number, lockedOpen: boolean): number {
-    if (travelM === 0) return 0;
-    const t = this.sinceShotSec;
-    if (t < config.slideBackSec) return travelM * smooth(segment(t, 0, config.slideBackSec));
-    if (lockedOpen) return travelM;
-    return travelM * (1 - smooth(segment(t, config.slideBackSec, config.slideBackSec + config.slideForwardSec)));
+  /** The slide or bolt goes back with the last shot and stays there. */
+  private lockedBack(travelM: number): number {
+    return travelM * smooth(segment(this.sinceShotSec, 0, config.slideBackSec));
   }
 
   /** Switching weapon starts from rest: no leftover kick from the other one. */
@@ -527,10 +439,9 @@ export class ViewmodelAnimator {
     this.swayPitch.reset();
     this.sinceShotSec = notStarted;
     this.sinceSwingSec = notStarted;
-    this.sinceRackSec = notStarted;
     this.sincePickUpSec = notStarted;
-    this.aimWas = this.checkWas = 0;
-    this.pose.aimOutShare = this.pose.hideShare = this.pose.reloadClip.share = 0;
+    this.aimWas = 0;
+    this.pose.aimOutShare = this.pose.slideHand.share = this.pose.slideHand.slideBack = this.pose.hideShare = this.pose.reloadClip.share = 0;
     this.inspectSec = null;
     this.inspectShare = 0;
     this.preview = null;

@@ -12,9 +12,8 @@ export const viewmodelConfigDefaults = {
 
   // Cycling the slide (pistol) or bolt (rifle) on a shot.
   rifleBoltBackM: 0.08,
-  pistolSlideBackM: 0.05,
+  pistolSlideBackM: 0.04,
   slideBackSec: 0.04,
-  slideForwardSec: 0.07,
 
   // Draw: the gun rises from below and tilts into place, with a little overshoot.
   drawLowerM: 0.28,
@@ -29,21 +28,15 @@ export const viewmodelConfigDefaults = {
   sprintPitchRad: -0.25,
   sprintYawRad: 0.6,
   sprintRollRad: -0.3,
-  // The rifle's own, since it is held in real hands (7c.2): lowered and across, but in the picture.
-  rifleSprintOffsetXM: -0.02,
-  rifleSprintOffsetYM: -0.045,
-  rifleSprintOffsetZM: 0,
-  rifleSprintPitchRad: -0.15,
-  rifleSprintYawRad: 0.5,
-  rifleSprintRollRad: -0.2,
+  // The guns' own, since they are held in real hands (7c.2): lowered and across, but in the picture.
+  gunSprintOffsetXM: -0.02,
+  gunSprintOffsetYM: -0.045,
+  gunSprintOffsetZM: 0,
+  gunSprintPitchRad: -0.15,
+  gunSprintYawRad: 0.5,
+  gunSprintRollRad: -0.2,
 
-  // Reload: the off hand takes the magazine out, dips out of frame and brings a new one.
-  magDropM: 0.28,
-  handDipM: 0.32,
-  reloadTiltRad: 0.25,
-
-  // Clearing a jam: each tap of R is one fast rack. While jammed the slide or bolt sits part way back.
-  rackTapSec: 0.18,
+  /** While jammed the slide or bolt sits this part of the way back. */
   jammedSlideShare: 0.45,
 
   // A hot barrel (the heat values come from each gun's config): the smoke puffs.
@@ -55,22 +48,12 @@ export const viewmodelConfigDefaults = {
   smokeGrowth: 3,
   smokeOpacity: 0.35,
 
-  // Checking the magazine (hold R): Rook takes it out, lifts it up and to the left and tips it toward the camera to look at it.
-  // Offsets are in the gun's own space (x right, y up, z toward the player).
-  checkMagPullM: 0.07,
-  checkLiftUpM: 0.22,
-  checkLiftSideM: 0.12,
-  checkLiftTowardM: 0.1,
-  checkMagTiltRad: 1.1,
-  checkMagRollRad: 0.3,
-  /** The gun itself only leans this much while the magazine is checked. */
-  checkRollRad: 0.08,
+  // Checking the magazine (hold R; its movement is in hands.ts).
   /** The HUD's floating picture sits this far from the magazine on screen (x right, y up, in metres at the weapon's distance). */
   magPictureOffsetXM: -0.07,
   magPictureOffsetYM: 0.02,
 
-  // Inspecting (hold F). `inspectGunSec` is the pistol's; the rifle's follows its clip (`rifleInspectClip` in hands.ts).
-  inspectGunSec: 2.6,
+  // Inspecting the knife (hold F). The guns' times are in hands.ts.
   inspectKnifeSec: 1.6,
 
   // The knife swing.

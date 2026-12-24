@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pistolConfig } from '../src/config/pistol';
+import { pistolConfig, pistolConfigDefaults } from '../src/config/pistol';
 import { rifleConfig, rifleConfigDefaults } from '../src/config/rifle';
 import { viewmodelConfig, viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { EventBus } from '../src/core/events';
@@ -8,8 +8,8 @@ import { Gun } from '../src/weapons/gun';
 import { Knife } from '../src/weapons/knife';
 import { ViewmodelAnimator, type AnimatorInput } from '../src/weapons/viewmodel/animator';
 import { Spring } from '../src/weapons/viewmodel/spring';
-import { easeOutBack, reloadClipPose, reloadPose, restingClip, restingReload, segment, smooth, type ReloadPose } from '../src/weapons/viewmodel/timeline';
-import { rifleHandlingClips, rifleReloadClip } from '../src/config/hands';
+import { easeOutBack, reloadClipPose, restingClip, segment, smooth } from '../src/weapons/viewmodel/timeline';
+import { handlingClips, reloadClips, rifleHandlingClips, rifleReloadClip } from '../src/config/hands';
 import { WeaponSet } from '../src/weapons/weaponSet';
 
 const dtSec = 1 / 60;
@@ -70,65 +70,23 @@ describe('timeline curves', () => {
   });
 });
 
-describe('reloadPose', () => {
-  const shape = { handReachM: 0.26, magDropM: 0.28, handDipM: 0.32 };
-  const at = (progress: number): ReloadPose => {
-    const out = restingReload();
-    reloadPose(progress, shape, out);
-    return out;
-  };
-
-  it('starts and ends at rest, so the weapon does not jump when a reload begins or ends', () => {
-    for (const p of [0, 1]) {
-      const pose = at(p);
-      expect(pose.handX).toBeCloseTo(0);
-      expect(pose.handY).toBeCloseTo(0);
-      expect(pose.handZ).toBeCloseTo(0);
-      expect(pose.magY).toBeCloseTo(0);
-      expect(pose.magVisible).toBe(true);
-      expect(pose.tilt).toBeCloseTo(0);
-    }
-  });
-
-  it('the old magazine falls, the hand dips out of frame, then comes back with a new magazine', () => {
-    expect(at(0.1).handZ).toBeGreaterThan(0.1); // reaching back to the magazine
-    expect(at(0.28).magY).toBeLessThan(-0.15); // falling
-    expect(at(0.4).magVisible).toBe(false); // gone while the hand fetches a new one
-    expect(at(0.45).handY).toBeLessThan(-0.2); // dipped down
-    expect(at(0.7).magVisible).toBe(true); // brought back
-    expect(at(0.7).magY).toBeGreaterThan(at(0.56).magY); // rising into the well
-    expect(at(0.8).magY).toBeCloseTo(0, 2); // seated by about here
-  });
-
-  it('is smooth: nothing jumps between two neighbouring frames', () => {
-    let previous = at(0);
-    for (let i = 1; i <= 600; i++) {
-      const pose = at(i / 600);
-      expect(Math.abs(pose.handY - previous.handY)).toBeLessThan(0.02);
-      expect(Math.abs(pose.handZ - previous.handZ)).toBeLessThan(0.02);
-      if (pose.magVisible && previous.magVisible) expect(Math.abs(pose.magY - previous.magY)).toBeLessThan(0.02);
-      previous = pose;
-    }
-  });
-});
-
-describe('reloadClipPose (the rifle\'s reload clip at its own speed)', () => {
-  const { lengthSec, emptyLengthSec, magazineInSec } = rifleReloadClip;
-  const at = (progress: number, rackShare: number) => reloadClipPose(progress, rackShare, restingClip());
+describe.each([['rifle', rifleConfigDefaults], ['pistol', pistolConfigDefaults]] as const)("reloadClipPose (the %s's reload clip at its own speed)", (gun, config) => {
+  const { lengthSec, emptyLengthSec, magazineInSec, handleReleasedSec } = reloadClips[gun];
+  const emptyShare = config.emptyReloadRackSec / (config.reloadTimeSec + config.emptyReloadRackSec);
+  const at = (progress: number, rackShare: number) => reloadClipPose(gun, progress, rackShare, restingClip());
 
   it('starts and ends on the usual hold', () => {
-    for (const rackShare of [0, 0.37]) for (const progress of [0, 1]) expect(at(progress, rackShare).share).toBeCloseTo(0);
+    for (const rackShare of [0, emptyShare]) for (const progress of [0, 1]) expect(at(progress, rackShare).share).toBeCloseTo(0);
   });
 
   it('a second of the game\'s reload is a second of the clip, with the configured times', () => {
-    const { reloadTimeSec, emptyReloadRackSec } = rifleConfigDefaults;
-    expect(at(1 / reloadTimeSec, 0).timeSec).toBeCloseTo(1);
-    expect(at(1 / (reloadTimeSec + emptyReloadRackSec), 0.37).timeSec).toBeCloseTo(1);
+    expect(at(1 / config.reloadTimeSec, 0).timeSec).toBeCloseTo(1);
+    expect(at(1 / (config.reloadTimeSec + config.emptyReloadRackSec), emptyShare).timeSec).toBeCloseTo(1);
   });
 
-  it('the clip shows in full until the magazine is home, and from empty until the very end', () => {
+  it('the clip shows in full until the magazine is home, and from empty until the bolt or slide is home', () => {
     expect(at(magazineInSec / lengthSec, 0).share).toBe(1);
-    expect(at((emptyLengthSec - 0.2) / emptyLengthSec, 0.37).share).toBe(1);
+    expect(at((handleReleasedSec + 0.07) / emptyLengthSec, emptyShare).share).toBe(1);
   });
 });
 
@@ -142,7 +100,7 @@ describe('ViewmodelAnimator', () => {
     const animator = new ViewmodelAnimator();
     run(animator, idle, 0.5);
     const p = animator.pose;
-    for (const value of [p.x, p.y, p.z, p.pitchRad, p.yawRad, p.rollRad, p.slideZ, p.magY, p.handY]) expect(Math.abs(value)).toBeLessThan(1e-9);
+    for (const value of [p.x, p.y, p.z, p.pitchRad, p.yawRad, p.rollRad, p.slideZ]) expect(Math.abs(value)).toBeLessThan(1e-9);
   });
 
   it('kicks back and flips the muzzle up on a shot, then settles', () => {
@@ -154,20 +112,6 @@ describe('ViewmodelAnimator', () => {
     run(animator, idle, 1.5);
     expect(Math.abs(animator.pose.z)).toBeLessThan(0.001);
     expect(Math.abs(animator.pose.pitchRad)).toBeLessThan(0.001);
-  });
-
-  it('the slide goes back and returns after each shot', () => {
-    const animator = new ViewmodelAnimator();
-    const pistol: AnimatorInput = { ...idle, weapon: 'pistol' }; // the rifle's is in its fire clip (tests/arms.test.ts)
-    animator.update(dtSec, pistol);
-    animator.fired('pistol');
-    let furthest = 0;
-    for (let i = 0; i < 30; i++) {
-      animator.update(dtSec, pistol);
-      furthest = Math.max(furthest, animator.pose.slideZ);
-    }
-    expect(furthest).toBeGreaterThan(viewmodelConfigDefaults.pistolSlideBackM * 0.5);
-    expect(animator.pose.slideZ).toBeCloseTo(0);
   });
 
   it('the pistol kicks harder than the rifle', () => {
@@ -182,26 +126,27 @@ describe('ViewmodelAnimator', () => {
     expect(pistol.pose.pitchRad).toBeGreaterThan(rifle.pose.pitchRad);
   });
 
-  it('the draw starts lowered and tilted and ends at rest', () => {
+  it('the knife is drawn by code: it starts lowered and tilted and ends at rest', () => {
     const animator = new ViewmodelAnimator();
-    const pistol: AnimatorInput = { ...idle, weapon: 'pistol' };
-    animator.update(dtSec, { ...pistol, drawProgress: 0 });
+    const knife: AnimatorInput = { ...idle, weapon: 'knife' };
+    animator.update(dtSec, { ...knife, drawProgress: 0 });
     expect(animator.pose.y).toBeCloseTo(-viewmodelConfigDefaults.drawLowerM);
     expect(animator.pose.pitchRad).toBeGreaterThan(0.3);
-    animator.update(dtSec, { ...pistol, drawProgress: 1 });
+    animator.update(dtSec, { ...knife, drawProgress: 1 });
     expect(animator.pose.y).toBeCloseTo(0);
     expect(animator.pose.pitchRad).toBeCloseTo(0);
   });
 
-  it('the rifle comes up and goes away with its clips, not with the move made in code', () => {
+  it.each(['rifle', 'pistol'] as const)('the %s comes up and goes away with its clips, not with the move made in code', (weapon) => {
     const animator = new ViewmodelAnimator();
+    const idle: AnimatorInput = { weapon, drawProgress: 1, reloadProgress: null, sprinting: false };
     animator.update(dtSec, { ...idle, drawProgress: 0 });
     expect([animator.pose.y, animator.pose.drawSec, animator.pose.drawShare]).toEqual([expect.closeTo(0), 0, 1]);
     animator.update(dtSec, idle);
     expect(animator.pose.drawShare).toBe(0);
     run(animator, { ...idle, hideProgress: 1 }, 0.2);
     expect(animator.pose.hideShare).toBe(1);
-    expect(animator.pose.hideSec).toBeCloseTo(rifleHandlingClips.hideFromSec + rifleHandlingClips.hideLengthSec);
+    expect(animator.pose.hideSec).toBeCloseTo(handlingClips[weapon].hideFromSec + handlingClips[weapon].hideLengthSec);
   });
 
   it('aiming let go half way changes from one aim clip to the other bit by bit, at the same height', () => {
@@ -226,14 +171,14 @@ describe('ViewmodelAnimator', () => {
     run(animator, idle, 0.2);
     expect(animator.pose.reloadClip.share).toBe(0);
     animator.update(dtSec, { ...idle, weapon: 'pistol', reloadProgress: 0.4 });
-    expect(animator.pose.magY).toBeLessThan(-0.2); // the pistol still drops it by code
+    expect(animator.pose.reloadClip.share).toBe(1); // the pistol's too
   });
 
   it('eases into the sprint pose and back out', () => {
     const animator = new ViewmodelAnimator();
     run(animator, { ...idle, sprinting: true }, 0.5);
-    expect(animator.pose.yawRad).toBeCloseTo(viewmodelConfigDefaults.rifleSprintYawRad);
-    expect(animator.pose.y).toBeCloseTo(viewmodelConfigDefaults.rifleSprintOffsetYM);
+    expect(animator.pose.yawRad).toBeCloseTo(viewmodelConfigDefaults.gunSprintYawRad);
+    expect(animator.pose.y).toBeCloseTo(viewmodelConfigDefaults.gunSprintOffsetYM);
     run(animator, idle, 0.5);
     expect(animator.pose.yawRad).toBeCloseTo(0);
   });

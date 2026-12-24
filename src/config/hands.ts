@@ -1,13 +1,18 @@
-// Rook's hands on the rifle (7c.1 and 7c.1b, decisions 314 and 315). The hold, the aim and the reload are finished clips; checking
-// the magazine, clearing a jam and the inspect's chamber check use parts of the reload clip (7c.3).
+import type { GunId } from '../weapons/events';
+
+// Rook's hands on his guns (7c.1b, 7c.4, decisions 315 and 319). The hold, the aim and the reload are finished clips; checking the
+// magazine uses parts of the reload clip, and so do clearing a jam and the inspect's chamber check with the rifle (7c.3). No clip
+// pulls the pistol's slide: code puts the left hand there, in the shape it has on the rifle's handle.
 
 /** The aim clip's front sight sits this far under the middle of the screen, where bullets go; the aim is turned up by it. */
-export const rifleAimUpDeg = 1.12;
+export const aimUpDeg: Record<GunId, number> = { rifle: 1.12, pistol: 0.48 };
+/** And this far to the left of where the clip has it: the pistol's sits a little to the right. */
+export const aimLeftM: Record<GunId, number> = { rifle: 0, pistol: 0.003 };
 
 /** The arm is never quite straight: past this share of its length the shoulder follows the hand instead. */
 export const longestReachShare = 0.96;
 
-/** Standing, walking and running with the rifle (7c.2). The loops follow the footsteps, not their own speed (decision 317). */
+/** Standing, walking and running with a gun (7c.2). The loops follow the footsteps, not their own speed (decision 317). */
 export const rifleLoops = {
   /** How fast one gives way to another: standing up, stopping, breaking into a run. */
   changePerSec: 10,
@@ -27,12 +32,15 @@ export const rifleHandlingClips = {
   drawLengthSec: 0.53,
   hideFromSec: 0.07,
   hideLengthSec: 0.4,
-  /** An action broken off half way gives way to the next pose in this time. */
-  breakOffSec: 0.1,
 } as const;
+export const pistolHandlingClips = { aimFromSec: 0.03, aimLengthSec: 0.17, drawLengthSec: 0.4, hideFromSec: 0.03, hideLengthSec: 0.3 } as const;
+export const handlingClips = { rifle: rifleHandlingClips, pistol: pistolHandlingClips };
+
+/** An action broken off half way gives way to the next pose in this time. */
+export const breakOffSec = 0.1;
 
 /** Where the short clips start: their first moments are still, and a shot must be seen at once. */
-export const rifleShortClips = {
+export const shortClips = {
   fireFromSec: 0.05,
   /** The next shot of a burst comes before the clip is over: how long going back to its start takes. */
   fireBlendSec: 0.03,
@@ -56,6 +64,18 @@ export const rifleReloadClip = {
   handleReleasedSec: 2.6,
   emptyLengthSec: 3.33,
 } as const;
+/** The pistol's: the old magazine falls out by itself, and from empty Rook's thumb lets the slide go. Nobody pulls it. */
+export const pistolReloadClip = {
+  magazineOutSec: 0.38,
+  newMagazineSec: 0.6,
+  magazineInSec: 1.12,
+  leaveSec: 1.16,
+  lengthSec: 1.35,
+  handlePulledSec: null,
+  handleReleasedSec: 1.2,
+  emptyLengthSec: 1.47,
+} as const;
+export const reloadClips = { rifle: rifleReloadClip, pistol: pistolReloadClip };
 
 /**
  * Checking the magazine (7c.3): the reload clip takes it out, code lifts it to the eyes in the same hand, and the clip puts
@@ -69,13 +89,29 @@ export const rifleCheckClip = {
   lowerSec: 0.42,
   /** From here the clip pushes it in, and goes back to the hold like a reload. */
   inFromSec: 1.42,
-  /** Broken off, the magazine goes back in this time. */
-  breakOffSec: 0.2,
 } as const;
-export const rifleCheckLengthSec = rifleCheckClip.heldAtSec + rifleCheckClip.lowerSec + rifleReloadClip.lengthSec - rifleCheckClip.inFromSec;
+/** The pistol's (7c.4): in its clip the old magazine falls, so the part where the new one goes in is played backwards to take it out. */
+export const pistolCheckClip = {
+  /** The hand comes from the hold to the magazine. */
+  reachSec: 0.15,
+  takeOutSec: 0.22,
+  /** The lift begins before the magazine has stopped. */
+  liftFromSec: 0.31,
+  heldAtSec: 0.85,
+  lowerSec: 0.35,
+  inFromSec: 1.02,
+} as const;
+export const checkClips = { rifle: rifleCheckClip, pistol: pistolCheckClip };
+const checkLengthSec = (gun: GunId): number => checkClips[gun].heldAtSec + checkClips[gun].lowerSec + reloadClips[gun].lengthSec - checkClips[gun].inFromSec;
+export const checkLengthsSec: Record<GunId, number> = { rifle: checkLengthSec('rifle'), pistol: checkLengthSec('pistol') };
+/** Broken off, the magazine goes back in this time. */
+export const checkBreakOffSec = 0.2;
 
 /** Where the magazine is held up, from the eyes (x right, y up, z toward the player), and how it is turned. */
-export const rifleCheckHeld = { atM: [-0.06, 0, -0.32], pitchDeg: 65, yawDeg: 15, rollDeg: 0 } as const;
+export const checkHeld = {
+  rifle: { atM: [-0.06, 0, -0.32], pitchDeg: 65, yawDeg: 15, rollDeg: 0 },
+  pistol: { atM: [-0.06, 0, -0.32], pitchDeg: 65, yawDeg: 15, rollDeg: 0 },
+} as const;
 
 /** Clearing a jam (7c.3): each tap of R is the reload clip's pull of the charging handle, without its still moment half way. */
 export const rifleJamClip = {
@@ -106,3 +142,25 @@ export const rifleInspectClip = {
 /** The handle is let go, and the hands are back on the hold. */
 export const rifleInspectLetGoSec = rifleInspectClip.handFromSec + rifleJamClip.pulledSec - rifleJamClip.reachFromSec + rifleInspectClip.lookSec;
 export const rifleInspectLengthSec = rifleInspectLetGoSec + rifleReloadClip.emptyLengthSec - rifleJamClip.letGoSec;
+
+/** The left hand pulls the pistol's slide (7c.4): one tap on a jam, and the inspect's chamber check. Made in code. */
+export const pistolSlidePull = {
+  /** The hand comes from the hold to the slide. */
+  reachSec: 0.15,
+  pullSec: 0.18,
+  /** Let go, the slide is home after this. */
+  homeSec: 0.05,
+  /** Back to the slide for the next tap; with none, the hand waits and then goes back to the hold. */
+  backSec: 0.17,
+  waitSec: 1,
+  leaveSec: 0.25,
+} as const;
+/** The left hand over the back of the slide, in the gun's space: where its palm is, and where its fingers point and its palm faces. */
+export const pistolSlideGrip = { atM: [-0.034, 0.149, -0.005], fingers: [1, -0.1, -0.15], palm: [-0.2, -1, 0] } as const;
+/** The gun comes up and turns its right side to him, so the open slide can be seen. */
+export const pistolPullTurn = { x: -0.09, y: 0.065, z: -0.04, pitchRad: 0.1, yawRad: -0.8, rollRad: 0.4 } as const;
+
+/** The pistol's inspect: code turns the gun (`pistolInspectKeys` in viewmodel/timeline.ts), then the hand pulls the slide and waits. */
+export const pistolInspect = { handFromSec: 1.6, lookSec: 0.5 } as const;
+const pistolInspectLetGoSec = pistolInspect.handFromSec + pistolSlidePull.reachSec + pistolSlidePull.pullSec + pistolInspect.lookSec;
+export const pistolInspectLengthSec = pistolInspectLetGoSec + pistolSlidePull.leaveSec;

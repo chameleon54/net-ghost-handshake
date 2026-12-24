@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { rifleAimUpDeg, rifleCheckHeld } from '../../config/hands';
+import { aimUpDeg, checkHeld, pistolSlideGrip, rifleJamClip } from '../../config/hands';
 import { viewConfig } from '../../config/view';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { EventBus } from '../../core/events';
 import type { GunId, WeaponEvents } from '../events';
 import { ViewmodelAnimator, type AnimatorInput, type Pose, type PreviewKind } from './animator';
+import { handTurn } from './arms';
 import type { ClipPlayer } from './clips';
 import type { LoopName } from './movementClips';
 import { buildModels, type RealHands, type ViewFiles, type ViewWeapon, type WeaponModel } from './models';
@@ -18,8 +19,12 @@ const lightStrength = { sky: 1, sun: 2 } as const;
 const sunPositionM = { x: -1, y: 2, z: 1.5 };
 
 // The lifted magazine, seen from the eyes.
-const heldTurn = new THREE.Quaternion().setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(rifleCheckHeld.pitchDeg), THREE.MathUtils.degToRad(rifleCheckHeld.yawDeg), THREE.MathUtils.degToRad(rifleCheckHeld.rollDeg), 'YXZ'));
-const heldPose = new THREE.Matrix4().compose(new THREE.Vector3(...rifleCheckHeld.atM), heldTurn, new THREE.Vector3(1, 1, 1));
+const heldPoseOf = ({ atM, pitchDeg, yawDeg, rollDeg }: (typeof checkHeld)[GunId]): THREE.Matrix4 => {
+  const turn = new THREE.Euler(THREE.MathUtils.degToRad(pitchDeg), THREE.MathUtils.degToRad(yawDeg), THREE.MathUtils.degToRad(rollDeg), 'YXZ');
+  return new THREE.Matrix4().compose(new THREE.Vector3(...atM), new THREE.Quaternion().setFromEuler(turn), new THREE.Vector3(1, 1, 1));
+};
+const heldPoses: Record<GunId, THREE.Matrix4> = { rifle: heldPoseOf(checkHeld.rifle), pistol: heldPoseOf(checkHeld.pistol) };
+const slideGripTurn = handTurn(new THREE.Vector3(...pistolSlideGrip.fingers), new THREE.Vector3(...pistolSlideGrip.palm));
 
 const loopNames: readonly LoopName[] = ['breathe', 'breatheCrouch', 'breatheAim', 'walk', 'walkCrouch', 'walkAim', 'run'];
 
@@ -125,20 +130,17 @@ export class Viewmodel {
     model.root.rotation.set(rest.pitchRad + pose.pitchRad, rest.yawRad + pose.yawRad, rest.rollRad + pose.rollRad, 'YXZ');
 
     if (model.mag) {
-      model.mag.position.set(base.magX + pose.magX, base.magY + pose.magY, base.magZ + pose.magZ);
-      model.mag.rotation.set(pose.magPitchRad, 0, pose.magRollRad);
-      model.mag.visible = pose.magVisible;
+      model.mag.position.set(base.magX, base.magY, base.magZ);
+      model.mag.rotation.set(0, 0, 0);
     }
     if (model.slide) model.slide.position.z = base.slideZ + pose.slideZ;
     if (model.stuckCasing) model.stuckCasing.visible = pose.stuckCasing;
     // The grenade leaves the hand at the release; the empty hand follows through.
     if (model.held) model.held.visible = (input.throwProgress ?? 0) < (input.throwReleaseShare ?? 1);
-    if (model.handOff) model.handOff.position.set(base.handOff.x + pose.handX, base.handOff.y + pose.handY, base.handOff.z + pose.handZ);
-
-    if (model.real) this.placeRealHands(model, model.real, pose, input);
 
     // Tracers start where the muzzle really is this frame, and casings where the ejection port is.
-    if (model.muzzle && model.ejection && (input.weapon === 'rifle' || input.weapon === 'pistol')) {
+    if (model.real && model.muzzle && model.ejection && (input.weapon === 'rifle' || input.weapon === 'pistol')) {
+      this.placeRealHands(input.weapon, model, model.real, pose, input);
       this.scene.updateMatrixWorld();
       model.muzzle.getWorldPosition(this.muzzles[input.weapon]);
       model.ejection.getWorldPosition(this.ejectionPorts[input.weapon]);
@@ -153,13 +155,13 @@ export class Viewmodel {
   }
 
   /**
-   * The rifle in Rook's real hands (7c.1b): the clips place the arms and the gun's parts, the gun follows the right hand,
-   * and while the magazine is checked code lifts it to the eyes in the left hand.
+   * A gun in Rook's real hands (7c.1b): the clips place the arms and the gun's parts, the gun follows the right hand,
+   * and code moves the left hand on: to the eyes with a magazine being checked, or to the pistol's slide.
    */
-  private placeRealHands(model: WeaponModel, real: RealHands, pose: Pose, input: AnimatorInput): void {
+  private placeRealHands(weapon: GunId, model: WeaponModel, real: RealHands, pose: Pose, input: AnimatorInput): void {
     const { arms, gun, atEyes, clips, chargingHandle } = real;
     const { timeSec, share, nextSec, nextShare, lift } = pose.reloadClip;
-    atEyes.rotation.x = THREE.MathUtils.degToRad(rifleAimUpDeg) * (input.aimBlend ?? 0);
+    atEyes.rotation.x = THREE.MathUtils.degToRad(aimUpDeg[weapon]) * (input.aimBlend ?? 0);
     const { movement } = this.animator;
     const aimBlend = input.aimBlend ?? 0;
     arms.clips.mix('hold', 0, 1);
@@ -170,6 +172,7 @@ export class Viewmodel {
     arms.clips.mix('reload', nextSec, share * nextShare);
     arms.clips.mix('draw', pose.drawSec, pose.drawShare);
     arms.clips.mix('hide', pose.hideSec, pose.hideShare);
+    arms.clips.mix('slideGrip', rifleJamClip.pullFromSec, pose.slideHand.share); // only the fingers
     // Laid over whichever pose that is: breathing or walking, the shot, picking something up.
     for (const name of loopNames) {
       const lengthSec = arms.clips.lengthSec(name);
@@ -179,11 +182,12 @@ export class Viewmodel {
     this.addShot(arms.clips, 'fireAim', aimBlend, pose);
     if (pose.interactSec < arms.clips.lengthSec('interact')) arms.clips.add('interact', pose.interactSec, 1);
     const { mag, slide, base } = model;
-    chargingHandle.position.z = real.handleZ;
+    if (chargingHandle) chargingHandle.position.z = real.handleZ;
     if (slide) slide.position.z = base.slideZ;
     clips.mix('fire', pose.fireSec, 1);
     clips.mix('reload', timeSec, share);
     clips.mix('reload', nextSec, share * nextShare);
+    if (weapon === 'pistol' && pose.emptyReload) clips.mix('slideHome', timeSec, share);
     if (slide) slide.position.z = Math.max(slide.position.z, base.slideZ + pose.slideZ); // locked back when empty, or cycling
 
     // The new magazine is full; it takes the old one's place while both are out of the picture.
@@ -196,11 +200,20 @@ export class Viewmodel {
     if (mag && lift > 0) {
       // The magazine is lifted from where the clip has it to the eyes, and the hand goes along, holding it as in the clip.
       arms.holdPart(mag, real.onMagazine);
-      this.held.copy(gun.matrixWorld).invert().multiply(atEyes.matrixWorld).multiply(heldPose).decompose(this.heldAt, this.heldTurn, this.heldScale);
+      this.held.copy(gun.matrixWorld).invert().multiply(atEyes.matrixWorld).multiply(heldPoses[weapon]).decompose(this.heldAt, this.heldTurn, this.heldScale);
       mag.position.lerp(this.heldAt, lift);
       mag.quaternion.slerp(this.heldTurn, lift);
       mag.updateMatrixWorld(true);
       arms.reach(real.onMagazine);
+    }
+    if (pose.slideHand.share > 0) {
+      const { onSlide } = real;
+      arms.holdPart(gun, onSlide); // where the clip has the hand; from there it goes to the slide
+      this.heldAt.set(...pistolSlideGrip.atM).z += pose.slideHandZ;
+      onSlide.position.lerp(this.heldAt, pose.slideHand.share);
+      onSlide.quaternion.slerp(slideGripTurn, pose.slideHand.share);
+      onSlide.updateMatrixWorld(true);
+      arms.reach(onSlide);
     }
   }
 }

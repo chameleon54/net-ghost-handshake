@@ -1,5 +1,5 @@
 // Rifle (M4-A) tuning. All starting values, to be readjusted by feel. Units are in the names.
-import { rifleCheckLengthSec, rifleHandlingClips, rifleJamClip as jam, rifleReloadClip } from './hands';
+import { checkLengthsSec, rifleHandlingClips, rifleJamClip as jam, rifleReloadClip } from './hands';
 
 export const rifleConfigDefaults = {
   /** Rounds per minute while the trigger is held. Not in weapons.md; a starting value. */
@@ -9,7 +9,7 @@ export const rifleConfigDefaults = {
   /** Extra time an empty reload takes: the charging handle that chambers a round. */
   emptyReloadRackSec: rifleReloadClip.emptyLengthSec - rifleReloadClip.lengthSec,
   /** How long checking the magazine takes (hold R). */
-  checkMagazineSec: rifleCheckLengthSec,
+  checkMagazineSec: checkLengthsSec.rifle,
   /** Time after switching to the rifle before it can fire or reload (weapons.md). */
   drawTimeSec: rifleHandlingClips.drawLengthSec,
   /** Putting the rifle away, before the next weapon comes up. Like the draw and the aim: the animation's own length. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Scene, PerspectiveCamera, Vector3 } from 'three';
 import { audioConfig, audioConfigDefaults } from '../src/config/audio';
 import { pistolConfigDefaults } from '../src/config/pistol';
-import { rifleReloadClip } from '../src/config/hands';
+import { pistolReloadClip, rifleReloadClip } from '../src/config/hands';
 import { rifleConfigDefaults } from '../src/config/rifle';
 import { WeaponSounds } from '../src/audio/weaponSounds';
 import { makeSound, recipes, soundNames, type SoundName } from '../src/audio/recipes';
@@ -156,14 +156,24 @@ describe('WeaponSounds', () => {
   it('a reload plays the magazine out and in at the moments the animation shows them, scaled to its length', () => {
     const { events, player, sounds } = setup();
     events.emit('weapon:reload-started', { weapon: 'pistol', durationSec: 2, rackShare: 0 });
-    wait(sounds, 0.3);
+    const { magazineOutSec, magazineInSec, lengthSec } = pistolReloadClip;
+    const [outSec, inSec] = [magazineOutSec, magazineInSec].map((sec) => (sec * 2) / lengthSec);
+    wait(sounds, outSec - 0.05);
     expect(player.names).toEqual([]);
-    wait(sounds, 0.2); // 0.5 s: past the magazine coming out (20% of 2 s = 0.4 s)
+    wait(sounds, 0.1);
     expect(player.names).toEqual(['mag-out']);
-    wait(sounds, 1.0); // 1.5 s: still before it goes in (82% = 1.64 s)
+    wait(sounds, inSec - outSec - 0.1);
     expect(player.names).toEqual(['mag-out']);
-    wait(sounds, 0.3);
+    wait(sounds, 0.1);
     expect(player.names).toEqual(['mag-out', 'mag-in']);
+  });
+
+  it("the pistol's empty reload lets the slide go, with no pull before it", () => {
+    const { events, player, sounds } = setup();
+    const { emptyLengthSec, lengthSec } = pistolReloadClip;
+    events.emit('weapon:reload-started', { weapon: 'pistol', durationSec: emptyLengthSec, rackShare: 1 - lengthSec / emptyLengthSec });
+    wait(sounds, emptyLengthSec);
+    expect(player.names).toEqual(['mag-out', 'mag-in', 'slide-release']);
   });
 
   it("the rifle's reload is heard at the clip's own moments", () => {

@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import armsFile from '../src/assets/viewmodel/view-arms.glb?inline';
+import pistolFile from '../src/assets/viewmodel/view-pistol.glb?inline';
 import rifleFile from '../src/assets/viewmodel/view-rifle.glb?inline';
-import { longestReachShare, rifleReloadClip } from '../src/config/hands';
+import { longestReachShare, pistolReloadClip, rifleReloadClip } from '../src/config/hands';
 import { viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { Arms, handTurn, placeElbow } from '../src/weapons/viewmodel/arms';
 import { ClipPlayer } from '../src/weapons/viewmodel/clips';
@@ -147,6 +148,29 @@ describe('the reload clips', async () => {
     const movedM = at().distanceTo(aimed);
     expect(movedM).toBeGreaterThan(0.001);
     expect(movedM).toBeLessThan(0.03); // still at the eye, not thrown back to the walking clip's own pose
+  });
+
+  it("the pistol's magazine and slide move when its sounds and rules say so", async () => {
+    const pistol = await load(pistolFile);
+    const clips = new ClipPlayer(pistol.scene, pistol.animations);
+    const [magazine, slide] = ['magazine', 'slide'].map((name) => pistol.scene.getObjectByName(name)!);
+    const [magazineAt, slideAt] = [magazine.position.clone(), slide.position.clone()];
+    const at = (sec: number) => {
+      clips.mix('reload', sec, 1);
+      clips.mix('slideHome', sec, 1);
+      return { magazineM: magazine.position.distanceTo(magazineAt), slideM: slide.position.z - slideAt.z };
+    };
+    expect(at(pistolReloadClip.magazineOutSec - 0.03).magazineM).toBeLessThan(0.01);
+    expect(at(pistolReloadClip.newMagazineSec).magazineM).toBeGreaterThan(0.2);
+    expect(at(pistolReloadClip.magazineInSec).magazineM).toBeLessThan(0.012); // the last centimetre, as it clicks home
+    expect(at(pistolReloadClip.handleReleasedSec).slideM).toBeCloseTo(viewmodelConfigDefaults.pistolSlideBackM, 3);
+    expect(at(pistolReloadClip.handleReleasedSec + 0.07).slideM).toBeCloseTo(0, 3);
+  });
+
+  it('the pistol has every arm clip the rifle has', () => {
+    const names = armsModel.animations.map((clip) => clip.name);
+    const rifleNames = names.filter((name) => !name.startsWith('pistol-'));
+    expect(names.filter((name) => name.startsWith('pistol-')).sort()).toEqual(rifleNames.map((name) => `pistol-${name}`).sort());
   });
 
   it('a clip that moves something the model lacks is an error, not a silent miss', () => {

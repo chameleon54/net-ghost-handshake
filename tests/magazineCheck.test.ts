@@ -2,102 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { WeaponSounds } from '../src/audio/weaponSounds';
 import type { SoundName } from '../src/audio/recipes';
 import type { SoundPlayer } from '../src/audio/soundPlayer';
-import { rifleCheckLengthSec } from '../src/config/hands';
+import { checkLengthsSec } from '../src/config/hands';
 import { rifleConfigDefaults } from '../src/config/rifle';
-import { viewmodelConfigDefaults as c } from '../src/config/viewmodel';
 import { EventBus } from '../src/core/events';
 import { checkMoments } from '../src/weapons/checkTiming';
 import type { WeaponEvents } from '../src/weapons/events';
 import { Gun, type GunInput } from '../src/weapons/gun';
-import { checkClipPose, checkPose, restingClip, restingReload, type ReloadPose, type CheckShape } from '../src/weapons/viewmodel/timeline';
+import { checkClipPose, restingClip } from '../src/weapons/viewmodel/timeline';
 
 const dt = 1 / 60;
-const shape: CheckShape = {
-  handReachM: 0.26,
-  magPullM: c.checkMagPullM,
-  liftUpM: c.checkLiftUpM,
-  liftSideM: c.checkLiftSideM,
-  liftTowardM: c.checkLiftTowardM,
-  magTiltRad: c.checkMagTiltRad,
-  magRollRad: c.checkMagRollRad,
-};
-const at = (progress: number): ReloadPose => {
-  const out = restingReload();
-  checkPose(progress, shape, out);
-  return out;
-};
-
-describe('checkPose', () => {
-  it('starts and ends at rest, with the magazine seated and the hand home', () => {
-    for (const p of [at(0), at(1)]) {
-      for (const value of [p.magX, p.magY, p.magZ, p.magPitchRad, p.magRollRad, p.handX, p.handY, p.handZ, p.tilt]) expect(Math.abs(value)).toBeLessThan(1e-9);
-    }
-  });
-
-  it('is fully lifted at the hold point: up, to the left, toward the camera, tipped to face it', () => {
-    const out = at(checkMoments.pistol.held);
-    expect(out.magY).toBeCloseTo(c.checkLiftUpM, 6);
-    expect(out.magX).toBeCloseTo(-c.checkLiftSideM, 6);
-    expect(out.magZ).toBeCloseTo(c.checkLiftTowardM, 6);
-    expect(out.magPitchRad).toBeCloseTo(c.checkMagTiltRad, 6);
-  });
-
-  it('slides out of the well first, going down, before it is lifted', () => {
-    expect(at(0.2).magY).toBeLessThan(0);
-    expect(at(0.2).magPitchRad).toBeLessThan(0.2);
-  });
-
-  it('is lifted higher at every step on the way up, and lowered at every step on the way back', () => {
-    for (let i = 0.35 * 200; i < checkMoments.pistol.held * 200; i++) expect(at((i + 1) / 200).magY).toBeGreaterThanOrEqual(at(i / 200).magY);
-    for (let i = checkMoments.pistol.held * 200; i < 0.8 * 200; i++) expect(at((i + 1) / 200).magY).toBeLessThanOrEqual(at(i / 200).magY);
-  });
-
-  it('stands still at the hold point, so freezing the check there is invisible, and moves smoothly from it', () => {
-    const before = at(checkMoments.pistol.held - 0.002);
-    const held = at(checkMoments.pistol.held);
-    const after = at(checkMoments.pistol.held + 0.002);
-    expect(Math.abs(held.magY - before.magY)).toBeLessThan(0.0005);
-    expect(Math.abs(after.magY - held.magY)).toBeLessThan(0.0005);
-  });
-
-  it('never stops between the stages: it moves the whole way from the start to the hold point and back to the end', () => {
-    // From the first moment the magazine moves until it is held, and from the hold until it is seated, its total speed is never near zero.
-    const speed = (p: number): number => {
-      const a = at(p - 0.005);
-      const b = at(p + 0.005);
-      return Math.hypot(b.magX - a.magX, b.magY - a.magY, b.magZ - a.magZ);
-    };
-    for (const p of [0.3, 0.35, 0.4, 0.45, 0.5]) expect(speed(p), `speed at ${p}`).toBeGreaterThan(0.0005);
-    for (const p of [0.7, 0.75, 0.8, 0.85]) expect(speed(p), `speed at ${p}`).toBeGreaterThan(0.0005);
-  });
-
-  it('the hand carries the magazine: it is wherever the magazine is', () => {
-    const held = at(checkMoments.pistol.held);
-    expect(held.handX).toBeCloseTo(held.magX, 6);
-    expect(held.handZ).toBeCloseTo(shape.handReachM + held.magZ, 6);
-    expect(held.handY).toBeGreaterThan(0);
-  });
-
-  it('moves smoothly: no jump between frames', () => {
-    let previous = at(0);
-    for (let i = 1; i <= 300; i++) {
-      const now = at(i / 300);
-      expect(Math.abs(now.magY - previous.magY), `y at ${i}`).toBeLessThan(0.02);
-      expect(Math.abs(now.magX - previous.magX)).toBeLessThan(0.02);
-      expect(Math.abs(now.magZ - previous.magZ)).toBeLessThan(0.02);
-      expect(Math.abs(now.magPitchRad - previous.magPitchRad)).toBeLessThan(0.06);
-      expect(Math.abs(now.handY - previous.handY)).toBeLessThan(0.03);
-      previous = now;
-    }
-  });
-});
-
-describe("checking the rifle's magazine: parts of the reload clip, with a lift by code", () => {
-  const pose = (sec: number) => checkClipPose(sec / rifleCheckLengthSec, restingClip());
+describe.each(['rifle', 'pistol'] as const)("checking the %s's magazine: parts of the reload clip, with a lift by code", (gun) => {
+  const pose = (sec: number) => checkClipPose(gun, sec / checkLengthsSec[gun], restingClip());
 
   it('starts and ends on the hold, and is fully lifted where the rules hold the check', () => {
-    for (const p of [0, 1]) expect(checkClipPose(p, restingClip()).share).toBeCloseTo(0);
-    expect(checkClipPose(checkMoments.rifle.held, restingClip())).toMatchObject({ share: 1, lift: expect.closeTo(1), nextShare: expect.closeTo(0) });
+    for (const p of [0, 1]) expect(checkClipPose(gun, p, restingClip()).share).toBeCloseTo(0);
+    expect(checkClipPose(gun, checkMoments[gun].held, restingClip())).toMatchObject({ share: 1, lift: expect.closeTo(1), nextShare: expect.closeTo(0) });
   });
 
   it('goes over from one part of the clip to the other without a jump', () => {
@@ -106,8 +25,9 @@ describe("checking the rifle's magazine: parts of the reload clip, with a lift b
       const { timeSec, nextSec, nextShare, lift, share } = pose(sec);
       return [timeSec + (nextSec - timeSec) * nextShare, lift, share];
     };
-    for (let sec = step; sec <= rifleCheckLengthSec; sec += step) {
+    for (let sec = step; sec <= checkLengthsSec[gun]; sec += step) {
       const [before, now] = [place(sec - step), place(sec)];
+      if (before[2] === 0) before[0] = now[0]; // where the clip starts from does not show yet
       now.forEach((value, i) => expect(Math.abs(value - before[i]), `at ${sec.toFixed(3)}`).toBeLessThan(0.02));
     }
   });

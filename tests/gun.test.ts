@@ -106,13 +106,13 @@ describe('pistol (semi-automatic)', () => {
     expect(count.fired).toBe(1);
   });
 
-  it('has 17 rounds and one chambered, clicks when empty and reloads (with a rack) after an extra moment', () => {
+  it('has 7 rounds and one chambered, clicks when empty and reloads (with a rack) after an extra moment', () => {
     const { gun, count } = setup('pistol');
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 8; i++) {
       gun.update(dtSec, { ...held, triggerPressed: true });
       run(gun, idle, 0.2);
     }
-    expect(count.fired).toBe(18);
+    expect(count.fired).toBe(8);
     gun.update(dtSec, { ...held, triggerPressed: true });
     expect(count.empty).toBe(1);
     gun.update(dtSec, { ...idle, reloadPressed: true });
@@ -120,7 +120,7 @@ describe('pistol (semi-automatic)', () => {
     expect(count.reloaded).toBe(0); // an empty gun also racks, which takes longer
     run(gun, idle, pistolConfigDefaults.emptyReloadRackSec);
     expect(count.reloaded).toBe(1);
-    expect(gun.magazines.loadedRounds).toBe(17); // the rack chambered one from the new magazine
+    expect(gun.magazines.loadedRounds).toBe(7); // the rack chambered one from the new magazine
   });
 });
 

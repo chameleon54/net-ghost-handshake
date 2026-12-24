@@ -1,7 +1,7 @@
-// Makes the files of Rook's arms and the rifle in hand (7c.1b, decision 315) from the Retro Weapon Pack by Kuptchi:
-// src/assets/viewmodel/view-arms.glb and view-rifle.glb, and their pictures in src/assets/textures/. The pack itself stays
+// Makes the files of Rook's arms and the guns in his hands (7c.1b and 7c.4, decisions 315 and 319) from the Retro Weapon Pack by
+// Kuptchi: src/assets/viewmodel/view-arms.glb, view-rifle.glb and view-pistol.glb, and their pictures in src/assets/textures/. The pack itself stays
 // outside the repo (WORK/game kits/RetroWeaponPack_V1). Needs the dev server (`npm run dev`) and Google Chrome.
-// Run with `node scripts/view-assets.mjs`. To use another clip, add it to `armClips` or `gunClips`.
+// Run with `node scripts/view-assets.mjs`. To use another clip, add it to `clipsOf` or to the gun's `clips` in `guns`.
 //
 // What it does: metres instead of centimetres; forward is -z; clips thinned out to `clipFps`; the gun's parts as plain
 // meshes, joined where nothing moves; long dark sleeves and fingerless black gloves painted on the arms.
@@ -25,34 +25,62 @@ async function convert() {
 
   const pack = '/__kits/file/RetroWeaponPack_V1/Assets/RetroWeaponsPack/';
   const armsAt = `${pack}FP_Arms/FBX_Files/`;
-  const rifleArms = `${armsAt}Animations/Rifle_01_Animations/`;
-  const rifle = `${pack}Guns/Rifle_01/Fbx_Files/`;
   const clipFps = 30;
   const slowFps = 10; // breathing
-  /** [name in the game, file, what is kept: 'pose' (one frame), 'whole', or 'moves' (only what moves: laid over a pose), keys a second]. */
-  const armClips = [
-    ['hold', `${rifleArms}Poses/FP_Arms_Rifle_01_BasePose.fbx`, 'pose'],
-    ['reload', `${rifleArms}OneTimeAnimations/FP_Arms_Rifle_01_Reload.fbx`, 'whole'],
-    ['aimIn', `${rifleArms}TransitionAnimations/FP_Arms_Rifle_01_AimStart.fbx`, 'whole'],
-    ['aimOut', `${rifleArms}TransitionAnimations/FP_Arms_Rifle_01_AimEnd.fbx`, 'whole'],
-    ['draw', `${rifleArms}TransitionAnimations/FP_Arms_Rifle_01_Draw.fbx`, 'whole'],
-    ['hide', `${rifleArms}TransitionAnimations/FP_Arms_Rifle_01_Hide.fbx`, 'whole'],
-    ['crouch', `${rifleArms}Cycles/FP_Arms_Rifle_01_Breathing_Crouching.fbx`, 'pose'],
-    ['breathe', `${rifleArms}Cycles/FP_Arms_Rifle_01_Breathing.fbx`, 'moves', slowFps],
-    ['breatheCrouch', `${rifleArms}Cycles/FP_Arms_Rifle_01_Breathing_Crouching.fbx`, 'moves', slowFps],
-    ['breatheAim', `${rifleArms}Cycles/FP_Arms_Rifle_01_Breathing_Aiming.fbx`, 'moves', slowFps],
-    ['walk', `${rifleArms}Cycles/FP_Arms_Rifle_01_Walk.fbx`, 'moves'],
-    ['walkCrouch', `${rifleArms}Cycles/FP_Arms_Rifle_01_Walk_Crouching.fbx`, 'moves'],
-    ['walkAim', `${rifleArms}Cycles/FP_Arms_Rifle_01_Walk_Aiming.fbx`, 'moves'],
-    ['run', `${rifleArms}Cycles/FP_Arms_Rifle_01_Run.fbx`, 'moves'],
-    ['fire', `${rifleArms}OneTimeAnimations/FP_Arms_Rifle_01_Fire.fbx`, 'moves'],
-    ['fireAim', `${rifleArms}OneTimeAnimations/FP_Arms_Rifle_01_Fire_Aiming.fbx`, 'moves'],
-    ['interact', `${rifleArms}OneTimeAnimations/FP_Arms_Rifle_01_Interact.fbx`, 'moves'],
-  ];
-  /** [name in the game, file, the parts it moves]. */
-  const gunClips = [
-    ['reload', `${rifle}Animations/Rifle_01_Reload.fbx`, ['bolt', 'handle', 'magazine']],
-    ['fire', `${rifle}Animations/Rifle_01_Fire.fbx`, ['bolt']],
+  /** Every gun has the same clips for the arms: [name in the game, file, what is kept: 'pose' (one frame), 'whole', or 'moves' (only what moves: laid over a pose), keys a second]. */
+  const clipsOf = (gun, prefix) => {
+    const file = (folder, name) => `${armsAt}Animations/${gun}_Animations/${folder}/FP_Arms_${gun}_${name}.fbx`;
+    return [
+      ['hold', file('Poses', 'BasePose'), 'pose'],
+      ['reload', file('OneTimeAnimations', 'Reload'), 'whole'],
+      ['aimIn', file('TransitionAnimations', 'AimStart'), 'whole'],
+      ['aimOut', file('TransitionAnimations', 'AimEnd'), 'whole'],
+      ['draw', file('TransitionAnimations', 'Draw'), 'whole'],
+      ['hide', file('TransitionAnimations', 'Hide'), 'whole'],
+      ['crouch', file('Cycles', 'Breathing_Crouching'), 'pose'],
+      ['breathe', file('Cycles', 'Breathing'), 'moves', slowFps],
+      ['breatheCrouch', file('Cycles', 'Breathing_Crouching'), 'moves', slowFps],
+      ['breatheAim', file('Cycles', 'Breathing_Aiming'), 'moves', slowFps],
+      ['walk', file('Cycles', 'Walk'), 'moves'],
+      ['walkCrouch', file('Cycles', 'Walk_Crouching'), 'moves'],
+      ['walkAim', file('Cycles', 'Walk_Aiming'), 'moves'],
+      ['run', file('Cycles', 'Run'), 'moves'],
+      ['fire', file('OneTimeAnimations', 'Fire'), 'moves'],
+      ['fireAim', file('OneTimeAnimations', 'Fire_Aiming'), 'moves'],
+      ['interact', file('OneTimeAnimations', 'Interact'), 'moves'],
+    ].map(([name, ...rest]) => [prefix + name, ...rest]);
+  };
+  const armClips = [...clipsOf('Rifle_01', ''), ...clipsOf('Pistol_01', 'pistol-')];
+
+  const rifle = `${pack}Guns/Rifle_01/Fbx_Files/`;
+  const pistol = `${pack}Guns/Pistol_01/FbxFiles/`;
+  /**
+   * The guns. `clips`: [name in the game, file, the parts it moves]; the first one starts with every part at rest. `partOf`: the
+   * meshes that move, all others are joined into one body. `boneOf`: what moves each part. `rounds`: the magazine with two rounds
+   * or more showing, one, and none.
+   */
+  const guns = [
+    {
+      name: 'rifle', material: 'Rifle', file: `${rifle}Rifle_01.fbx`, picture: `${pack}Guns/Rifle_01/Textures/Rifle_01_Albedo.png`,
+      clips: [
+        ['reload', `${rifle}Animations/Rifle_01_Reload.fbx`, ['bolt', 'handle', 'magazine']],
+        ['fire', `${rifle}Animations/Rifle_01_Fire.fbx`, ['bolt']],
+      ],
+      partOf: { DustCover_Mesh: 'bolt', ChargeHandle_Mesh: 'handle' },
+      boneOf: { bolt: 'DustCover', handle: 'ChargeHandle', magazine: 'Magazine' },
+      extra: `${rifle}Rifle_01_AdditionalMeshes.fbx`, rounds: ['Rifle_01_Magazine_2+Bullets', 'Rifle_01_Magazine_OneBullet', 'Rifle_01_Magazine_Separated'],
+    },
+    {
+      name: 'pistol', material: 'Pistol', file: `${pistol}Pistol_01.fbx`, picture: `${pack}Guns/Pistol_01/Textures/Pistol_01_Albedo.png`,
+      clips: [
+        ['fire', `${pistol}Animations/Pistol_01_Fire.fbx`, ['slide']],
+        ['reload', `${pistol}Animations/Pistol_01_Reload.fbx`, ['magazine']],
+        ['slideHome', `${pistol}Animations/Pistol_01_Reload.fbx`, ['slide']], // apart: only an empty pistol's slide is locked back
+      ],
+      partOf: { Slide_Mesh: 'slide' },
+      boneOf: { slide: 'Slide', magazine: 'Magazine' },
+      extra: `${pistol}Pistol_01_AdditionalMeshes.fbx`, rounds: ['Pistol_01_Magazine_Full_Mesh', 'Pistol_01_Magazine_OneBullet_Mesh', 'Pistol_01_Magazine_Mesh_Separated'],
+    },
   ];
   const metres = 0.01;
   const toGame = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 2); // the pack's forward is +x
@@ -217,86 +245,86 @@ async function convert() {
   }
   await exportGlb('view-arms', arms, armAnimations);
 
-  // ---- The rifle ----
-  const gun = await load(`${rifle}Rifle_01.fbx`);
-  gun.updateMatrixWorld(true);
-  const metal = material('Rifle', 'tex-view-rifle-color', 0.6, 0.4);
+  // ---- The guns ----
   const brass = material('Rounds', 'tex-view-rounds-color', 0.4, 0.4);
-  /** A mesh's geometry in the gun's space, in the game's axes, turning round `origin` (cm, in the pack's axes). */
-  const plain = (mesh, origin) => {
-    const made = mesh.geometry.clone();
-    for (const name of Object.keys(made.attributes)) if (!['position', 'normal', 'uv'].includes(name)) made.deleteAttribute(name);
-    made.applyMatrix4(mesh.matrixWorld).translate(-origin.x, -origin.y, -origin.z).applyQuaternion(toGame).scale(metres, metres, metres);
-    flipV(made);
-    return made;
-  };
-  const clipFiles = [];
-  for (const [name, file, parts] of gunClips) clipFiles.push([name, (await load(file)).animations[0], parts]);
-  const partOf = { DustCover_Mesh: 'bolt', ChargeHandle_Mesh: 'handle', Magazine: 'magazine' };
-  const boneOf = { bolt: 'DustCover', handle: 'ChargeHandle', magazine: 'Magazine' };
-  const firstKey = (part, kind) => clipFiles[0][1].tracks.find((track) => track.name === `${boneOf[part]}.${kind}`).values;
-  const origin = Object.fromEntries(Object.keys(boneOf).map((part) => [part, new T.Vector3().fromArray(firstKey(part, 'position'))]));
-  const inGame = (v) => v.clone().applyQuaternion(toGame).multiplyScalar(metres);
+  for (const { name: gunName, material: metalName, file: gunFile, picture: gunPicture, clips: gunClips, partOf, boneOf, extra: extraFile, rounds } of guns) {
+    const gun = await load(gunFile);
+    gun.updateMatrixWorld(true);
+    const metal = material(metalName, `tex-view-${gunName}-color`, 0.6, 0.4);
+    /** A mesh's geometry in the gun's space, in the game's axes, turning round `origin` (cm, in the pack's axes). */
+    const plain = (mesh, origin) => {
+      const made = mesh.geometry.clone();
+      for (const name of Object.keys(made.attributes)) if (!['position', 'normal', 'uv'].includes(name)) made.deleteAttribute(name);
+      made.applyMatrix4(mesh.matrixWorld).translate(-origin.x, -origin.y, -origin.z).applyQuaternion(toGame).scale(metres, metres, metres);
+      flipV(made);
+      return made;
+    };
+    const clipFiles = [];
+    for (const [name, file, parts] of gunClips) clipFiles.push([name, (await load(file)).animations[0], parts]);
+    const firstKey = (part, kind) => clipFiles[0][1].tracks.find((track) => track.name === `${boneOf[part]}.${kind}`).values;
+    const origin = Object.fromEntries(Object.keys(boneOf).map((part) => [part, new T.Vector3().fromArray(firstKey(part, 'position'))]));
+    const inGame = (v) => v.clone().applyQuaternion(toGame).multiplyScalar(metres);
 
-  const root = new T.Group();
-  root.name = 'rifle';
-  const still = [];
-  gun.traverse((mesh) => {
-    if (!mesh.isMesh || mesh.geometry.attributes.position.count === 0) return;
-    const part = partOf[mesh.name];
-    if (!part) return void still.push(plain(mesh, new T.Vector3()));
-    const made = new T.Mesh(mergeVertices(plain(mesh, origin[part]), 1e-6), metal);
-    made.name = part;
-    made.position.copy(inGame(origin[part]));
-    root.add(made);
-  });
-  const body = new T.Mesh(mergeVertices(mergeGeometries(still), 1e-6), metal);
-  body.name = 'body';
-  root.add(body);
-  // The magazine in three versions: two rounds or more showing, one, and none.
-  const magazine = new T.Group();
-  magazine.name = 'magazine';
-  magazine.position.copy(inGame(origin.magazine));
-  const extra = await load(`${rifle}Rifle_01_AdditionalMeshes.fbx`);
-  extra.updateMatrixWorld(true);
-  for (const [file, name] of [['Rifle_01_Magazine_2+Bullets', 'rounds2'], ['Rifle_01_Magazine_OneBullet', 'rounds1'], ['Rifle_01_Magazine_Separated', 'rounds0']]) {
-    let mesh;
-    extra.traverse((object) => object.name === file && (mesh = object));
-    const made = plain(mesh, new T.Vector3());
-    const many = Array.isArray(mesh.material);
-    const version = new T.Group();
-    version.name = name;
-    for (const group of many ? made.groups : [{ start: 0, count: made.attributes.position.count, materialIndex: 0 }]) {
-      const piece = new T.BufferGeometry();
-      for (const [key, attribute] of Object.entries(made.attributes)) {
-        const from = group.start * attribute.itemSize;
-        piece.setAttribute(key, new T.BufferAttribute(attribute.array.slice(from, from + group.count * attribute.itemSize), attribute.itemSize));
+    const root = new T.Group();
+    root.name = gunName;
+    const still = [];
+    gun.traverse((mesh) => {
+      if (!mesh.isMesh || mesh.geometry.attributes.position.count === 0) return;
+      const part = partOf[mesh.name];
+      if (!part) return void still.push(plain(mesh, new T.Vector3()));
+      const made = new T.Mesh(mergeVertices(plain(mesh, origin[part]), 1e-6), metal);
+      made.name = part;
+      made.position.copy(inGame(origin[part]));
+      root.add(made);
+    });
+    const body = new T.Mesh(mergeVertices(mergeGeometries(still), 1e-6), metal);
+    body.name = 'body';
+    root.add(body);
+    // The magazine in three versions: two rounds or more showing, one, and none.
+    const magazine = new T.Group();
+    magazine.name = 'magazine';
+    magazine.position.copy(inGame(origin.magazine));
+    const extra = await load(extraFile);
+    extra.updateMatrixWorld(true);
+    for (const [file, name] of [[rounds[0], 'rounds2'], [rounds[1], 'rounds1'], [rounds[2], 'rounds0']]) {
+      let mesh;
+      extra.traverse((object) => object.name === file && (mesh = object));
+      const made = plain(mesh, new T.Vector3());
+      const many = Array.isArray(mesh.material);
+      const version = new T.Group();
+      version.name = name;
+      for (const group of many ? made.groups : [{ start: 0, count: made.attributes.position.count, materialIndex: 0 }]) {
+        const piece = new T.BufferGeometry();
+        for (const [key, attribute] of Object.entries(made.attributes)) {
+          const from = group.start * attribute.itemSize;
+          piece.setAttribute(key, new T.BufferAttribute(attribute.array.slice(from, from + group.count * attribute.itemSize), attribute.itemSize));
+        }
+        const isRound = many && mesh.material[group.materialIndex].name.startsWith('Projectiles');
+        version.add(new T.Mesh(mergeVertices(piece, 1e-6), isRound ? brass : metal));
       }
-      const isRound = many && mesh.material[group.materialIndex].name.startsWith('Projectiles');
-      version.add(new T.Mesh(mergeVertices(piece, 1e-6), isRound ? brass : metal));
+      magazine.add(version);
     }
-    magazine.add(version);
+    root.add(magazine);
+
+    const gunAnimations = clipFiles.map(([name, clip, parts]) => {
+      const tracks = [];
+      for (const part of parts) {
+        const bone = boneOf[part];
+        for (const track of clip.tracks.filter((t) => t.name.startsWith(`${bone}.`) && !t.name.endsWith('.scale'))) {
+          const turnBack = new T.Quaternion().fromArray(firstKey(part, 'quaternion')).invert();
+          const change = track.name.endsWith('.position')
+            ? (v) => inGame(new T.Vector3().fromArray(v)).toArray()
+            : (v) => toGame.clone().multiply(new T.Quaternion().fromArray(v).multiply(turnBack)).multiply(toGame.clone().invert()).toArray();
+          const made = thin(track, clip.duration, false, change);
+          made.name = track.name.replace(bone, part);
+          tracks.push(made);
+        }
+      }
+      return new T.AnimationClip(name, clip.duration, tracks);
+    });
+    await exportGlb(`view-${gunName}`, root, gunAnimations);
+    await exportPicture(`tex-view-${gunName}-color`, await picture(gunPicture));
   }
-  root.add(magazine);
-
-  const gunAnimations = clipFiles.map(([name, clip, parts]) => {
-    const tracks = [];
-    for (const part of parts) {
-      const bone = boneOf[part];
-      for (const track of clip.tracks.filter((t) => t.name.startsWith(`${bone}.`) && !t.name.endsWith('.scale'))) {
-        const turnBack = new T.Quaternion().fromArray(firstKey(part, 'quaternion')).invert();
-        const change = track.name.endsWith('.position')
-          ? (v) => inGame(new T.Vector3().fromArray(v)).toArray()
-          : (v) => toGame.clone().multiply(new T.Quaternion().fromArray(v).multiply(turnBack)).multiply(toGame.clone().invert()).toArray();
-        const made = thin(track, clip.duration, false, change);
-        made.name = track.name.replace(bone, part);
-        tracks.push(made);
-      }
-    }
-    return new T.AnimationClip(name, clip.duration, tracks);
-  });
-  await exportGlb('view-rifle', root, gunAnimations);
-  await exportPicture('tex-view-rifle-color', await picture(`${pack}Guns/Rifle_01/Textures/Rifle_01_Albedo.png`));
   await exportPicture('tex-view-rounds-color', await picture(`${pack}Guns/AdditionalMeshes/Projectiles/Texture/Projectiles_Albedo.png`));
   return files;
 }

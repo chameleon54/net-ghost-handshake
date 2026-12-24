@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { casingConfig, casingConfigDefaults } from '../src/config/casing';
-import { rifleInspectClip, rifleJamClip } from '../src/config/hands';
+import { pistolInspect, pistolReloadClip, rifleInspectClip, rifleJamClip } from '../src/config/hands';
 import { rifleConfig } from '../src/config/rifle';
 import { viewmodelConfig, viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { EventBus } from '../src/core/events';
 import { Casings } from '../src/fx/casings';
 import { buildGreybox } from '../src/level/greybox';
-import { inspectLengthSec } from '../src/weapons/checkTiming';
+import { checkMoments, inspectLengthSec } from '../src/weapons/checkTiming';
 import type { WeaponEvents } from '../src/weapons/events';
 import { Gun } from '../src/weapons/gun';
 import { HoldTap } from '../src/weapons/holdTap';
@@ -148,46 +148,32 @@ describe('ViewmodelAnimator, stage B', () => {
     expect(animator.pose.slideZ).toBeCloseTo(0);
   });
 
-  it('an empty reload starts with the slide open and ends with it released, hand home, no jump', () => {
+  it('an empty reload starts with the slide locked back, and hands it to the clip when it goes home', () => {
     const animator = new ViewmodelAnimator();
-    const input = (p: number): AnimatorInput => ({ ...idle, weapon: 'pistol', lockedOpen: true, reloadProgress: p, reloadRackShare: 0.2 });
-    animator.update(dtSec, input(0));
-    expect(animator.pose.slideZ).toBeCloseTo(viewmodelConfigDefaults.pistolSlideBackM);
-    animator.update(dtSec, input(0.5)); // mid magazine swap: slide still open
-    expect(animator.pose.slideZ).toBeCloseTo(viewmodelConfigDefaults.pistolSlideBackM);
-    animator.update(dtSec, input(0.99)); // the rack has finished: slide forward
-    expect(animator.pose.slideZ).toBeLessThan(viewmodelConfigDefaults.pistolSlideBackM * 0.1);
-    animator.update(dtSec, { ...idle, weapon: 'pistol' }); // the reload is over
-    expect(animator.pose.slideZ).toBeCloseTo(0);
-    expect(animator.pose.handZ).toBe(0);
-  });
-
-  it('the slide moves smoothly through the rack (no jump between frames)', () => {
-    const animator = new ViewmodelAnimator();
-    let previous = -1;
-    for (let i = 0; i <= 300; i++) {
-      animator.update(dtSec, { ...idle, weapon: 'pistol', lockedOpen: true, reloadProgress: i / 300, reloadRackShare: 0.25 });
-      if (previous >= 0) expect(Math.abs(animator.pose.slideZ - previous)).toBeLessThan(0.01);
-      previous = animator.pose.slideZ;
+    const { handleReleasedSec, emptyLengthSec } = pistolReloadClip;
+    const input = (sec: number): AnimatorInput => ({ ...idle, weapon: 'pistol', lockedOpen: true, reloadProgress: sec / emptyLengthSec, reloadRackShare: 0.08 });
+    for (const sec of [0, 0.5, handleReleasedSec - 0.02]) {
+      animator.update(dtSec, input(sec));
+      expect(animator.pose.slideZ).toBeCloseTo(viewmodelConfigDefaults.pistolSlideBackM);
+      expect(animator.pose.emptyReload).toBe(true);
     }
+    animator.update(dtSec, input(handleReleasedSec + 0.01));
+    expect(animator.pose.slideZ).toBe(0);
+    animator.update(dtSec, { ...idle, weapon: 'pistol', reloadProgress: 0.5 }); // rounds left: the slide stays shut
+    expect([animator.pose.slideZ, animator.pose.emptyReload]).toEqual([0, false]);
   });
 
-  it('checking the magazine lifts it up and toward the camera, tipped to face it, and puts it back', () => {
+  it.each(['rifle', 'pistol'] as const)("checking the %s's magazine lifts it, and broken off it goes back without a jump", (weapon) => {
     const animator = new ViewmodelAnimator();
-    const pistol: AnimatorInput = { ...idle, weapon: 'pistol' };
-    animator.update(dtSec, { ...pistol, checkProgress: 0.6 });
-    expect(animator.pose.magY).toBeCloseTo(viewmodelConfigDefaults.checkLiftUpM, 2);
-    expect(animator.pose.magX).toBeCloseTo(-viewmodelConfigDefaults.checkLiftSideM, 2);
-    expect(animator.pose.magZ).toBeCloseTo(viewmodelConfigDefaults.checkLiftTowardM, 2);
-    expect(animator.pose.magPitchRad).toBeCloseTo(viewmodelConfigDefaults.checkMagTiltRad, 2);
-    expect(animator.pose.magVisible).toBe(true);
-    expect(animator.pose.handZ).toBeGreaterThan(0.05);
+    const clip = animator.pose.reloadClip;
+    animator.update(dtSec, { ...idle, weapon, checkProgress: checkMoments[weapon].held });
+    expect([clip.lift, clip.share]).toEqual([expect.closeTo(1), 1]);
     for (let i = 0; i < 30; i++) {
-      const before = animator.pose.magZ;
-      animator.update(dtSec, { ...pistol, checkProgress: null }); // broken off: it goes back quickly, without a jump
-      expect(Math.abs(animator.pose.magZ - before)).toBeLessThan(0.06);
+      const before = clip.lift;
+      animator.update(dtSec, { ...idle, weapon, checkProgress: null });
+      expect(before - clip.lift).toBeLessThan(0.1);
     }
-    expect([animator.pose.magX, animator.pose.magY, animator.pose.magZ, animator.pose.magPitchRad, animator.pose.magRollRad]).toEqual([0, 0, 0, 0, 0]);
+    expect([clip.lift, clip.share]).toEqual([0, 0]);
   });
 
   it.each(['rifle', 'pistol'] as const)("the %s's inspect plays once and ends at rest; the chamber check opens it", (weapon) => {
@@ -209,11 +195,11 @@ describe('ViewmodelAnimator, stage B', () => {
       wasAt = clip.timeSec;
       rolled = Math.max(rolled, Math.abs(rollRad));
     }
-    expect(openSec).toBeGreaterThan(weapon === 'rifle' ? rifleInspectClip.lookSec - 0.05 : 0.1);
+    expect(openSec).toBeGreaterThan((weapon === 'rifle' ? rifleInspectClip : pistolInspect).lookSec - 0.05);
     expect(rolled).toBeGreaterThan(0.5);
     expect(animator.inspecting).toBe(false);
-    const { x, y, z, pitchRad, yawRad, rollRad, slideZ, handZ, reloadClip } = animator.pose;
-    for (const v of [x, y, z, pitchRad, yawRad, rollRad, slideZ, handZ, reloadClip.share]) expect(Math.abs(v)).toBeLessThan(1e-6);
+    const { x, y, z, pitchRad, yawRad, rollRad, slideZ, reloadClip } = animator.pose;
+    for (const v of [x, y, z, pitchRad, yawRad, rollRad, slideZ, reloadClip.share]) expect(Math.abs(v)).toBeLessThan(1e-6);
   });
 
   it('an inspect broken off turns the gun back without a jump', () => {
@@ -225,12 +211,13 @@ describe('ViewmodelAnimator, stage B', () => {
         animator.inspect();
         run(animator, input, sec);
         for (let i = 0; i < 10; i++) {
-          const { rollRad, pitchRad, reloadClip } = animator.pose;
-          const [roll, pitch, share] = [rollRad, pitchRad, reloadClip.share];
+          const { rollRad, pitchRad, reloadClip, slideHand } = animator.pose;
+          const [roll, pitch, share, handShare] = [rollRad, pitchRad, reloadClip.share, slideHand.share];
           animator.update(dtSec, { ...input, aimBlend: 0.1 });
           expect(Math.abs(animator.pose.rollRad - roll)).toBeLessThan(0.25);
           expect(Math.abs(animator.pose.pitchRad - pitch)).toBeLessThan(0.25);
           expect(Math.abs(animator.pose.reloadClip.share - share)).toBeLessThan(0.2);
+          expect(Math.abs(slideHand.share - handShare)).toBeLessThan(0.2);
         }
         expect(animator.pose.rollRad).toBeCloseTo(0);
       }
@@ -274,7 +261,7 @@ describe('ViewmodelAnimator, stage B', () => {
       let low = Infinity;
       let high = -Infinity;
       for (let i = 0; i < 240; i++) {
-        animator.update(dtSec, { ...idle, weapon: 'pistol', ...input }); // the rifle walks with its clips (tests/movementClips.test.ts)
+        animator.update(dtSec, { ...idle, weapon: 'knife', ...input }); // the guns walk with their clips (tests/movementClips.test.ts)
         if (i > 60) {
           low = Math.min(low, animator.pose.x);
           high = Math.max(high, animator.pose.x);
@@ -344,7 +331,7 @@ describe('gun and animator random play', () => {
           lookPitchRad: (random() - 0.5) * 0.1,
         });
         const p = animator.pose;
-        for (const v of [p.x, p.y, p.z, p.pitchRad, p.yawRad, p.rollRad, p.magY, p.slideZ, p.handX, p.handY, p.handZ]) {
+        for (const v of [p.x, p.y, p.z, p.pitchRad, p.yawRad, p.rollRad, p.slideZ]) {
           if (!Number.isFinite(v) || Math.abs(v) >= 15) badPoses++; // an inspect flip of the knife is the largest: 4 pi
         }
         // The gun is never reloading and checking at once.

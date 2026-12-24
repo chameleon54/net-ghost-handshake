@@ -83,8 +83,8 @@ export class WeaponSounds {
       this.later(at.magOutSec, 'reload', () => this.play('mag-out'));
       this.later(at.magInSec, 'reload', () => this.play('mag-in'));
       if (rackShare > 0) {
-        // An empty gun: the slide or bolt is pulled back, then snaps forward.
-        this.later(at.rackPullSec, 'reload', () => this.play('rack-tap-1'));
+        // An empty gun: the bolt is pulled back, then it or the slide snaps forward.
+        if (at.rackPullSec !== null) this.later(at.rackPullSec, 'reload', () => this.play('rack-tap-1'));
         this.later(at.rackReleaseSec, 'reload', () => this.play('slide-release'));
       }
     });

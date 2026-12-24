@@ -7,7 +7,7 @@ import type { Role } from './roles';
 export type EnemyGun = 'pistol' | 'rifle' | 'lmg';
 
 export const enemyGunConfigDefaults = {
-  /** Flankers: the least lethal gun in the game, the same class as Rook's P9. */
+  /** Flankers: the least lethal gun in the game. Rook's own P9 does more (decision 320). */
   pistol: { damagePerHit: 8, magazineRounds: 15, reloadSec: 2 },
   /** Troopers and the squad leader: the same class as Rook's M4-A. */
   rifle: { damagePerHit: 15, magazineRounds: 30, reloadSec: 2.5 },

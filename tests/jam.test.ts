@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import type { GunConfig } from '../src/config/gun';
 import { pistolConfigDefaults } from '../src/config/pistol';
-import { rifleJamClip } from '../src/config/hands';
+import { pistolSlidePull, rifleJamClip } from '../src/config/hands';
 import { rifleConfigDefaults } from '../src/config/rifle';
 import { viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { EventBus } from '../src/core/events';
@@ -243,9 +243,12 @@ describe('a jam', () => {
     const pistol = new Gun(events, 'pistol', { ...pistolConfigDefaults, jamChanceFlat: 1, jamFreeRounds: 0 }, false, alwaysJam);
     pistol.update(dtSec, trigger);
     expect(pistol.jammed).toBe(true);
+    const { reachSec, pullSec, homeSec, backSec } = pistolSlidePull;
     pistol.update(dtSec, tap);
-    expect(pistol.jammed).toBe(true);
+    run(pistol, idle, reachSec + pullSec + homeSec + backSec + dtSec);
     pistol.update(dtSec, tap);
+    expect(pistol.jammed).toBe(true); // not before the slide is home again
+    run(pistol, idle, pullSec + homeSec + dtSec);
     expect(pistol.jammed).toBe(false);
   });
 
@@ -341,20 +344,32 @@ describe('the animator while jammed', () => {
     expect(animator.pose.slideZ).toBeCloseTo(0);
   });
 
-  it('each tap on the pistol pulls the slide back and lets it go, with the hand reaching, then rests', () => {
-    const pistol: AnimatorInput = { ...idleInput, weapon: 'pistol' };
+  it('a tap on the pistol: the hand comes to the slide, pulls it all the way, lets it go, waits, and goes back to the hold', () => {
+    const { pistolSlideBackM: backM, jammedSlideShare } = viewmodelConfigDefaults;
+    const jammed: AnimatorInput = { ...idleInput, weapon: 'pistol', jammed: true };
     const animator = new ViewmodelAnimator();
-    run2(animator, { ...pistol, jammed: true }, 0.3);
-    animator.racked();
-    let furthest = 0;
-    for (let i = 0; i < Math.round(viewmodelConfigDefaults.rackTapSec / dtSec / 2); i++) {
-      animator.update(dtSec, { ...pistol, jammed: true });
-      furthest = Math.max(furthest, animator.pose.slideZ);
+    const pose = animator.pose;
+    run2(animator, jammed, 0.3);
+    animator.racked(pistolSlidePull.reachSec);
+    run2(animator, jammed, pistolSlidePull.reachSec);
+    expect([pose.slideHand.share, pose.slideZ]).toEqual([expect.closeTo(1), expect.closeTo(backM * jammedSlideShare)]);
+    for (let sec = 0; sec < pistolSlidePull.pullSec; sec += dtSec) {
+      animator.update(dtSec, jammed);
+      expect(pose.slideHandZ).toBeCloseTo(pose.slideZ, 2); // the hand and the slide go together
     }
-    expect(furthest).toBeGreaterThan(viewmodelConfigDefaults.pistolSlideBackM * 0.7);
-    run2(animator, pistol, 0.5);
-    expect(animator.pose.handZ).toBe(0);
-    expect(animator.pose.slideZ).toBeCloseTo(0);
+    expect(pose.slideZ).toBeGreaterThan(backM * 0.7);
+    run2(animator, jammed, 0.4);
+    expect([pose.slideHand.share, pose.slideZ, pose.slideHandZ]).toEqual([1, expect.closeTo(backM * jammedSlideShare), expect.closeTo(backM * jammedSlideShare)]);
+    run2(animator, jammed, 1.3);
+    expect(pose.slideHand.share).toBe(0);
+  });
+
+  it('after the last tap the slide is home and the hand goes straight back', () => {
+    const animator = new ViewmodelAnimator();
+    run2(animator, { ...idleInput, weapon: 'pistol' }, 0.1);
+    animator.racked(0, true);
+    run2(animator, { ...idleInput, weapon: 'pistol' }, pistolSlidePull.pullSec + pistolSlidePull.leaveSec + 0.05);
+    expect([animator.pose.slideZ, animator.pose.slideHand.share]).toEqual([0, 0]);
   });
 
   it('a tap on the rifle plays the pull, the hand waits at the handle, and goes back to the hold when no tap comes', () => {

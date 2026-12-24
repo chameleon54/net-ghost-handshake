@@ -1,4 +1,4 @@
-import { rifleCheckClip as clip, rifleCheckLengthSec, rifleInspectClip, rifleInspectLengthSec, rifleInspectLetGoSec, rifleJamClip, rifleReloadClip } from '../config/hands';
+import { checkClips, checkLengthsSec, pistolCheckClip, pistolInspect, pistolInspectLengthSec, pistolSlidePull, reloadClips, rifleInspectClip, rifleInspectLengthSec, rifleInspectLetGoSec, rifleJamClip, rifleReloadClip } from '../config/hands';
 import { viewmodelConfig } from '../config/viewmodel';
 import type { GunId, WeaponId } from './events';
 
@@ -14,20 +14,20 @@ export interface CheckMoments {
   in: number;
 }
 
+const momentsOf = (gun: GunId, outSec: number): CheckMoments => {
+  const { heldAtSec, lowerSec, inFromSec } = checkClips[gun];
+  const lengthSec = checkLengthsSec[gun];
+  return { held: heldAtSec / lengthSec, out: outSec / lengthSec, in: (heldAtSec + lowerSec + reloadClips[gun].magazineInSec - inFromSec) / lengthSec };
+};
 export const checkMoments: Record<GunId, CheckMoments> = {
-  rifle: {
-    held: clip.heldAtSec / rifleCheckLengthSec,
-    out: rifleReloadClip.magazineOutSec / rifleCheckLengthSec,
-    in: (clip.heldAtSec + clip.lowerSec + rifleReloadClip.magazineInSec - clip.inFromSec) / rifleCheckLengthSec,
-  },
-  // Made in code (`checkPose` in viewmodel/timeline.ts): it slides out from 0.15 to 0.3 and back in from 0.7 to 0.95.
-  pistol: { held: 0.6, out: 0.22, in: 0.9 },
+  rifle: momentsOf('rifle', rifleReloadClip.magazineOutSec),
+  pistol: momentsOf('pistol', pistolCheckClip.reachSec + pistolCheckClip.takeOutSec / 2),
 };
 
-/** How long an inspect takes: the rifle's is set by its clip. */
+/** How long an inspect takes. */
 export function inspectLengthSec(weapon: WeaponId): number {
   if (weapon === 'rifle') return rifleInspectLengthSec;
-  return weapon === 'pistol' ? viewmodelConfig.inspectGunSec : viewmodelConfig.inspectKnifeSec;
+  return weapon === 'pistol' ? pistolInspectLengthSec : viewmodelConfig.inspectKnifeSec;
 }
 
 /** When the chamber is opened and let go in an inspect, as shares of it. */
@@ -36,5 +36,8 @@ export const inspectChamber: Record<GunId, { pull: number; release: number }> = 
     pull: (rifleInspectClip.handFromSec + rifleJamClip.pullFromSec - rifleJamClip.reachFromSec) / rifleInspectLengthSec,
     release: (rifleInspectLetGoSec + rifleReloadClip.handleReleasedSec - rifleJamClip.letGoSec) / rifleInspectLengthSec,
   },
-  pistol: { pull: 0.66, release: 0.8 },
+  pistol: {
+    pull: (pistolInspect.handFromSec + pistolSlidePull.reachSec) / pistolInspectLengthSec,
+    release: 1 - pistolSlidePull.leaveSec / pistolInspectLengthSec,
+  },
 };
