@@ -606,7 +606,7 @@ const loop = new Loop(
     healthFeel.update(stepSec, playerHealth.current);
     healthSounds.update(healthFeel);
     healthScreen.update(healthFeel);
-    // Aiming is allowed with a gun out that is not being drawn, and not while sprinting, climbing or vaulting.
+    // Aiming is allowed with a gun out that is not being drawn or put away, and not while sprinting, climbing or vaulting.
     // Reloading does not stop it (owner's choice).
     const gunInHand = weapons.gun;
     const carrying = carrier?.holding ?? false;
@@ -860,6 +860,7 @@ const loop = new Loop(
     animatorInput.throwProgress = thrower.progress;
     animatorInput.throwReleaseShare = thrower.releaseShare;
     animatorInput.drawProgress = weapons.drawProgress;
+    animatorInput.hideProgress = weapons.hideProgress;
     animatorInput.reloadProgress = gun?.reloading ? gun.reloadProgress : null;
     animatorInput.reloadRackShare = gun?.reloadRackShare ?? 0;
     animatorInput.checkProgress = gun?.checking ? gun.checkProgress : null;
@@ -868,6 +869,7 @@ const loop = new Loop(
     animatorInput.magazineRounds = gun?.magazines.magRounds;
     animatorInput.sprinting = player.isSprinting || (carrier?.holding ?? false); // carrying a prop lowers the gun like a sprint
     animatorInput.aimBlend = aim.eased;
+    animatorInput.aimProgress = aim.blend;
     // The bob only runs while walking on the ground, not while sliding, climbing or in the air.
     const walking = player.grounded && !player.mantle.active && player.stance.stance !== 'sliding';
     animatorInput.speedMps = walking ? player.speedMps : 0;

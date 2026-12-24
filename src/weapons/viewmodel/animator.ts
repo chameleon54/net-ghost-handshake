@@ -1,4 +1,4 @@
-import { rifleReloadClip, rifleShortClips } from '../../config/hands';
+import { rifleHandlingClips as handling, rifleReloadClip, rifleShortClips } from '../../config/hands';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { GunId } from '../events';
 import type { ViewWeapon } from './models';
@@ -64,6 +64,16 @@ export interface Pose {
   lastShare: number;
   /** The nudge of picking something up. */
   interactSec: number;
+  /** The rifle coming to the eye and leaving it (7c.2 part B): both clips at the same height, `aimOutShare` says which shows. */
+  aimInSec: number;
+  aimOutSec: number;
+  aimShare: number;
+  aimOutShare: number;
+  /** The rifle coming up from below, and being put away. */
+  drawSec: number;
+  drawShare: number;
+  hideSec: number;
+  hideShare: number;
 }
 
 /** What the game tells the animator each frame. The optional ones default to "nothing is happening". */
@@ -72,6 +82,8 @@ export interface AnimatorInput {
   weapon: ViewWeapon;
   /** 0 just after switching to the weapon, 1 when the draw is done. */
   drawProgress: number;
+  /** 0 to 1 while the weapon is put away for another, or null. */
+  hideProgress?: number | null;
   /** 0 to 1 through a reload, or null when not reloading. */
   reloadProgress: number | null;
   /** The share of the reload that is the rack of an empty gun (0 for a reload with rounds left). */
@@ -90,6 +102,8 @@ export interface AnimatorInput {
   magazineRounds?: number;
   /** 0 at the hip, 1 fully aimed. Walk bob and turning sway get smaller as it rises. */
   aimBlend?: number;
+  /** The same before it is smoothed at both ends: the aim clips' own clock. */
+  aimProgress?: number;
   /** Walking speed for the bob: 0 when still, in the air, sliding or climbing. */
   speedMps?: number;
   crouching?: boolean;
@@ -109,6 +123,9 @@ const previewRackShare = 0.2; // how much of an "empty reload" preview is the ra
 const inspectBusyAim = 0.05; // aiming even a little cancels an inspect
 const bobSmoothingPerSec = 10; // how fast the bob fades in and out when starting or stopping
 const notStarted = Infinity;
+const brokenCheckPerSec = 3; // a magazine check broken off runs on to its end (or back to its start) this fast
+const checkBarelyBegun = 0.2;
+const aimTakesOver = 0.3; // by this share of the way to the eye the aim clip shows in full (it starts from the standing hold, not the crouched one)
 
 /** Eases `value` toward +/- `limit` without ever passing it (nearly unchanged when small). */
 const softLimit = (value: number, limit: number): number => (limit <= 0 ? 0 : limit * Math.tanh(value / limit));
@@ -120,6 +137,7 @@ export class ViewmodelAnimator {
   readonly pose: Pose = {
     x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0,
     magY: 0, magX: 0, magZ: 0, magPitchRad: 0, magRollRad: 0, magVisible: true, slideZ: 0, stuckCasing: false, handX: 0, handY: 0, handZ: 0, onMagazine: 0, onHandle: 0, reloadClip: { timeSec: 0, share: 0 }, fireSec: 0, lastFireSec: 0, lastShare: 0, interactSec: 0,
+    aimInSec: 0, aimOutSec: 0, aimShare: 0, aimOutShare: 0, drawSec: 0, drawShare: 0, hideSec: 0, hideShare: 0,
   };
 
   /** Breathing, walking and running (the rifle only). */
@@ -139,6 +157,9 @@ export class ViewmodelAnimator {
   private sinceRackSec = notStarted;
   private sincePickUpSec = notStarted;
   private inspectSec: number | null = null;
+  private aimWas = 0;
+  /** A magazine check broken off half way, still to be finished. */
+  private checkWas = 0;
   private sprintBlend = 0;
   private bobPhase = 0;
   private bobAmount = 0;
@@ -231,8 +252,9 @@ export class ViewmodelAnimator {
     const lockedOpen = (input.lockedOpen ?? false) || this.preview?.kind === 'emptyReload';
 
     // An inspect gives way to anything else going on, and plays once.
+    const hideProgress = input.hideProgress ?? null;
     const busy =
-      reloadProgress !== null || checkProgress !== null || drawProgress < 1 || input.sprinting || (input.aimBlend ?? 0) > inspectBusyAim;
+      hideProgress !== null || reloadProgress !== null || checkProgress !== null || drawProgress < 1 || input.sprinting || (input.aimBlend ?? 0) > inspectBusyAim;
     if (this.inspectSec !== null) {
       this.inspectSec += motionDtSec;
       const lengthSec = isKnife ? config.inspectKnifeSec : config.inspectGunSec;
@@ -240,10 +262,10 @@ export class ViewmodelAnimator {
     }
 
     const pose = this.pose;
-    const draw = easeOutBack(clamp01(drawProgress), config.drawOvershoot);
+    const rifle = gun === 'rifle';
+    const draw = rifle ? 1 : easeOutBack(clamp01(drawProgress), config.drawOvershoot); // the rifle comes up with its clip
 
     // Base pose: draw, kick, sprint.
-    const rifle = gun === 'rifle';
     pose.x = sprint * (rifle ? config.rifleSprintOffsetXM : config.sprintOffsetXM);
     pose.y = sprint * (rifle ? config.rifleSprintOffsetYM : config.sprintOffsetYM) - config.drawLowerM * (1 - draw);
     pose.z = this.kickBack.value + sprint * (rifle ? config.rifleSprintOffsetZM : config.sprintOffsetZM);
@@ -253,7 +275,17 @@ export class ViewmodelAnimator {
     pose.handX = pose.handY = pose.handZ = pose.magY = 0;
     pose.magX = pose.magZ = pose.magPitchRad = pose.magRollRad = 0;
     pose.magVisible = true;
-    pose.onMagazine = pose.onHandle = pose.reloadClip.share = 0;
+    pose.onMagazine = pose.onHandle = 0;
+    const breakOff = dtSec / handling.breakOffSec;
+    if (rifle) this.handleRifle(pose, input, drawProgress, hideProgress, breakOff);
+    // A reload that is over, or broken off, gives its pose back.
+    if (reloadProgress === null || !rifle) pose.reloadClip.share = rifle ? Math.max(pose.reloadClip.share - breakOff, 0) : 0;
+    if (checkProgress !== null) this.checkWas = checkProgress;
+    else if (this.checkWas > 0) {
+      this.checkWas += (this.checkWas < checkBarelyBegun ? -1 : 1) * brokenCheckPerSec * dtSec;
+      if (this.checkWas > 0 && this.checkWas < 1) checkProgress = this.checkWas;
+      else this.checkWas = 0;
+    }
 
     this.addBobAndSway(dtSec, input, pose);
     this.movement.update(dtSec, input);
@@ -333,6 +365,23 @@ export class ViewmodelAnimator {
         this.addTransform(pose, this.keyed);
       }
     }
+  }
+
+  /** Where the rifle's aim, draw and hide clips are. */
+  private handleRifle(pose: Pose, input: AnimatorInput, drawProgress: number, hideProgress: number | null, breakOff: number): void {
+    // Going to the eye and leaving it are two clips; turned back half way, one gives way to the other at the same height.
+    const aim = input.aimProgress ?? input.aimBlend ?? 0;
+    if (aim !== this.aimWas) pose.aimOutShare = clamp01(pose.aimOutShare + (aim < this.aimWas ? breakOff : -breakOff));
+    this.aimWas = aim;
+    pose.aimInSec = handling.aimFromSec + aim * handling.aimLengthSec;
+    pose.aimOutSec = handling.aimFromSec + (1 - aim) * handling.aimLengthSec;
+    pose.aimShare = smooth(segment(aim, 0, aimTakesOver));
+
+    pose.drawSec = drawProgress * handling.drawLengthSec;
+    pose.drawShare = 1 - smooth(segment(pose.drawSec, handling.drawLengthSec - handling.breakOffSec, handling.drawLengthSec));
+
+    if (hideProgress !== null) pose.hideSec = handling.hideFromSec + hideProgress * handling.hideLengthSec;
+    pose.hideShare = clamp01(pose.hideShare + (hideProgress !== null ? breakOff : -breakOff));
   }
 
   /** Walking sways the weapon side to side and up and down; turning makes it lag a little behind the view. */
@@ -424,6 +473,8 @@ export class ViewmodelAnimator {
     this.sinceSwingSec = notStarted;
     this.sinceRackSec = notStarted;
     this.sincePickUpSec = notStarted;
+    this.aimWas = this.checkWas = 0;
+    this.pose.aimOutShare = this.pose.hideShare = this.pose.reloadClip.share = 0;
     this.inspectSec = null;
     this.preview = null;
   }

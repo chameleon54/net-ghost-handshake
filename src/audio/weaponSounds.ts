@@ -17,6 +17,7 @@ const inspectChamberReleaseAt = 0.8;
 const knifeInspectWhooshAt = 0.3;
 const knifeInspectCatchAt = 0.85;
 const knifeInspectWhooshVolume = 0.5;
+const hideVolume = 0.5; // putting a gun away is its draw, quieter
 
 /** The most clicks the taps that clear a jam have their own sound for; the last tap has its own too. */
 const distinctRackSounds = 3;
@@ -111,6 +112,10 @@ export class WeaponSounds {
     events.on('weapon:interrupted', () => {
       this.cancel('reload');
       this.cancel('check');
+    });
+    events.on('weapon:hiding', ({ weapon }) => {
+      this.cancelAll();
+      this.play(drawSound(weapon), hideVolume);
     });
     events.on('weapon:switched', ({ weapon }) => {
       this.cancelAll(); // the old weapon's sounds stop with it

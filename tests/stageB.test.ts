@@ -179,7 +179,11 @@ describe('ViewmodelAnimator, stage B', () => {
     expect(animator.pose.magPitchRad).toBeCloseTo(viewmodelConfigDefaults.checkMagTiltRad, 2);
     expect(animator.pose.magVisible).toBe(true);
     expect(animator.pose.handZ).toBeGreaterThan(0.05);
-    animator.update(dtSec, { ...idle, checkProgress: null });
+    for (let i = 0; i < 30; i++) {
+      const before = animator.pose.magZ;
+      animator.update(dtSec, { ...idle, checkProgress: null }); // broken off: it goes back quickly, without a jump
+      expect(Math.abs(animator.pose.magZ - before)).toBeLessThan(0.06);
+    }
     expect([animator.pose.magX, animator.pose.magY, animator.pose.magZ, animator.pose.magPitchRad, animator.pose.magRollRad]).toEqual([0, 0, 0, 0, 0]);
   });
 

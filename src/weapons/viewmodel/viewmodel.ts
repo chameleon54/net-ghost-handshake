@@ -151,8 +151,11 @@ export class Viewmodel {
     const aimBlend = input.aimBlend ?? 0;
     arms.clips.mix('hold', 0, 1);
     arms.clips.mix('crouch', 0, movement.crouch);
-    arms.clips.mix('aim', 0, aimBlend);
+    arms.clips.mix('aimIn', pose.aimInSec, pose.aimShare);
+    arms.clips.mix('aimOut', pose.aimOutSec, pose.aimShare * pose.aimOutShare);
     arms.clips.mix('reload', timeSec, share);
+    arms.clips.mix('draw', pose.drawSec, pose.drawShare);
+    arms.clips.mix('hide', pose.hideSec, pose.hideShare);
     // Laid over whichever pose that is: breathing or walking, the shot, picking something up.
     for (const name of loopNames) {
       const lengthSec = arms.clips.lengthSec(name);

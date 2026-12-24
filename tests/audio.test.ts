@@ -194,6 +194,13 @@ describe('WeaponSounds', () => {
     expect(player.names).toEqual(['draw-pistol']);
   });
 
+  it('putting a gun away is heard at once, and the next one when it comes up', () => {
+    const { events, player } = setup();
+    events.emit('weapon:hiding', { weapon: 'rifle' });
+    events.emit('weapon:switched', { weapon: 'pistol' });
+    expect(player.names).toEqual(['draw-rifle', 'draw-pistol']);
+  });
+
   it('an interrupted check drops its remaining sounds', () => {
     const { events, player, sounds } = setup();
     events.emit('weapon:check-started', { weapon: 'rifle', durationSec: 1 });

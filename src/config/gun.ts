@@ -5,6 +5,8 @@ export interface GunConfig {
   reloadTimeSec: number;
   /** Time after switching to this gun before it can fire or reload. */
   drawTimeSec: number;
+  /** Time to put this gun away before the next weapon comes up. */
+  hideTimeSec: number;
   /** Rounds in a full magazine. Read once at start. */
   magazineRounds: number;
   /** Magazines carried at the start, including the loaded one. Read once at start. */

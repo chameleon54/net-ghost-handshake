@@ -38,13 +38,49 @@ describe('WeaponSet', () => {
   it('keys select a weapon, and nothing fires during the draw time', () => {
     const { weapons, count } = setup();
     weapons.update(dtSec, { ...none, select: 'pistol' });
-    expect(weapons.current).toBe('pistol');
+    expect(weapons.current).toBe('rifle'); // it is put away first
     expect(weapons.drawing).toBe(true);
-    run(weapons, { triggerPressed: true, triggerHeld: true }, pistolConfigDefaults.drawTimeSec - 0.05);
+    run(weapons, { triggerPressed: true, triggerHeld: true }, rifleConfigDefaults.hideTimeSec + pistolConfigDefaults.drawTimeSec - 0.05);
+    expect(weapons.current).toBe('pistol');
     expect(count.fired).toBe(0);
     run(weapons, {}, 0.1);
     weapons.update(dtSec, { ...none, triggerPressed: true, triggerHeld: true });
     expect(count.fired).toBe(1);
+  });
+
+  it('changing his mind brings the same weapon back up from where it is', () => {
+    const { weapons, events } = setup();
+    const heard: string[] = [];
+    events.on('weapon:hiding', ({ weapon }) => heard.push(`hiding ${weapon}`));
+    events.on('weapon:switched', ({ weapon }) => heard.push(`switched ${weapon}`));
+    weapons.select('pistol');
+    run(weapons, {}, rifleConfigDefaults.hideTimeSec / 2);
+    expect(weapons.hideProgress).toBeCloseTo(0.5, 1);
+    weapons.select('rifle');
+    expect(weapons.hideProgress).toBeNull();
+    expect(weapons.drawProgress).toBeCloseTo(0.5, 1);
+    run(weapons, {}, 1);
+    expect(weapons.current).toBe('rifle');
+    expect(heard).toEqual(['hiding rifle']);
+  });
+
+  it('another choice while putting one away changes only what comes out', () => {
+    const { weapons } = setup();
+    weapons.select('pistol');
+    run(weapons, {}, 0.2);
+    weapons.select('knife');
+    run(weapons, {}, rifleConfigDefaults.hideTimeSec - 0.1);
+    expect(weapons.current).toBe('knife');
+  });
+
+  it('a restart while putting one away brings the rifle out', () => {
+    const { weapons } = setup();
+    weapons.select('pistol');
+    run(weapons, {}, 0.2);
+    weapons.reset();
+    expect(weapons.hideProgress).toBeNull();
+    run(weapons, {}, 1);
+    expect([weapons.current, weapons.drawing]).toEqual(['rifle', false]);
   });
 
   it('each weapon has its own draw time', () => {
@@ -53,6 +89,7 @@ describe('WeaponSet', () => {
       weapons.select(id === 'rifle' ? 'pistol' : 'rifle'); // make sure the next select is a change
       run(weapons, {}, 1);
       weapons.select(id);
+      while (weapons.hideProgress !== null) weapons.update(dtSec, none);
       let t = 0;
       while (weapons.drawing && t < 5) {
         weapons.update(dtSec, none);
@@ -67,16 +104,17 @@ describe('WeaponSet', () => {
 
   it('the wheel cycles through the list and wraps around', () => {
     const { weapons } = setup();
+    const after = (steps: number) => {
+      weapons.cycle(steps);
+      run(weapons, {}, 1);
+      return weapons.current;
+    };
+    expect([after(1), after(1), after(1), after(-1), after(-4)]).toEqual(['pistol', 'knife', 'rifle', 'knife', 'pistol']);
+    after(-1);
     weapons.cycle(1);
-    expect(weapons.current).toBe('pistol');
-    weapons.cycle(1);
+    weapons.cycle(1); // two quick notches count from the weapon on its way
+    run(weapons, {}, 1);
     expect(weapons.current).toBe('knife');
-    weapons.cycle(1);
-    expect(weapons.current).toBe('rifle');
-    weapons.cycle(-1);
-    expect(weapons.current).toBe('knife');
-    weapons.cycle(-4);
-    expect(weapons.current).toBe('pistol');
   });
 
   it('switching cancels a reload; the magazine stays as it was', () => {
@@ -106,7 +144,7 @@ describe('WeaponSet', () => {
   it('the knife swings once per click, with a wait between swings, never while it may not fire', () => {
     const { weapons, count } = setup();
     weapons.select('knife');
-    run(weapons, {}, knifeConfigDefaults.drawTimeSec + 0.1);
+    run(weapons, {}, rifleConfigDefaults.hideTimeSec + knifeConfigDefaults.drawTimeSec + 0.1);
     weapons.update(dtSec, { ...none, triggerPressed: true });
     weapons.update(dtSec, { ...none, triggerPressed: true });
     expect(count.swings).toBe(1); // the second click came too soon

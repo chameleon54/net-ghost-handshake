@@ -9,7 +9,7 @@ import { Knife } from '../src/weapons/knife';
 import { ViewmodelAnimator, type AnimatorInput } from '../src/weapons/viewmodel/animator';
 import { Spring } from '../src/weapons/viewmodel/spring';
 import { easeOutBack, reloadClipPose, reloadPose, restingReload, segment, smooth, type ReloadPose } from '../src/weapons/viewmodel/timeline';
-import { rifleReloadClip } from '../src/config/hands';
+import { rifleHandlingClips, rifleReloadClip } from '../src/config/hands';
 import { WeaponSet } from '../src/weapons/weaponSet';
 
 const dtSec = 1 / 60;
@@ -184,12 +184,36 @@ describe('ViewmodelAnimator', () => {
 
   it('the draw starts lowered and tilted and ends at rest', () => {
     const animator = new ViewmodelAnimator();
-    animator.update(dtSec, { ...idle, drawProgress: 0 });
+    const pistol: AnimatorInput = { ...idle, weapon: 'pistol' };
+    animator.update(dtSec, { ...pistol, drawProgress: 0 });
     expect(animator.pose.y).toBeCloseTo(-viewmodelConfigDefaults.drawLowerM);
     expect(animator.pose.pitchRad).toBeGreaterThan(0.3);
-    animator.update(dtSec, { ...idle, drawProgress: 1 });
+    animator.update(dtSec, { ...pistol, drawProgress: 1 });
     expect(animator.pose.y).toBeCloseTo(0);
     expect(animator.pose.pitchRad).toBeCloseTo(0);
+  });
+
+  it('the rifle comes up and goes away with its clips, not with the move made in code', () => {
+    const animator = new ViewmodelAnimator();
+    animator.update(dtSec, { ...idle, drawProgress: 0 });
+    expect([animator.pose.y, animator.pose.drawSec, animator.pose.drawShare]).toEqual([expect.closeTo(0), 0, 1]);
+    animator.update(dtSec, idle);
+    expect(animator.pose.drawShare).toBe(0);
+    run(animator, { ...idle, hideProgress: 1 }, 0.2);
+    expect(animator.pose.hideShare).toBe(1);
+    expect(animator.pose.hideSec).toBeCloseTo(rifleHandlingClips.hideFromSec + rifleHandlingClips.hideLengthSec);
+  });
+
+  it('aiming let go half way changes from one aim clip to the other bit by bit, at the same height', () => {
+    const animator = new ViewmodelAnimator();
+    animator.update(dtSec, { ...idle, aimProgress: 0.5 });
+    expect([animator.pose.aimShare, animator.pose.aimOutShare]).toEqual([1, 0]);
+    animator.update(dtSec, { ...idle, aimProgress: 0.45 });
+    expect(animator.pose.aimOutShare).toBeGreaterThan(0);
+    expect(animator.pose.aimOutShare).toBeLessThan(0.5);
+    expect(animator.pose.aimInSec + animator.pose.aimOutSec).toBeCloseTo(2 * rifleHandlingClips.aimFromSec + rifleHandlingClips.aimLengthSec);
+    animator.update(dtSec, { ...idle, aimProgress: 0 });
+    expect(animator.pose.aimShare).toBe(0);
   });
 
   it('follows the reload progress it is given, and takes the magazine out of the picture mid-reload', () => {
@@ -198,6 +222,8 @@ describe('ViewmodelAnimator', () => {
     expect(animator.pose.reloadClip.share).toBeCloseTo(1); // the clip carries it down
     expect(animator.pose.reloadClip.timeSec).toBeGreaterThan(rifleReloadClip.magazineOutSec);
     animator.update(dtSec, { ...idle, reloadProgress: null });
+    expect(animator.pose.reloadClip.share).toBeGreaterThan(0.5); // broken off: it gives its pose back over a few frames
+    run(animator, idle, 0.2);
     expect(animator.pose.reloadClip.share).toBe(0);
     animator.update(dtSec, { ...idle, weapon: 'pistol', reloadProgress: 0.4 });
     expect(animator.pose.magY).toBeLessThan(-0.2); // the pistol still drops it by code
@@ -289,8 +315,9 @@ describe('progress from the rules', () => {
     const set = new WeaponSet(events, new Gun(events, 'rifle', rifleConfig, true), new Gun(events, 'pistol', pistolConfig, false), new Knife(events));
     expect(set.drawProgress).toBe(1);
     set.select('pistol');
-    expect(set.drawProgress).toBe(0);
     const none = { select: null, wheelSteps: 0, triggerHeld: false, triggerPressed: false, reloadPressed: false, checkRequested: false, canFire: true };
+    while (set.current === 'rifle') set.update(dtSec, none);
+    expect(set.drawProgress).toBe(0);
     for (let i = 0; i < Math.round(pistolConfig.drawTimeSec / dtSec / 2); i++) set.update(dtSec, none);
     expect(set.drawProgress).toBeGreaterThan(0.3);
     expect(set.drawProgress).toBeLessThan(0.7);

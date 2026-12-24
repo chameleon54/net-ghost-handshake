@@ -12,6 +12,8 @@ export const weaponOrder: readonly WeaponId[] = ['rifle', 'pistol', 'knife'];
 const drawTimeSec = (weapon: WeaponId): number =>
   weapon === 'rifle' ? rifleConfig.drawTimeSec : weapon === 'pistol' ? pistolConfig.drawTimeSec : knifeConfig.drawTimeSec;
 
+const hideTimeSec = (weapon: WeaponId): number => (weapon === 'rifle' ? rifleConfig.hideTimeSec : weapon === 'pistol' ? pistolConfig.hideTimeSec : 0);
+
 export interface WeaponSetInput {
   /** A weapon asked for by key, or null. */
   select: WeaponId | null;
@@ -28,11 +30,15 @@ export interface WeaponSetInput {
   reloadHeld?: boolean;
 }
 
-// Which weapon is out, and the draw time after taking one out. The other weapons keep their own state while away.
+// Which weapon is out, the time to put it away, and the draw time after taking one out. The other weapons keep their own state while away.
 export class WeaponSet {
   current: WeaponId = 'rifle';
   private drawLeftSec = 0;
   private drawTotalSec = 1;
+  /** What comes out once the weapon in hand is away; null when nothing is being put away. */
+  private next: WeaponId | null = null;
+  private hideLeftSec = 0;
+  private hideTotalSec = 1;
 
   constructor(
     private readonly events: EventBus<WeaponEvents>,
@@ -59,19 +65,43 @@ export class WeaponSet {
 
   /** How far through the draw we are, 0 to 1 (1 when done). The draw animation follows this. */
   get drawProgress(): number {
-    return this.drawing ? 1 - this.drawLeftSec / this.drawTotalSec : 1;
+    return 1 - this.drawLeftSec / this.drawTotalSec;
   }
 
+  /** How far the weapon in hand is put away, 0 to 1, or null when it is not. The hide animation follows this. */
+  get hideProgress(): number | null {
+    return this.next === null ? null : 1 - this.hideLeftSec / this.hideTotalSec;
+  }
+
+  /** The hands are busy changing weapons: putting one away or taking one out. */
   get drawing(): boolean {
-    return this.drawLeftSec > 0;
+    return this.drawLeftSec > 0 || this.next !== null;
   }
 
   select(weapon: WeaponId): void {
-    if (weapon === this.current) return;
+    if (weapon === (this.next ?? this.current)) return;
+    if (weapon === this.current) {
+      // He changes his mind: it comes back up from as far down as it is.
+      const downShare = this.hideProgress ?? 0;
+      this.next = null;
+      this.redraw();
+      this.drawLeftSec *= downShare;
+      return;
+    }
+    const hiding = this.next !== null;
+    this.next = weapon;
+    if (hiding) return; // still putting the same one away, for another weapon
     this.gun?.interrupt(); // weapons.md: reloads can be cancelled by switching, and so can a magazine check
+    this.hideTotalSec = Math.max(hideTimeSec(this.current), 0.01);
+    this.hideLeftSec = hideTimeSec(this.current) * this.drawProgress; // one that is only half out is away sooner
+    if (this.hideLeftSec > 0) this.events.emit('weapon:hiding', { weapon: this.current });
+    else this.takeOut(weapon);
+  }
+
+  private takeOut(weapon: WeaponId): void {
     this.current = weapon;
-    this.drawTotalSec = Math.max(drawTimeSec(weapon), 0.01);
-    this.drawLeftSec = this.drawTotalSec;
+    this.next = null;
+    this.redraw();
     this.events.emit('weapon:switched', { weapon });
   }
 
@@ -81,6 +111,7 @@ export class WeaponSet {
     this.pistol.reset();
     this.knife.reset();
     this.current = 'rifle';
+    this.next = null;
     this.redraw();
     this.events.emit('weapon:switched', { weapon: 'rifle' }); // so the weapon in view is drawn again
   }
@@ -94,7 +125,7 @@ export class WeaponSet {
   /** Moves along the wheel order, wrapping around. */
   cycle(steps: number): void {
     const count = weaponOrder.length;
-    const next = (((weaponOrder.indexOf(this.current) + steps) % count) + count) % count;
+    const next = (((weaponOrder.indexOf(this.next ?? this.current) + steps) % count) + count) % count;
     this.select(weaponOrder[next]);
   }
 
@@ -102,7 +133,12 @@ export class WeaponSet {
     if (input.select) this.select(input.select);
     else if (input.wheelSteps !== 0) this.cycle(input.wheelSteps);
 
-    this.drawLeftSec = Math.max(this.drawLeftSec - dtSec, 0);
+    if (this.next !== null) {
+      this.hideLeftSec -= dtSec;
+      if (this.hideLeftSec <= 0) this.takeOut(this.next);
+    } else {
+      this.drawLeftSec = Math.max(this.drawLeftSec - dtSec, 0);
+    }
     const ready = !this.drawing;
     const canFire = input.canFire && ready;
 

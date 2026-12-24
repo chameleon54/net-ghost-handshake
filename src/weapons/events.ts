@@ -69,6 +69,8 @@ export type WeaponEvents = {
   'weapon:jam-cleared': { weapon: GunId };
   /** The player looked at the magazine in the gun and the spares and judged how full each is (rough words, never numbers). */
   'weapon:magazine-checked': { check: MagazineCheck };
+  /** The weapon in hand is being put away; another comes up after it. */
+  'weapon:hiding': { weapon: WeaponId };
   /** A different weapon was taken out. */
   'weapon:switched': { weapon: WeaponId };
   'shot:landed': ShotLanded;

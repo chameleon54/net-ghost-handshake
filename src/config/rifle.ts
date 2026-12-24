@@ -1,5 +1,5 @@
 // Rifle (M4-A) tuning. All starting values, to be readjusted by feel. Units are in the names.
-import { rifleReloadClip } from './hands';
+import { rifleHandlingClips, rifleReloadClip } from './hands';
 
 export const rifleConfigDefaults = {
   /** Rounds per minute while the trigger is held. Not in weapons.md; a starting value. */
@@ -11,7 +11,9 @@ export const rifleConfigDefaults = {
   /** How long checking the magazine takes (hold R). */
   checkMagazineSec: 1.5,
   /** Time after switching to the rifle before it can fire or reload (weapons.md). */
-  drawTimeSec: 0.4,
+  drawTimeSec: rifleHandlingClips.drawLengthSec,
+  /** Putting the rifle away, before the next weapon comes up. Like the draw and the aim: the animation's own length. */
+  hideTimeSec: rifleHandlingClips.hideLengthSec,
   /** Rounds in a full magazine. Read once at start, so it is not on the tuning panel. */
   magazineRounds: 30,
   /** Magazines carried at the start, including the loaded one (the Squad Waves loadout). Read once at start. */
@@ -38,7 +40,7 @@ export const rifleConfigDefaults = {
   // Aiming down sights. About 1.4 degrees of scatter from the hip, about 0.1 when aimed.
   hipSpreadRad: 0.025,
   aimedSpreadRad: 0.002,
-  aimTimeSec: 0.15,
+  aimTimeSec: rifleHandlingClips.aimLengthSec,
   aimFovDeg: 55,
   aimMoveSpeedScale: 0.6,
   aimSensitivityScale: 0.7,

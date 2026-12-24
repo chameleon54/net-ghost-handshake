@@ -130,7 +130,7 @@ describe('the reload clips', async () => {
   it('a movement laid over a pose moves it from that pose, and its start changes nothing', () => {
     const hand = armsModel.scene.getObjectByName('hand_r')!;
     const at = () => hand.getWorldPosition(v(0, 0, 0));
-    arms.clips.mix('aim', 0, 1);
+    arms.clips.mix('aimIn', arms.clips.lengthSec('aimIn'), 1);
     const aimed = at();
     arms.clips.add('walk', 0, 1);
     expect(at().distanceTo(aimed)).toBeLessThan(1e-5);

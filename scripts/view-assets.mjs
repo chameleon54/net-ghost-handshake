@@ -32,8 +32,11 @@ async function convert() {
   /** [name in the game, file, what is kept: 'pose' (one frame), 'whole', or 'moves' (only what moves: laid over a pose), keys a second]. */
   const armClips = [
     ['hold', `${rifleArms}Poses/FP_Arms_Rifle_01_BasePose.fbx`, 'pose'],
-    ['aim', `${rifleArms}Poses/FP_Arms_Rifle_01_AimPose.fbx`, 'pose'],
     ['reload', `${rifleArms}OneTimeAnimations/FP_Arms_Rifle_01_Reload.fbx`, 'whole'],
+    ['aimIn', `${rifleArms}TransitionAnimations/FP_Arms_Rifle_01_AimStart.fbx`, 'whole'],
+    ['aimOut', `${rifleArms}TransitionAnimations/FP_Arms_Rifle_01_AimEnd.fbx`, 'whole'],
+    ['draw', `${rifleArms}TransitionAnimations/FP_Arms_Rifle_01_Draw.fbx`, 'whole'],
+    ['hide', `${rifleArms}TransitionAnimations/FP_Arms_Rifle_01_Hide.fbx`, 'whole'],
     ['crouch', `${rifleArms}Cycles/FP_Arms_Rifle_01_Breathing_Crouching.fbx`, 'pose'],
     ['breathe', `${rifleArms}Cycles/FP_Arms_Rifle_01_Breathing.fbx`, 'moves', slowFps],
     ['breatheCrouch', `${rifleArms}Cycles/FP_Arms_Rifle_01_Breathing_Crouching.fbx`, 'moves', slowFps],

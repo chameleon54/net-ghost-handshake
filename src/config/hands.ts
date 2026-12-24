@@ -60,6 +60,20 @@ export const rifleLoops = {
   runFromWalkShare: 1.1,
 } as const;
 
+/**
+ * Aiming, drawing and putting away: the parts of the clips in which something moves, at their own speed. The rifle's times
+ * are taken from here (`src/config/rifle.ts`, decisions 316 and 317).
+ */
+export const rifleHandlingClips = {
+  aimFromSec: 0.07,
+  aimLengthSec: 0.37,
+  drawLengthSec: 0.53,
+  hideFromSec: 0.07,
+  hideLengthSec: 0.4,
+  /** An action broken off half way gives way to the next pose in this time. */
+  breakOffSec: 0.1,
+} as const;
+
 /** Where the short clips start: their first moments are still, and a shot must be seen at once. */
 export const rifleShortClips = {
   fireFromSec: 0.05,

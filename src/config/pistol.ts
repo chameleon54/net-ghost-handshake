@@ -7,6 +7,7 @@ export const pistolConfigDefaults = {
   emptyReloadRackSec: 0.3,
   checkMagazineSec: 1.3,
   drawTimeSec: 0.25,
+  hideTimeSec: 0, // until it has an animation (7c.4)
   /** Read once at start, so it is not on the tuning panel. */
   magazineRounds: 17,
   /** The Squad Waves loadout, including the loaded one. Read once at start. */
