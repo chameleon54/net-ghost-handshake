@@ -15,6 +15,12 @@ export interface GlassPane {
   broken: boolean;
 }
 
+/** Whether a pane runs along its box's own x (it is thin along its z), or the other way round. */
+export const runsAlongX = (box: RoomBox): boolean => box.depthM <= box.widthM;
+
+/** The pane as it is drawn: a thin sheet in the middle of its box (5.6B). */
+export const drawnPane = (box: RoomBox): RoomBox => ({ ...box, [runsAlongX(box) ? 'depthM' : 'widthM']: glassConfig.drawnThicknessM });
+
 /** A pane that stands on the floor: when it breaks it leaves a gap to walk through. A raised one (a parapet) never does. */
 export const standsOnFloor = (pane: GlassPane): boolean => (pane.box.yM ?? 0) === 0;
 

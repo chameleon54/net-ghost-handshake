@@ -375,7 +375,7 @@ new KnifeStrike(weaponEvents, level.collision, camera, targets);
 const tracers = new Tracers(scene, weaponEvents);
 // Breakable glass (5.4): bullets and blasts crack and shatter panes; the effects show it, the sound and the noise follow.
 const glassSystem = new GlassSystem(weaponEvents, level, navigation);
-const glassFx = new GlassFx(scene, weaponEvents, level.glassMeshes);
+const glassFx = new GlassFx(scene, weaponEvents, level.glassMeshes, level.collision);
 // Props that react to shots (5.5e), as solid bodies in a physics world (Part 2, decision 298): bullets and blasts push,
 // topple and break the decoration, props knock each other, bodies shove them, Rook can carry and throw them, and they
 // stop bullets. The view draws where they went.

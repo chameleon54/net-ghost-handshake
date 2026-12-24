@@ -9,14 +9,20 @@ export const glassConfig = {
   enemyHitsLandThroughGlass: true,
   /** How far the noise of a pane shattering carries (like a bullet impact; enemies hear it, decision 179). */
   breakNoiseM: 15,
-  /** A crack mark's size for the first hit, then each later one (the last entry is used if a pane takes more hits than entries). */
-  crackRadiusM: [0.18, 0.35],
-  /** Spokes in a crack mark, per hit in the same way. */
-  crackSpokes: [6, 12],
-  /** Shards flung when a pane shatters: how many per burst, how many bursts can be alive at once (the oldest is reused). */
-  shardsPerBurst: 40,
-  maxShardBursts: 6,
-  shardSizeM: 0.07,
+  /** How thick glass is drawn. What blocks walking is the pane's own box, whatever its thickness. */
+  drawnThicknessM: 0.02,
+  /** How many pieces a pane is cut into at its first hit: so many per square metre, within these limits (5.6B). */
+  pieces: { min: 30, max: 80, perM2: 12 },
+  /** How far round the bullet pieces fall out, for the first hit, then each later one (the last entry is used if there are more hits than entries). */
+  holeRadiusM: [0.2, 0.35],
+  /** How far from a hole's middle the cracks run. */
+  crackReachM: 0.7,
+  /** The jagged teeth a shattered pane leaves: the share of the pieces along its bottom edge that leave one, and the tallest one. */
+  toothShare: 0.6,
+  toothMaxM: 0.22,
+  /** Falling pieces: how many at once in the whole level (the oldest is reused), the largest, how fast they are thrown, how long they last. */
+  maxShards: 160,
+  shardMaxM: 0.3,
   shardSpeedMps: 2.5,
-  shardLifeSec: 1.4,
+  shardLifeSec: 4,
 };

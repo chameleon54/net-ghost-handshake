@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { greyboxLayout, greyboxRoom, isClimbable, type RoomBox, type RoomLayout } from '../data/greyboxRoom';
 import { defaultMaterial, floorMaterial, materialDef } from '../data/materials';
 import { LevelCollision } from './collision';
-import { GlassPanes, standsOnFloor, type GlassPane } from './glass';
+import { drawnPane, GlassPanes, standsOnFloor, type GlassPane } from './glass';
 import { positionsOnly } from './models';
 
 export interface GreyboxLevel {
@@ -17,7 +17,7 @@ export interface GreyboxLevel {
   navigationGeometry: THREE.BufferGeometry;
   /** The breakable glass (5.4): the panes and what each has taken. Walking is blocked by the panes still whole (`collision`), rays pass them. */
   glass: GlassPanes;
-  /** The mesh of each pane, by its id: hidden when it breaks. They are also in `boxMeshes`. */
+  /** The mesh of each pane, by its id: its shape changes as it breaks (src/fx/glassFx.ts). They are also in `boxMeshes`. */
   glassMeshes: Map<string, THREE.Mesh>;
   /** The panes still whole, as triangles for `collision.setGlass`; null if none is left. */
   glassGeometry: () => THREE.BufferGeometry | null;
@@ -147,7 +147,7 @@ export function buildGreybox(
   const glassMaterial = new THREE.MeshStandardMaterial({ color: shades.glass, transparent: true, opacity: 0.35, depthWrite: false }); // see-through
   for (const box of boxes) {
     if (!isDrawn(box)) continue; // a stair's ramp: walked on, not seen
-    if (box.glass) continue; // glass is drawn pane by pane below, so a broken one can disappear
+    if (box.glass) continue; // glass is drawn pane by pane below, so each can break
     if (modelled.has(box)) continue;
     const pieces = materialFor && box.kind !== 'marker' ? boxPieces(box) : [{ material: box.kind, geometry: boxGeometry(box) }];
     for (const piece of pieces) looks.set(piece.material, [...(looks.get(piece.material) ?? []), piece.geometry]);
@@ -162,7 +162,7 @@ export function buildGreybox(
     group.add(mesh);
   }
   for (const pane of glass.panes) {
-    const mesh = new THREE.Mesh(boxGeometry(pane.box), glassMaterial);
+    const mesh = new THREE.Mesh(boxGeometry(drawnPane(pane.box)), glassMaterial);
     glassMeshes.set(pane.id, mesh);
     boxMeshes.push(mesh);
     group.add(mesh);

@@ -25,7 +25,7 @@ export class GlassSystem {
       for (const pane of this.level.glass.panes) {
         if (pane.broken || !this.level.glass.crossing(pane, muzzle, end, this.point)) continue;
         if (this.level.glass.hit(pane)) this.broke(pane, shooter);
-        else this.events.emit('glass:cracked', { pane, position: this.point, hits: pane.hits });
+        else this.events.emit('glass:cracked', { pane, position: this.point, direction: this.direction, hits: pane.hits });
       }
     });
     events.on('grenade:exploded', ({ position, radiusM }) => {
