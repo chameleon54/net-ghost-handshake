@@ -130,14 +130,12 @@ export const rifleJamClip = {
   leaveSec: 0.25,
 } as const;
 
-/** Inspecting (7c.3): code turns the gun (`rifleInspectKeys` in viewmodel/timeline.ts), then the clip pulls the handle. */
+/** Inspecting (7c.3): code turns the gun (`rifleInspectSteps` in viewmodel/timeline.ts), then the clip pulls the handle. */
 export const rifleInspectClip = {
   /** The left hand leaves the hold for the handle. */
-  handFromSec: 1.65,
+  handFromSec: 1.35,
   /** Rook looks into the chamber this long: the clip's still moment with the handle back, stretched. */
   lookSec: 0.4,
-  /** The gun held out comes back in this time, ahead of the clip: any later and the stock passes close to the eye. */
-  returnSec: 0.25,
 } as const;
 /** The handle is let go, and the hands are back on the hold. */
 export const rifleInspectLetGoSec = rifleInspectClip.handFromSec + rifleJamClip.pulledSec - rifleJamClip.reachFromSec + rifleInspectClip.lookSec;
@@ -168,11 +166,11 @@ export const pistolPullTurn = { x: -0.09, y: 0.065, z: -0.04, pitchRad: 0.1, yaw
 
 /** The pistol's inspect: code turns the gun (`pistolInspectSteps` in viewmodel/timeline.ts), then the hand pulls the slide and waits. */
 export const pistolInspect = { handFromSec: 1.3, lookSec: 0.5 } as const;
-/** Hits that shake the gun: how far they knock it back (m), up and over (rad). */
-export const pistolJolts = {
-  /** The hand slaps onto the slide. */
+/** Hits that shake either gun: how far they knock it back (m), up and over (rad). */
+export const gunJolts = {
+  /** The hand slaps onto the slide or the handle. */
   grab: { backM: -0.004, pitchRad: -0.03, rollRad: 0.03 },
-  /** The slide hits its stop. */
+  /** The slide or bolt hits its stop. */
   stop: { backM: 0.014, pitchRad: 0.06, rollRad: 0.05 },
   /** It slams home. */
   home: { backM: -0.012, pitchRad: -0.08, rollRad: -0.06 },

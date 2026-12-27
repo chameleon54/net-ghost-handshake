@@ -175,7 +175,7 @@ export interface Transform {
 }
 
 export interface Key extends Transform {
-  /** When this key is reached: a share of the whole animation (0 to 1), or seconds for the guns' inspects. */
+  /** When this key is reached: a share of the whole animation (0 to 1), or seconds for the steps of the guns' inspects. */
   t: number;
 }
 
@@ -221,16 +221,15 @@ export function stepAt(steps: readonly Key[], t: number): Key {
   return now;
 }
 
-/** The rifle's inspect, in seconds: its right side, its left side, then held out while the clip pulls the handle. */
-export const rifleInspectKeys: readonly Key[] = [
-  at(0, 0, 0, 0, 0, 0, 0),
-  at(0.5, -0.04, 0.07, 0, 0.5, -0.1, 0.8),
-  at(0.7, -0.04, 0.07, 0, 0.5, -0.1, 0.8),
-  at(1.2, -0.1, 0.08, 0, 0.2, 0.7, -0.7),
-  at(1.4, -0.1, 0.08, 0, 0.2, 0.7, -0.7),
-  at(rifleInspectLetGoSec - inspectClip.lookSec, -0.04, 0.07, -0.1, 0, 0, 0.45),
-  at(rifleInspectLetGoSec, -0.04, 0.07, -0.1, 0, 0, 0.45),
-  at(rifleInspectLetGoSec + inspectClip.returnSec, 0, 0, 0, 0, 0, 0),
+/** The rifle's, thrown the same way: its right side, its left side, then held out while the clip pulls the handle, and tipped over for a look. */
+export const rifleInspectSteps: readonly Key[] = [
+  at(0, 0.01, -0.03, 0, -0.08, 0.04, -0.15),
+  at(0.1, -0.04, 0.07, 0, 0.5, -0.1, 0.8),
+  at(0.72, -0.08, 0.06, 0, 0.15, 0.5, -0.55),
+  at(inspectClip.handFromSec - 0.09, -0.04, 0, -0.16, -0.06, 0.05, 0.1), // low and far out, so the stock stays clear of the eye
+  at(inspectClip.handFromSec + 0.04, -0.04, 0.07, -0.1, 0, 0, 0.45),
+  at(rifleInspectLetGoSec - inspectClip.lookSec, -0.06, 0.09, -0.09, 0.09, -0.07, 0.62),
+  at(rifleInspectLetGoSec + 0.08, 0, 0, 0, 0, 0, 0),
 ];
 
 /** The knife swing: wind back and up to the right, slash down across to the left, recover. */

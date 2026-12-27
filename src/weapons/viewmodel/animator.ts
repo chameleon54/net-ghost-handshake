@@ -1,4 +1,4 @@
-import { breakOffSec, checkBreakOffSec, handlingClips, pistolJolts, pistolPullTurn, reloadClips, shortClips } from '../../config/hands';
+import { breakOffSec, checkBreakOffSec, gunJolts, handlingClips, pistolPullTurn, reloadClips, rifleJamClip, shortClips } from '../../config/hands';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import { inspectLengthSec } from '../checkTiming';
 import type { GunId } from '../events';
@@ -14,7 +14,7 @@ import {
   inspectClipPose,
   inspectSlidePose,
   pistolInspectSteps,
-  rifleInspectKeys,
+  rifleInspectSteps,
   type Key,
   knifeSlashKeys,
   type ReloadClipPose,
@@ -142,10 +142,10 @@ export class ViewmodelAnimator {
   private jamTap: JamTap | null = null;
   private sincePickUpSec = notStarted;
   private inspectSec: number | null = null;
-  /** How an inspect turns the gun, and how much of that shows: broken off, it fades. */
-  private readonly inspectTurn: Transform = { x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0 };
-  private inspectShare = 0;
-  /** The pistol's, which springs throw about. */
+  /** The moment of the clip a reload broke into (the hand on the handle), and how much of it still shows: it fades. */
+  private cutInto = { sec: 0, share: 0 };
+  private wasReloading = false;
+  /** A gun turned over: springs throw it about. */
   private readonly turn = new Turn();
   private aimWas = 0;
   private sprintBlend = 0;
@@ -291,9 +291,8 @@ export class ViewmodelAnimator {
     pose.slideZ = Math.max(slideTravelM * slideHand.slideBack, pose.slideZ);
 
     if (isKnife) this.flipKnife(pose);
-    else if (gun === 'rifle') this.turnRifleOver(pose, breakOff);
-    else if (gun === 'pistol') {
-      const target = this.inspectSec !== null ? stepAt(pistolInspectSteps, this.inspectSec) : this.jamTap && slideHand.busy ? pistolPullTurn : null;
+    else if (gun !== null) {
+      const target = this.inspectSec !== null ? stepAt(gun === 'rifle' ? rifleInspectSteps : pistolInspectSteps, this.inspectSec) : this.jamTap && slideHand.busy ? pistolPullTurn : null;
       this.turn.update(motionDtSec, target, pose);
     }
 
@@ -324,8 +323,18 @@ export class ViewmodelAnimator {
     if (gun === null) this.jamTap = null;
     const tap = this.jamTap;
     if (tap && (input.sprinting || input.drawProgress < 1 || (tap.last && (input.aimProgress ?? 0) > 0))) this.jamTap = null; // the gun is ready: aiming comes first
+    if (reloadProgress === null) this.cutInto.share = 0;
+    else if (!this.wasReloading) this.cutInto = { sec: clip.nextShare > 0.5 ? clip.nextSec : clip.timeSec, share: clip.share };
+    this.wasReloading = reloadProgress !== null;
     if (gun !== null && reloadProgress !== null) {
       reloadClipPose(gun, reloadProgress, rackShare, clip);
+      const cut = this.cutInto;
+      cut.share = Math.max(cut.share - dtSec / breakOffSec, 0);
+      if (cut.share > 0) {
+        clip.share = Math.max(clip.share, cut.share);
+        clip.nextSec = cut.sec;
+        clip.nextShare = cut.share / clip.share;
+      }
       pose.newMagazine = clip.timeSec >= reloadClips[gun].newMagazineSec;
     } else if (gun !== null && checkProgress !== null) {
       checkClipPose(gun, checkProgress, clip);
@@ -334,7 +343,12 @@ export class ViewmodelAnimator {
       jamClipPose(this.jamTap, clip);
       if (clip.share === 0 && this.jamTap.sec > this.jamTap.reachSec) this.jamTap = null; // back on the hold
     } else if (rifle && this.inspectSec !== null) {
+      const wasSec = clip.timeSec;
       inspectClipPose(this.inspectSec, clip);
+      const reached = (sec: number): boolean => wasSec < sec && clip.timeSec >= sec;
+      if (reached(rifleJamClip.pullFromSec)) this.turn.jolt(gunJolts.grab);
+      if (reached(rifleJamClip.pulledSec)) this.turn.jolt(gunJolts.stop);
+      if (reached(rifleJamClip.homeSec)) this.turn.jolt(gunJolts.home);
     } else {
       // Over, or broken off: the pose is given back.
       const breakOff = dtSec / (clip.lift > 0 ? checkBreakOffSec : breakOffSec);
@@ -358,9 +372,9 @@ export class ViewmodelAnimator {
       hand.slideBack = 0;
       return;
     }
-    if (share < 1 && hand.share === 1) this.turn.jolt(pistolJolts.grab);
-    if (handBack < 1 && hand.handBack >= 1) this.turn.jolt(pistolJolts.stop);
-    if (slideBack > 0 && hand.slideBack === 0) this.turn.jolt(pistolJolts.home);
+    if (share < 1 && hand.share === 1) this.turn.jolt(gunJolts.grab);
+    if (handBack < 1 && hand.handBack >= 1) this.turn.jolt(gunJolts.stop);
+    if (slideBack > 0 && hand.slideBack === 0) this.turn.jolt(gunJolts.home);
   }
 
   /** Where the gun's aim, draw and hide clips are. */
@@ -418,24 +432,13 @@ export class ViewmodelAnimator {
     pose.pitchRad += 4 * Math.PI * smooth(segment(t, 0.15, 0.85)) + 0.3 * lift;
   }
 
-  /** The rifle's inspect turns it over. Broken off, the gun turns back. */
-  private turnRifleOver(pose: Pose, breakOff: number): void {
-    if (this.inspectSec === null) {
-      this.inspectShare = Math.max(this.inspectShare - breakOff, 0);
-    } else {
-      this.inspectShare = 1;
-      sampleKeys(rifleInspectKeys, this.inspectSec, this.inspectTurn);
-    }
-    if (this.inspectShare > 0) this.addTransform(pose, this.inspectTurn, smooth(this.inspectShare));
-  }
-
-  private addTransform(pose: Pose, transform: Readonly<Transform>, share = 1): void {
-    pose.x += transform.x * share;
-    pose.y += transform.y * share;
-    pose.z += transform.z * share;
-    pose.pitchRad += transform.pitchRad * share;
-    pose.yawRad += transform.yawRad * share;
-    pose.rollRad += transform.rollRad * share;
+  private addTransform(pose: Pose, transform: Readonly<Transform>): void {
+    pose.x += transform.x;
+    pose.y += transform.y;
+    pose.z += transform.z;
+    pose.pitchRad += transform.pitchRad;
+    pose.yawRad += transform.yawRad;
+    pose.rollRad += transform.rollRad;
   }
 
   /** The slide or bolt goes back with the last shot and stays there. */
@@ -455,7 +458,6 @@ export class ViewmodelAnimator {
     this.aimWas = 0;
     this.pose.aimOutShare = this.pose.slideHand.share = this.pose.slideHand.slideBack = this.pose.hideShare = this.pose.reloadClip.share = 0;
     this.inspectSec = null;
-    this.inspectShare = 0;
     this.turn.reset();
     this.preview = null;
   }

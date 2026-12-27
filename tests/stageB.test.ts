@@ -225,6 +225,25 @@ describe('ViewmodelAnimator, stage B', () => {
     }
   });
 
+  it('a reload in the middle of an inspect lets go of the handle without a jump', () => {
+    const animator = new ViewmodelAnimator();
+    animator.update(dtSec, idle);
+    animator.inspect();
+    run(animator, idle, rifleInspectClip.handFromSec + 0.3);
+    const clip = animator.pose.reloadClip;
+    const heldSec = clip.timeSec;
+    expect(clip.share).toBe(1);
+    let was = 1; // how much of the hand on the handle shows
+    for (let i = 1; i <= 12; i++) {
+      animator.update(dtSec, { ...idle, reloadProgress: (i * dtSec) / 2.1 });
+      const shown = clip.nextShare > 0 ? clip.share * clip.nextShare : 0;
+      if (shown > 0) expect(clip.nextSec).toBe(heldSec);
+      expect(was - shown).toBeLessThan(0.2);
+      was = shown;
+    }
+    expect(was).toBe(0);
+  });
+
   it('an inspect gives way to firing, sprinting, reloading and aiming', () => {
     const roll = (action: (animator: ViewmodelAnimator) => AnimatorInput) => {
       const animator = new ViewmodelAnimator();

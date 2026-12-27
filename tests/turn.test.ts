@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pistolJolts, pistolPullTurn } from '../src/config/hands';
+import { gunJolts, pistolPullTurn } from '../src/config/hands';
 import type { Transform } from '../src/weapons/viewmodel/timeline';
 import { Turn } from '../src/weapons/viewmodel/turn';
 
@@ -23,7 +23,7 @@ describe('a gun turned over by hand', () => {
   it('comes back to the hold and is then quite still, also after a hit', () => {
     const turn = new Turn();
     run(turn, pistolPullTurn, 0.5);
-    turn.jolt(pistolJolts.stop);
+    turn.jolt(gunJolts.stop);
     const back = run(turn, null, 1.5);
     expect(Math.abs(back[Math.round(0.25 / dtSec)].yawRad)).toBeLessThan(0.08);
     expect(Object.values(back.at(-1)!)).toEqual([0, 0, 0, 0, 0, 0]);

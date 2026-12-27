@@ -2,7 +2,7 @@ import { viewmodelConfig as config } from '../../config/viewmodel';
 import { Spring } from './spring';
 import type { Transform } from './timeline';
 
-// A gun turned over by hand (the pistol's inspect and its jam), without a clip. Springs throw it from pose to pose, so it starts
+// A gun turned over by hand (both guns' inspects and the pistol's jam), without a clip. Springs throw it from pose to pose, so it starts
 // fast, swings a little too far and settles; the roll comes last, so not everything stops at once. Hits shake it on
 // springs of their own, and a small tremor keeps it alive while he looks. No drawing code here.
 
