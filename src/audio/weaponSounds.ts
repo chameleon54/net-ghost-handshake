@@ -156,6 +156,9 @@ export class WeaponSounds {
     });
     events.on('electrics:hit', ({ position }) => this.player.play('electric-crackle', { position, rate: this.rate(), note: 'electrics crackle' }));
     events.on('electrics:sparked', ({ position }) => this.player.play('electric-crackle', { position, volume: sparkAgainVolume, rate: this.rate(), note: 'electrics spark' }));
+    // Strip lights that lose a cable and come down (5.8 part A2); the glass of the crash is a `prop:broken`.
+    events.on('light:cable-snapped', ({ position }) => this.player.play('cable-snap', { position, rate: this.rate(), note: 'a cable snaps' }));
+    events.on('light:crashed', ({ position }) => this.player.play('light-crash', { position, rate: this.rate(), note: 'a light crashes down' }));
     events.on('grenade:pin', () => this.later(pinPulledSec, 'leftHand', () => this.play('grenade-pin')));
     events.on('grenade:lever', () => this.play('grenade-lever'));
     events.on('grenade:tick', () => this.play('grenade-tick'));

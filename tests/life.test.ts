@@ -96,7 +96,7 @@ describe('signs of life (5.5d)', () => {
     const mesh = drawing.slots[0]!.meshes[0];
     const body = new PropBody(model.bounds, 1);
     body.centre.set(0, 1.15, 0);
-    const prop = { index: 0, broken: false, dirty: true, body, homeCentre: body.centre.clone() } as Prop;
+    const prop = { index: 0, broken: false, dirty: true, cables: [] as Prop['cables'], body, homeCentre: body.centre.clone() } as Prop;
     const view = new PropsView({ props: [prop] } as unknown as PropSystem, drawing.slots);
     const red = () => mesh.instanceColor!.getX(0);
     view.update();

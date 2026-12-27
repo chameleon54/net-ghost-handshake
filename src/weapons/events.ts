@@ -108,7 +108,7 @@ export type WeaponEvents = {
   /** Rook walked over a dropped item and took it (4.12): a grenade, or a magazine for one of his guns. */
   'pickup:taken': { kind: PickupKind };
   /** A weapon hit a target. Hit markers (and later sound) listen. */
-  'target:hit': { zone: HitZone; killed: boolean; weapon: WeaponId | 'grenade' };
+  'target:hit': { zone: HitZone; killed: boolean; weapon: WeaponId | 'grenade' | 'light' };
   /** The player made a sound enemies could hear, at `position`, carrying `radiusM`. Enemy hearing (4.10) listens to this. */
   'noise:made': Noise;
   /** G was pressed with a grenade and the pin is out. */
@@ -144,6 +144,12 @@ export type WeaponEvents = {
    * `index` is its place in the level's `dressing` list. It stays broken until a restart.
    */
   'fixture:broken': { index: number; kind: FixtureKind | 'screen'; position: Vector3; normal: Vector3; by: 'player' | 'enemy' | 'blast' };
+  /** A fixture's light went out or came back (5.8): a shot lamp flickers before it stays dark, a restart lights all again. */
+  'fixture:lit': { index: number; lit: boolean };
+  /** One of the two cables of a hanging strip light snapped, at its upper end `position` (a reused vector). */
+  'light:cable-snapped': { position: Vector3; by: 'player' | 'enemy' | 'blast' };
+  /** A strip light that lost both cables came down on something, at `position` (a reused vector). */
+  'light:crashed': { position: Vector3; by: 'player' | 'enemy' | 'blast' };
   /** A server rack or a computer cabinet was hit at `position`, on a side facing `normal` (reused vectors): it burns there (5.8). */
   'electrics:hit': { position: Vector3; normal: Vector3 };
   /** Broken electrics sparked again, a while after the hit (5.8). */

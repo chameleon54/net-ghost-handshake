@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { lightingConfig } from '../src/config/lighting';
+import { architectureSizeM } from '../src/data/codeModels';
 import { EventBus } from '../src/core/events';
 import { chamberLevel } from '../src/data/chamber';
 import { MuzzleLight } from '../src/fx/muzzleLight';
@@ -22,17 +23,19 @@ describe('lighting', () => {
     expect(lamps.length + 2).toBeLessThanOrEqual(lightingConfig.lightBudget);
   });
 
-  it('puts a work lamp’s light just under the lamp, wherever it hangs', () => {
-    const lamp = chamberLevel.dressing.find((item) => item.model === 'code:work-lamp')!;
-    const [at] = placedLights([lamp], codeModels);
-    expect(at.x).toBeCloseTo(lamp.xM);
-    expect(at.z).toBeCloseTo(lamp.zM);
-    expect(at.y).toBeCloseTo(lamp.yM - lightingConfig.work.belowM);
+  it('puts a work lamp’s light just under its shade, in front of its foot, whichever way it is turned', () => {
+    const { benchLampUpM, benchLampReachM } = architectureSizeM;
+    const { bounds } = codeModels.get('code:bench-lamp')!; // a piece is placed by the middle of its box
+    const middleM = (bounds.min.z + bounds.max.z) / 2;
+    const [at] = placedLights([{ id: 'lamp', model: 'code:bench-lamp', xM: 2, yM: 1, zM: 3, yawDeg: 90, scale: 1 }], codeModels);
+    expect(at.x).toBeCloseTo(2 + benchLampReachM - middleM);
+    expect(at.z).toBeCloseTo(3);
+    expect(at.y).toBeCloseTo(1 + benchLampUpM - lightingConfig.work.belowM);
   });
 
-  it('gives a real light only to the work lamp, not to the glow-only lamp or the emergency light', () => {
-    expect(buildCodeModel('code:work-lamp').lightAt).toBeDefined();
-    expect(buildCodeModel('code:work-lamp-glow').lightAt).toBeUndefined();
+  it('gives a real light only to the work lamp, not to a strip or the emergency light', () => {
+    expect(buildCodeModel('code:bench-lamp').lightAt).toBeDefined();
+    expect(buildCodeModel('code:pendant-light').lightAt).toBeUndefined();
     expect(buildCodeModel('code:emergency-light').lightAt).toBeUndefined();
   });
 
@@ -42,7 +45,7 @@ describe('lighting', () => {
   });
 
   it('lets solid, lit pieces cast shadows, loose ones too; not glass, glows, lamps or ceiling fittings', () => {
-    const models = new Map<string, LoadedModel>([['code:work-lamp', buildCodeModel('code:work-lamp')]]);
+    const models = new Map<string, LoadedModel>([['code:bench-lamp', buildCodeModel('code:bench-lamp')]]);
     const mesh = (material: THREE.Material, model?: string) => {
       const made = new THREE.Mesh(new THREE.BoxGeometry(), material);
       if (model) made.userData.model = model;
@@ -51,7 +54,7 @@ describe('lighting', () => {
     const lit = () => new THREE.MeshStandardMaterial();
     expect(castsShadow(mesh(lit()), models)).toBe(true); // a wall
     expect(castsShadow(mesh(lit(), 'prop-chairdesk'), models)).toBe(true); // its shadow follows it when it falls over
-    expect(castsShadow(mesh(lit(), 'code:work-lamp'), models)).toBe(false); // would hide its own light
+    expect(castsShadow(mesh(lit(), 'code:bench-lamp'), models)).toBe(false); // would hide its own light
     expect(castsShadow(mesh(lit(), 'code:pendant-light'), models)).toBe(false); // the ceiling's light comes from above it
     expect(castsShadow(mesh(new THREE.MeshBasicMaterial()), models)).toBe(false); // a glow
     expect(castsShadow(mesh(new THREE.MeshStandardMaterial({ transparent: true })), models)).toBe(false); // glass breaks
@@ -94,7 +97,7 @@ describe('lighting', () => {
 
   it('redraws the shadows of the lamps that something moved near, and of no other', () => {
     const scene = new THREE.Scene();
-    const lamps = chamberLevel.dressing.filter((item) => item.model === 'code:work-lamp');
+    const lamps = chamberLevel.dressing.filter((item) => item.model === 'code:bench-lamp');
     const lighting = new Lighting(scene, new THREE.Group(), lamps, codeModels);
     const lights = scene.children.filter((child): child is THREE.SpotLight => child instanceof THREE.SpotLight);
     expect(lights).toHaveLength(lamps.length);

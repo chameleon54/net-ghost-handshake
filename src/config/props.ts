@@ -104,6 +104,9 @@ export const propKinds: Record<string, { kind: PropKind; massKg: number; round?:
   'prop-heating-equipment-forceps': { kind: 'light', massKg: 0.05 },
   'prop-bottle-micropipet': { kind: 'light', massKg: 0.1 },
   'prop-misc-spatula': { kind: 'light', massKg: 0.05 },
+  // 5.8 part A2: these hang on their two cables until those snap (src/life/hangingLights.ts).
+  'code:pendant-light': { kind: 'light', massKg: 18 },
+  'code:pendant-light-flicker': { kind: 'light', massKg: 18 },
 };
 
 export const propConfigDefaults = {
@@ -125,6 +128,8 @@ export const propConfigDefaults = {
   /** Air drag on moving and turning (share lost per second, roughly), so nothing spins forever. */
   linearDamping: 0.1,
   angularDamping: 0.4,
+  /** The same for a light swaying on its cables, on both: it comes to rest after about 15 seconds. */
+  swayDamping: 0.5,
   /** At most this many props awake at once (decision 298); beyond it, the oldest slow ones are put to sleep. */
   maxAwake: 30,
   /** "Slow" for that: below this speed a prop may be put to sleep early. */

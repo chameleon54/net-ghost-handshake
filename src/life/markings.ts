@@ -197,14 +197,7 @@ const kinds: Record<MarkingKind, KindLook> = {
       }
     },
   },
-  // A warm pool of light under a lamp that carries no real light (5.6, decision 307).
-  'light-pool': {
-    tileM: 1,
-    stretch: true,
-    light: 0.55,
-    paint: lightPool,
-  },
-  // The same, fainter and paler, under a strip light the ceiling's light cannot reach: below a floor or a catwalk (decision 313).
+  // A faint pool of light under a strip light the ceiling's light cannot reach: below a floor or a catwalk (decision 313).
   'strip-pool': {
     tileM: 1,
     stretch: true,
@@ -324,9 +317,9 @@ export class LightPools {
   }
 
   /** Each pool as bright as the share of its lamps that still work. */
-  showBroken(broken: ReadonlySet<number>): void {
+  showDark(dark: ReadonlySet<number>): void {
     for (const pool of this.pools) {
-      const share = pool.lamps.filter((piece) => !broken.has(piece)).length / pool.lamps.length;
+      const share = pool.lamps.filter((piece) => !dark.has(piece)).length / pool.lamps.length;
       if (share === pool.share) continue;
       pool.share = share;
       const colour = nextBuffer(pool.mesh.geometry.getAttribute('color') as THREE.BufferAttribute);

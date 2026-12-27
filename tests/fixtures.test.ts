@@ -11,7 +11,7 @@ import type { LevelBox, LevelDressing } from '../src/level/levelData';
 import { Lighting } from '../src/level/lighting';
 import { drawDressing, type LoadedModel } from '../src/level/models';
 import { buildCodeModel } from '../src/life/codeModels';
-import { Fixtures, fixtureTarget } from '../src/life/fixtures';
+import { Fixtures, fixtureTarget, litWhileDying } from '../src/life/fixtures';
 import { Life, turningSec } from '../src/life/life';
 import { lampsOver, LightPools } from '../src/life/markings';
 import type { WeaponEvents } from '../src/weapons/events';
@@ -51,10 +51,31 @@ describe('fixtures that break (5.8)', () => {
     expect(broke).toEqual([0, 0]);
   });
 
-  it('a work lamp is hit at its shade, not up its long cable; a beacon at its lamp, not in its beam', () => {
+  it('a strip is hit at its tube, not at its cables; a work lamp at its bulb, not its arm; a beacon at its lamp, not in its beam', () => {
     const height = (name: string) => fixtureTarget(codeModels.get(name)!, 1)!.getSize(new Vector3());
-    expect(height('code:work-lamp').y).toBeLessThan(0.3);
+    expect(height('code:pendant-light').y).toBeLessThan(0.2);
+    expect(height('code:bench-lamp').y).toBeLessThan(0.2);
     expect(height('code:beacon').x).toBeLessThan(0.4);
+  });
+
+  it('a shot lamp flickers at most 3 times in any second, then stays dark; one that blinks anyway goes out at once', () => {
+    const { events, fixtures, shoot } = setUp([lamp, { ...lamp, id: 'faulty', model: 'code:pendant-light-flicker', xM: 5 }]);
+    const lit: [number, boolean][] = [];
+    events.on('fixture:lit', ({ index, lit: on }) => lit.push([index, on]));
+    shoot([5, 1, 2], [5, 5.02, -2]);
+    shoot([0, 1, 2], [0, 5.02, -2]);
+    expect([...fixtures.dark].sort()).toEqual([0, 1]);
+    for (let i = 0; i < 180; i++) fixtures.update(1 / 60);
+    expect(lit.filter(([index]) => index === 1)).toEqual([[1, false]]);
+    const steady = lit.filter(([index]) => index === 0).map(([, on]) => on);
+    expect(steady.length).toBeGreaterThan(3);
+    expect(steady.at(-1)).toBe(false);
+    const goesDark = [0, ...fixtureConfig.dyingFlickerSec.filter((_, i) => i % 2 === 1)];
+    expect(litWhileDying(60)).toBe(false);
+    for (const at of goesDark) expect(goesDark.filter((t) => t >= at && t < at + 1).length).toBeLessThanOrEqual(3);
+    fixtures.reset();
+    expect(fixtures.dark.size).toBe(0);
+    expect(lit.slice(-2).every(([, on]) => on)).toBe(true);
   });
 
   it('a blast breaks what it can see in its radius', () => {
@@ -85,7 +106,7 @@ describe('fixtures that break (5.8)', () => {
 
   it('goes dark alone: its copy, its real light; a fan runs down; a restart mends all', () => {
     const other = { ...lamp, id: 'other', xM: 8 };
-    const work = { ...lamp, id: 'work', model: 'code:work-lamp' };
+    const work = { ...lamp, id: 'work', model: 'code:bench-lamp' };
     const dressing = [lamp, other, work, fan];
     const drawing = drawDressing(dressing, codeModels);
     const life = new Life(dressing, drawing, codeModels);
@@ -99,8 +120,9 @@ describe('fixtures that break (5.8)', () => {
       (drawing.slots[3]!.meshes[2] as InstancedMesh).getMatrixAt(0, at);
       return at.elements.slice();
     };
-    for (const piece of [0, 2, 3]) life.break(piece);
-    lighting.showBroken(new Set([0, 2, 3]));
+    life.break(3);
+    for (const piece of [0, 2, 3]) life.light(piece, false);
+    lighting.showDark(new Set([0, 2, 3]));
     expect(brightness(0)[0]).toBeCloseTo(fixtureConfig.deadBrightness);
     expect(brightness(1)).toEqual([1]);
     expect(light.intensity).toBe(0);
@@ -109,8 +131,9 @@ describe('fixtures that break (5.8)', () => {
     const still = blades();
     life.update(0.1);
     blades().forEach((value, i) => expect(value).toBeCloseTo(still[i], 5));
-    life.mend([0, 2, 3]);
-    lighting.showBroken(new Set());
+    life.mend();
+    for (const piece of [0, 2, 3]) life.light(piece, true);
+    lighting.showDark(new Set());
     expect(brightness(0)).toEqual([1]);
     expect(light.intensity).toBe(lightingConfig.work.candela);
     life.update(0.1);
@@ -131,11 +154,11 @@ describe('fixtures that break (5.8)', () => {
     mesh.userData.marking = 'cool-pool';
     const pools = new LightPools([{ id: 'pool', kind: 'cool-pool', xM: 0, yM: 4.5, zM: 0, widthM: 8, depthM: 2, yawDeg: 0 }], [strip('a', -2), strip('b', 2), strip('elsewhere', 9)], [mesh]);
     const colour = () => (mesh.geometry.getAttribute('color') as BufferAttribute).getX(0);
-    pools.showBroken(new Set([0]));
+    pools.showDark(new Set([0]));
     expect(colour()).toBeCloseTo(0.5);
-    pools.showBroken(new Set([0, 1]));
+    pools.showDark(new Set([0, 1]));
     expect(colour()).toBe(0);
-    pools.showBroken(new Set());
+    pools.showDark(new Set());
     expect(colour()).toBe(1);
   });
 

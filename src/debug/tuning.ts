@@ -396,6 +396,7 @@ export const noiseFolder: Folder<NoiseKey> = {
     { key: 'propFallM', label: 'Prop falling (m)', min: 0, max: 40, step: 1 },
     { key: 'propGlassBreakM', label: 'Glassware shattering (m)', min: 0, max: 40, step: 1 },
     { key: 'propPaperM', label: 'Paper bursting (m)', min: 0, max: 20, step: 1 },
+    { key: 'lightCrashM', label: 'Strip light crashing down (m)', min: 0, max: 60, step: 1 },
     { key: 'walkStepM', label: 'Footstep, walking (m)', min: 0, max: 40, step: 0.5 },
     { key: 'crouchStepM', label: 'Footstep, crouching (m)', min: 0, max: 40, step: 0.5 },
     { key: 'sprintStepM', label: 'Footstep, sprinting (m)', min: 0, max: 60, step: 0.5 },

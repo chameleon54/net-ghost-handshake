@@ -58,6 +58,7 @@ import { PropSystem } from './props/props';
 import { PropsView } from './props/propsView';
 import { Life } from './life/life';
 import { Fixtures } from './life/fixtures';
+import { HangingLights } from './life/hangingLights';
 import { drawMarkings, LightPools } from './life/markings';
 import { PropCarrier } from './props/carry';
 import { Lighting } from './level/lighting';
@@ -394,6 +395,7 @@ const glassFx = new GlassFx(scene, weaponEvents, level.glassMeshes, level.collis
 let propSystem: PropSystem | null = null;
 let propsView: PropsView | null = null;
 let carrier: PropCarrier | null = null;
+let hangingLights: HangingLights | null = null;
 let rookMover: ReturnType<PhysicsWorld['addMover']> | null = null;
 let enemyMovers: ReturnType<PhysicsWorld['addMover']>[] = [];
 loadRapier()
@@ -408,6 +410,19 @@ loadRapier()
     rookMover = propSystem.addMover(playerConfig.capsuleRadiusM, playerConfig.heightM, 'player');
     const props = propSystem;
     enemyMovers = standIns.map(() => props.addMover(standInConfig.capsuleRadiusM, dummyConfig.heightM, 'enemy'));
+    // The strip lights hang in it too (5.8 part A2): one that falls hurts Rook and the enemies alike.
+    const people = [
+      { mover: rookMover, hurt: (damage: number) => playerHealth.damage(damage, 'falling-light') },
+      ...standIns.map(({ enemy }, i) => ({
+        mover: enemyMovers[i],
+        hurt: (damage: number, by: 'player' | 'enemy' | 'blast') => {
+          if (!enemy.hittable) return;
+          const killed = enemy.hit('body', damage);
+          if (by === 'player') weaponEvents.emit('target:hit', { zone: 'body', killed, weapon: 'light' });
+        },
+      })),
+    ];
+    hangingLights = new HangingLights(weaponEvents, propSystem, fixtures, level.collision, people, (piece, xM, zM, yawDeg) => lighting.movePool(piece, xM, zM, yawDeg));
   })
   .catch((error: unknown) => console.error('Prop physics could not load; props will not move:', error));
 const eye = new THREE.Vector3();
@@ -418,10 +433,11 @@ const impactSparks = new ImpactSparks(scene, weaponEvents);
 const fixtures = new Fixtures(weaponEvents, levelData.dressing, levelData.boxes, levelModels, level.collision);
 const lightPools = new LightPools(levelData.markings, levelData.dressing, markingMeshes);
 const electricFx = new ElectricFx(scene, weaponEvents);
-weaponEvents.on('fixture:broken', ({ index }) => {
-  life.break(index);
-  lighting.showBroken(fixtures.broken);
-  lightPools.showBroken(fixtures.broken);
+weaponEvents.on('fixture:broken', ({ index }) => life.break(index));
+weaponEvents.on('fixture:lit', ({ index, lit }) => {
+  life.light(index, lit);
+  lighting.showDark(fixtures.dark);
+  lightPools.showDark(fixtures.dark);
 });
 const barrelSmoke = new BarrelSmoke(scene, camera, viewmodel.muzzles.rifle);
 // Sound: the audio system starts from the Play click (browser rule); the weapon sounds listen to the weapon events.
@@ -564,13 +580,12 @@ function restart(): void {
   glassFx.clear();
   carrier?.letGo();
   propSystem?.reset();
+  hangingLights?.reset();
   propFx.clear();
   tracers.clear();
   impactSparks.clear();
-  life.mend(fixtures.broken);
+  life.mend();
   fixtures.reset();
-  lighting.showBroken(fixtures.broken);
-  lightPools.showBroken(fixtures.broken);
   electricFx.clear();
   exposure.reset();
   casings.clear();
@@ -736,7 +751,9 @@ const loop = new Loop(
         physics.moveMover(enemyMovers[i], inFight ? enemy.feet : null, dummyConfig.heightM);
       });
       propSystem.update(stepSec);
+      hangingLights?.update();
     }
+    fixtures.update(stepSec);
     propsView?.update();
     bulletMarks.update();
     life.update(stepSec);

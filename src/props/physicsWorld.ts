@@ -35,6 +35,8 @@ const parked = { x: 0, y: -100, z: 0 }; // where a body out of the fight waits, 
 export class PhysicsWorld {
   readonly world: Rapier.World;
   private readonly ray: Rapier.Ray;
+  /** The level's own body, at the world's origin: what lights hang from. */
+  private readonly level: Rapier.RigidBody;
 
   constructor(
     private readonly lib: RapierLib,
@@ -44,6 +46,7 @@ export class PhysicsWorld {
     this.world = new lib.World({ x: 0, y: -propConfig.gravityMps2, z: 0 });
     this.world.timestep = stepSec;
     const level = this.world.createRigidBody(lib.RigidBodyDesc.fixed());
+    this.level = level;
     const { vertices, indices } = triangles(levelGeometry);
     this.world.createCollider(lib.ColliderDesc.trimesh(vertices, indices).setCollisionGroups(groups(levelGroup, propGroup | heldGroup)), level);
     this.world.createCollider(
@@ -68,6 +71,25 @@ export class PhysicsWorld {
     const shape = round ? this.lib.ColliderDesc.cylinder(half.y, Math.max(half.x, half.z)) : this.lib.ColliderDesc.cuboid(half.x, half.y, half.z);
     this.world.createCollider(shape.setMass(massKg).setFriction(propConfig.friction).setRestitution(propConfig.restitution).setCollisionGroups(propGroups), body);
     return body;
+  }
+
+  /** Hangs a body on a cable from `top` (in the world) to `end` (in the body's own frame): it may swing, but not get further away than `lengthM`. */
+  hang(body: Rapier.RigidBody, top: Vector3, end: Vector3, lengthM: number): Rapier.ImpulseJoint {
+    return this.world.createImpulseJoint(this.lib.JointData.rope(lengthM, { x: top.x, y: top.y, z: top.z }, { x: end.x, y: end.y, z: end.z }), this.level, body, true);
+  }
+
+  /** The cable is gone; the body wakes up. */
+  cut(cable: Rapier.ImpulseJoint): void {
+    this.world.removeImpulseJoint(cable, true);
+  }
+
+  /** Whether two bodies really touch (`touching` also gives near ones). */
+  inContact(a: Rapier.RigidBody, b: Rapier.RigidBody): boolean {
+    let contact = false;
+    this.world.contactPair(a.collider(0), b.collider(0), (manifold) => {
+      if (manifold.numContacts() > 0) contact = true;
+    });
+    return contact;
   }
 
   /** Calls `touched` with each body this body (a mover's capsule or a prop) is touching now, after a step: who shoved which prop. */

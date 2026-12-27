@@ -15,8 +15,7 @@ export const fixtureKinds: Readonly<Record<string, FixtureKind>> = {
   'code:pendant-light-flicker': 'lamp',
   'prop-light-small': 'lamp',
   'prop-light-wide': 'lamp',
-  'code:work-lamp': 'lamp',
-  'code:work-lamp-glow': 'lamp',
+  'code:bench-lamp': 'lamp',
   'code:cool-strip': 'lamp',
   'code:beacon': 'lamp',
   'code:status-panel': 'electric',
@@ -31,7 +30,6 @@ export const electricBoxes: readonly string[] = ['rack-front', 'prop-props-compu
 
 /** Which lamps feed a painted pool of light: it dims as they break. */
 export const poolLamps: Partial<Record<MarkingKind, string>> = {
-  'light-pool': 'code:work-lamp-glow',
   'strip-pool': 'prop-light-wide',
   'cool-pool': 'code:cool-strip',
 };
@@ -45,6 +43,11 @@ export const fixtureConfig = {
   deadBrightness: 0.04,
   /** How long a hit fan or camera takes to stop. */
   runDownSec: 0.7,
+  /**
+   * How a shot lamp dies: dark until the first of these times, lit until the next, and so on; dark for good after the last.
+   * At most 3 flashes in any second, the usual limit for people sensitive to flashing light.
+   */
+  dyingFlickerSec: [0.12, 0.5, 0.66, 0.84, 1.08, 1.2],
 
   /** Electric sparks: how many bursts at once (the oldest is reused), and one burst. */
   sparkBursts: 12,

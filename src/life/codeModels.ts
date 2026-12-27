@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lifeConfig } from '../config/life';
 import { lightingConfig } from '../config/lighting';
-import { codePrefix, paintedNameHeightM, signDefs, signSizeM, type SignDef } from '../data/codeModels';
+import { architectureSizeM, codePrefix, paintedNameHeightM, signDefs, signSizeM, type SignDef } from '../data/codeModels';
 import { palette } from '../data/materials';
 import type { LoadedModel } from '../level/models';
 import { architectureParts } from './architecture';
@@ -59,9 +59,9 @@ function part(material: THREE.Material | THREE.Material[], ...pieces: THREE.Buff
 /** The finished model: its bounds and triangle count from its parts. */
 function finish(parts: LoadedModel['parts']): LoadedModel {
   const model: LoadedModel = { parts, bounds: new THREE.Box3(), triangles: 0 };
-  for (const { geometry } of parts) {
+  for (const { geometry, cable } of parts) {
     geometry.computeBoundingBox();
-    model.bounds.union(geometry.boundingBox!);
+    if (!cable) model.bounds.union(geometry.boundingBox!);
     model.triangles += (geometry.index?.count ?? geometry.getAttribute('position').count) / 3;
   }
   return model;
@@ -330,7 +330,7 @@ export function buildCodeModel(levelName: string): LoadedModel {
   const architecture = architectureParts(name);
   if (architecture) {
     const model = finish(architecture);
-    if (name === 'work-lamp') model.lightAt = new THREE.Vector3(0, -lightingConfig.work.belowM, 0);
+    if (name === 'bench-lamp') model.lightAt = new THREE.Vector3(0, architectureSizeM.benchLampUpM - lightingConfig.work.belowM, architectureSizeM.benchLampReachM);
     return model;
   }
   const equipment = equipmentParts(name);

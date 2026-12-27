@@ -25,8 +25,12 @@ export interface Spin {
 
 /** A model as loaded: its meshes flattened into its own space (so each part can be instanced), its bounds and its size. */
 export interface LoadedModel {
-  /** `spin` (models made in code, 5.5d): the part turns round `axis` through `centre`, in model units (fan blades, a beacon's beam). */
-  parts: { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[]; spin?: Spin }[];
+  /**
+   * `spin` (models made in code, 5.5d): the part turns round `axis` through `centre`, in model units (fan blades, a
+   * beacon's beam). `cable` (5.8): the part is a cable the model hangs on, from `top` down to `end`.
+   */
+  parts: { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[]; spin?: Spin; cable?: { top: THREE.Vector3; end: THREE.Vector3 } }[];
+  /** Its box, without the cables it hangs on. */
   bounds: THREE.Box3;
   triangles: number;
   /** A work lamp made in code (5.6): where its real light shines from, in model units. */

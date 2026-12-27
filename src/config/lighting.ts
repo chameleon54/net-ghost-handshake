@@ -58,7 +58,8 @@ export const lightingConfig = {
     belowM: 7.3,
     /** Over how many metres under `belowM` it fades in, so the walls get darker towards the ceiling without a line. */
     fadeM: 1.2,
-    maskPx: 1024,
+    /** The mask's size: about 9 cm a pixel, enough for soft pools metres wide, and cheap to redraw while strips sway. */
+    maskPx: 512,
     /** How bright the mask is between the pools and what a pool adds in its middle (0 to 1). */
     betweenPools: 0.38,
     poolMiddle: 0.48,
@@ -75,8 +76,8 @@ export const lightingConfig = {
     shadowBias: -0.0008,
   },
 
-  /** The warm hanging work lamps: a cone shining down from just under the lamp (`belowM` under its base). */
-  work: { colour: 0xffd2a0, candela: 30, rangeM: 11, coneDeg: 58, softEdge: 0.6, belowM: 0.06 },
+  /** The warm work lamps on the benches: a cone shining down from just under the lamp's face (`belowM`). */
+  work: { colour: 0xffc690, candela: 3.6, rangeM: 5, coneDeg: 68, softEdge: 0.6, belowM: 0.03 },
   /**
    * The red emergency lights by the doors carry no real light (a real one costs on every lit surface): their glow on the
    * wall is painted round the lens, this many metres across, and pulses with it at this share of a lamp's brightness.

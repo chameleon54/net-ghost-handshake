@@ -83,10 +83,9 @@ export const shapeDefs: readonly { name: string; label: string }[] = [
   { name: 'wall-fin', label: 'concrete wall fin' },
   { name: 'light-well', label: 'light well: a deep frame with a large soft panel (takes one 6 m ceiling square)' },
   { name: 'cool-strip', label: 'cool light bar, 2.8 m (glows only; add a cool pool marking)' },
-  // Light fittings (5.6, decision 307): a work lamp carries a real light, so moving one in the editor moves its light.
-  { name: 'work-lamp', label: 'warm work lamp, hanging (a real light, casts shadows)' },
-  // Real lights cost on integrated graphics (decision 307): this one only glows; paint a `light-pool` marking under it.
-  { name: 'work-lamp-glow', label: 'warm work lamp, hanging (glows only; add a light pool marking under it)' },
+  // Light fittings (5.6, decision 307): a work lamp carries a real light, so moving one in the editor moves its light. Real
+  // lights cost on integrated graphics: at most `lightBudget` in a level.
+  { name: 'bench-lamp', label: 'warm work lamp for a bench (a real light, casts shadows)' },
   { name: 'emergency-light', label: 'red emergency light, wall (pulses, glows on the wall)' },
   // Equipment and services (5.5g follow-up, decision 304), built in src/life/equipment.ts.
   { name: 'gas-cylinder-store', label: 'gas cylinders in a steel cage (1.5 m cube)' },
@@ -137,10 +136,10 @@ export const architectureSizeM = {
   finWidthM: 0.6,
   finHeightM: 4,
   finDepthM: 0.25,
-  /** The work lamp's shade: its rim's radius and height, and its cable up to the hall's ceiling (lamp at 3.8 m, ceiling 9 m). */
-  lampShadeM: 0.28,
-  lampShadeHeightM: 0.22,
-  lampCableM: 4.9,
+  /** The bench lamp: its bulb face over the bench, how far in front of its foot that is, and its shade's radius. */
+  benchLampUpM: 0.62,
+  benchLampReachM: 0.22,
+  benchLampShadeM: 0.12,
 } as const;
 
 /** The equipment and services' sizes, metres (5.5g follow-up): each matches the box or the gap it is made for. */
@@ -190,5 +189,5 @@ export function codeModelLabel(name: string): string {
  * Markings (5.5d, the level's `markings` list): hazard tape round equipment, walkway lines, keep-clear boxes; since 5.5f
  * (decision 300) also paint on walls (a dark band, skirting, and since 5.7 a blue and an ochre stripe for the two walkways) and grime (stains, leak streaks under pipes, scuffs, dust), and pools of light.
  */
-export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear', 'wall-band', 'skirting', 'stain', 'leak', 'scuff', 'dust', 'light-pool', 'strip-pool', 'cool-pool', 'rig-pool', 'band-blue', 'band-ochre'] as const;
+export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear', 'wall-band', 'skirting', 'stain', 'leak', 'scuff', 'dust', 'strip-pool', 'cool-pool', 'rig-pool', 'band-blue', 'band-ochre'] as const;
 export type MarkingKind = (typeof markingKinds)[number];

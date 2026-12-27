@@ -68,7 +68,7 @@ export function ceilingPools(dressing: readonly LevelDressing[]): LightPool[] {
   });
 }
 
-/** A mask the ceiling's light shines through. `stale`: a fitting broke or was mended since it was drawn (5.8). */
+/** A mask the ceiling's light shines through. `stale`: a fitting went dark, was mended or swayed since it was drawn (5.8). */
 interface CeilingMask {
   texture: THREE.CanvasTexture;
   flickersOn: boolean;
@@ -78,7 +78,10 @@ interface CeilingMask {
 function ceilingMask(pools: readonly LightPool[], flickersOn: boolean): CeilingMask {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = config.ceiling.maskPx;
+  canvas.getContext('2d', { willReadFrequently: true }); // kept in normal memory: it is sent to the graphics chip often while strips sway
   const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
   texture.colorSpace = THREE.SRGBColorSpace;
   drawMask(canvas, pools, flickersOn);
   return { texture, flickersOn, stale: false };
@@ -119,13 +122,13 @@ export class Lighting {
   private readonly shadowLights: THREE.SpotLight[] = [];
   /** The ceiling strips' glowing material, brighter while the room's picture is taken. */
   private readonly strips = new Set<THREE.MeshBasicMaterial>();
-  /** The ceiling's light and its two masks, with the flickering strips' pools lit and dark: swapped, and redrawn only when a fitting breaks. */
+  /** The ceiling's light and its two masks, with the flickering strips' pools lit and dark: swapped, and redrawn only when a fitting goes dark or sways. */
   private ceiling: { light: THREE.SpotLight; lit: CeilingMask; dark: CeilingMask } | null = null;
   private readonly pools: readonly LightPool[];
   /** The work lamps' real lights, by the lamp's place in the dressing list. */
   private readonly workLights = new Map<number, THREE.SpotLight>();
-  /** The fittings and lamps that are broken (5.8). */
-  private broken: ReadonlySet<number> = new Set();
+  /** The fittings and lamps that are dark (5.8). */
+  private dark: ReadonlySet<number> = new Set();
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -194,20 +197,32 @@ export class Lighting {
     this.ceiling.light.map = shown.texture;
     const stale = shown.stale ? shown : other.stale ? other : null; // one an update, the one in use first
     if (!stale) return;
-    drawMask(stale.texture.image as HTMLCanvasElement, this.pools.filter(({ piece }) => !this.broken.has(piece)), stale.flickersOn);
+    drawMask(stale.texture.image as HTMLCanvasElement, this.pools.filter(({ piece }) => !this.dark.has(piece)), stale.flickersOn);
     stale.texture.needsUpdate = true;
     stale.stale = false;
   }
 
   /**
-   * The light the `broken` pieces gave is gone, all others' is there (5.8; an empty set after a restart). A work lamp's
+   * The light the `dark` pieces gave is gone, all others' is there (5.8; an empty set after a restart). A work lamp's
    * light goes to nothing but stays in the scene: a light less would make three rebuild every material.
    */
-  showBroken(broken: ReadonlySet<number>): void {
-    const changed = this.pools.some(({ piece }) => broken.has(piece) !== this.broken.has(piece));
-    this.broken = new Set(broken);
-    for (const [piece, light] of this.workLights) light.intensity = broken.has(piece) ? 0 : config.work.candela;
-    if (this.ceiling && changed) this.ceiling.lit.stale = this.ceiling.dark.stale = true;
+  showDark(dark: ReadonlySet<number>): void {
+    const changed = this.pools.some(({ piece }) => dark.has(piece) !== this.dark.has(piece));
+    this.dark = new Set(dark);
+    for (const [piece, light] of this.workLights) light.intensity = dark.has(piece) ? 0 : config.work.candela;
+    if (changed) this.redrawMasks();
+  }
+
+  /** The hanging strip `piece` now shines on the floor at (x, z), turned by `yawDeg` (5.8 part A2). */
+  movePool(piece: number, xM: number, zM: number, yawDeg: number): void {
+    const pool = this.pools.find((candidate) => candidate.piece === piece);
+    if (!pool) return;
+    Object.assign(pool, { xM, zM, yawDeg });
+    if (!this.dark.has(piece)) this.redrawMasks();
+  }
+
+  private redrawMasks(): void {
+    if (this.ceiling) this.ceiling.lit.stale = this.ceiling.dark.stale = true;
   }
 
   /** Something that casts a shadow moved, at `at`: the lamps that reach it draw their shadows again in the next frame. */
@@ -259,7 +274,7 @@ export class Lighting {
     light.shadow.mapSize.set(config.shadowMapPx, config.shadowMapPx);
     light.shadow.bias = config.shadowBias;
     light.shadow.normalBias = config.shadowNormalBias;
-    light.shadow.camera.near = 0.1;
+    light.shadow.camera.near = 0.05;
     light.shadow.camera.far = rangeM;
     return light;
   }

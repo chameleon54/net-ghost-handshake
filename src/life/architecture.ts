@@ -138,7 +138,7 @@ function truss(): Part[] {
   return [part(labMaterial('clean-steel', palette.metal), ...pieces.map(metreUvs))];
 }
 
-/** A hanging fluorescent fitting: a housing with a glowing diffuser under it, on two wires `dropM` long. Its base is the diffuser. */
+/** A hanging fluorescent fitting: a housing with a glowing diffuser under it, on two cables `lightDropM` long, each its own part so it can snap (5.8). Its base is the diffuser. */
 function pendantLight(blink: Blink): Part[] {
   const { lightLengthM: length, lightDropM: drop } = architectureSizeM;
   const housingH = 0.1;
@@ -146,24 +146,37 @@ function pendantLight(blink: Blink): Part[] {
   const housing = part(solid(palette.labWhite, 0.3, 0.5), box(length, housingH, 0.24, 0, diffuserH + housingH / 2, 0));
   const diffuser = part(glow(0xfff1de, blink), box(length - 0.08, diffuserH, 0.18, 0, diffuserH / 2, 0));
   const wireTop = diffuserH + housingH;
-  const wires = part(solid(palette.darkMetal, 0.5), box(0.008, drop, 0.008, -length * 0.35, wireTop + drop / 2, 0), box(0.008, drop, 0.008, length * 0.35, wireTop + drop / 2, 0));
-  return [housing, diffuser, wires];
+  const steel = solid(palette.darkMetal, 0.5);
+  const cables = [-0.35, 0.35].map((share) => {
+    const x = length * share;
+    return { ...part(steel, box(0.008, drop, 0.008, x, wireTop + drop / 2, 0)), cable: { top: new THREE.Vector3(x, wireTop + drop, 0), end: new THREE.Vector3(x, wireTop, 0) } };
+  });
+  return [housing, diffuser, ...cables];
+}
+
+/** A round bar `r` thick from one point to another. */
+function bar(r: number, from: THREE.Vector3, to: THREE.Vector3): THREE.BufferGeometry {
+  const along = to.clone().sub(from);
+  const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().normalize());
+  return new THREE.CylinderGeometry(r, r, along.length(), 10).applyQuaternion(turn).translate((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
 }
 
 /**
- * A warm hanging work lamp (5.6): an enamelled dome shade over a glowing bulb face, on a cable `lampCableM` long up to the
- * hall's ceiling. Its base is the bulb face; the lamp's real light shines down from just under it (src/level/lighting.ts).
+ * A warm work lamp for a bench (5.8 part A2, instead of the hanging ones): a foot, two arms and an enamelled dome shade
+ * over a glowing bulb face, `benchLampUpM` over the bench and `benchLampReachM` in front (+z) of the foot. The lamp's
+ * real light shines down from just under the face (src/level/lighting.ts). Screwed down: it breaks, but never moves.
  */
-function workLamp(): Part[] {
-  const { lampShadeM: shade, lampShadeHeightM: high, lampCableM: cable } = architectureSizeM;
-  const face = 0.012;
-  const bulb = part(glow(0xffd2a0, 'steady'), new THREE.CylinderGeometry(shade - 0.03, shade - 0.03, face, 24).translate(0, face / 2, 0));
-  const dome = new THREE.CylinderGeometry(shade * 0.3, shade, high, 24).translate(0, face + high / 2, 0);
-  const cap = new THREE.CylinderGeometry(0.05, 0.05, 0.08, 12).translate(0, face + high + 0.04, 0);
-  const top = face + high + 0.08;
-  const shell = part(solid('#3d4a45', 0.4, 0.45), dome, cap);
-  const wire = part(solid(palette.darkMetal, 0.5), box(0.012, cable, 0.012, 0, top + cable / 2, 0));
-  return [bulb, shell, wire];
+function benchLamp(): Part[] {
+  const { benchLampUpM: up, benchLampReachM: reach, benchLampShadeM: shade } = architectureSizeM;
+  const high = shade * 0.85;
+  const face = part(glow(0xffd2a0, 'steady'), new THREE.CylinderGeometry(shade - 0.012, shade - 0.012, 0.01, 24).translate(0, up + 0.005, reach));
+  const dome = new THREE.CylinderGeometry(shade * 0.35, shade, high, 24).translate(0, up + high / 2 + 0.002, reach);
+  const cap = new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12).translate(0, up + high + 0.025, reach);
+  const shell = part(solid('#3d4a45', 0.4, 0.45), dome, cap, new THREE.CylinderGeometry(0.085, 0.095, 0.025, 24).translate(0, 0.0125, 0));
+  const [foot, elbow, head] = [new THREE.Vector3(0, 0.025, 0), new THREE.Vector3(0, up * 0.72, -0.12), new THREE.Vector3(0, up + high + 0.03, reach)];
+  const joint = (at: THREE.Vector3) => new THREE.SphereGeometry(0.018, 10, 8).translate(at.x, at.y, at.z);
+  const plain = [bar(0.009, foot, elbow), bar(0.009, elbow, head), joint(elbow), joint(head)];
+  return [face, shell, part(solid(palette.darkMetal, 0.5), ...plain)];
 }
 
 /**
@@ -285,9 +298,8 @@ export function architectureParts(name: string): Part[] | null {
       return doorFrame();
     case 'wall-fin':
       return wallFin();
-    case 'work-lamp':
-    case 'work-lamp-glow':
-      return workLamp();
+    case 'bench-lamp':
+      return benchLamp();
     case 'emergency-light':
       return emergencyLight();
   }

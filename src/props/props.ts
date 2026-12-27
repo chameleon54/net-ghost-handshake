@@ -1,5 +1,5 @@
 import type * as Rapier from '@dimforge/rapier3d-compat';
-import { Box3, Quaternion, Vector3 } from 'three';
+import { Box3, Matrix4, Quaternion, Vector3 } from 'three';
 import { propConfig, propKinds, type PropKind } from '../config/props';
 import type { EventBus } from '../core/events';
 import { createRayHit, type LevelCollision, type RayHit } from '../level/collision';
@@ -9,9 +9,24 @@ import { isShielded } from '../weapons/grenade/blast';
 import type { WeaponEvents } from '../weapons/events';
 import { PropBody } from './propBody';
 import type { PhysicsWorld } from './physicsWorld';
+import type { LoadedModel } from '../level/models';
 
 /** Who moved a prop last: Rook, an enemy, a blast, or nobody (it settled by itself). Only Rook's and blasts' knocks are noise. */
 type Cause = 'player' | 'enemy' | 'blast' | 'world';
+
+/** A cable a prop hangs on (5.8 part A2). */
+export interface PropCable {
+  /** Which of its model's parts draws it. */
+  readonly part: number;
+  /** Where it is tied, in the world, and its lower end in the prop's own frame. */
+  readonly top: Vector3;
+  readonly end: Vector3;
+  /** Its upper end in its model's own space. */
+  readonly shapeTop: Vector3;
+  readonly lengthM: number;
+  /** Null once it has snapped. */
+  joint: Rapier.ImpulseJoint | null;
+}
 
 /** One piece of decoration that can react. `index` is its place in the level's `dressing` list (the drawing finds it by that). */
 export interface Prop {
@@ -25,6 +40,8 @@ export interface Prop {
   broken: boolean;
   /** It has a screen that works (5.8); null for a prop without one. */
   screenOn: boolean | null;
+  /** The cables it hangs on (none for most props). */
+  readonly cables: readonly PropCable[];
   /** Who moved it last: a knock's noise is the player's only if he did. */
   by: Cause;
   /** Moved or broken since the drawing last looked; the drawing clears it. */
@@ -68,14 +85,15 @@ export class PropSystem {
     private readonly events: EventBus<WeaponEvents>,
     dressing: readonly LevelDressing[],
     /** The loaded models by name (their own box sets each body's size); a piece whose model did not load is left out. */
-    models: ReadonlyMap<string, { bounds: Box3 }>,
+    models: ReadonlyMap<string, { bounds: Box3; parts?: LoadedModel['parts'] }>,
     readonly physics: PhysicsWorld,
     private readonly collision: LevelCollision,
     /** A random number from 0 to 1 (a blast's tumble); tests pass a fixed one. */
     private readonly random: () => number = Math.random,
   ) {
     dressing.forEach((item, index) => {
-      const bounds = models.get(item.model)?.bounds;
+      const model = models.get(item.model);
+      const bounds = model?.bounds;
       const reaction = propKinds[item.model];
       if (!bounds || !reaction || reaction.kind === 'fixed') return;
       const body = new PropBody(bounds, item.scale);
@@ -86,9 +104,22 @@ export class PropSystem {
       body.centre.copy(homeCentre);
       body.turn.copy(homeTurn);
       const rigid = physics.addProp(homeCentre, homeTurn, body.half, reaction.round ?? false, reaction.massKg);
-      const prop: Prop = { index, kind: reaction.kind, massKg: reaction.massKg, body, rigid, broken: false, screenOn: reaction.screen ? true : null, by: 'world', dirty: false, homeCentre, homeTurn, lastVelocity: new Vector3(), awakeSince: -1, pushed: false };
+      const place = dressingMatrix(item, bounds);
+      const toProp = new Matrix4().compose(homeCentre, homeTurn, new Vector3(1, 1, 1)).invert();
+      const cables = (model?.parts ?? []).flatMap(({ cable }, part): PropCable[] => {
+        if (!cable) return [];
+        const top = cable.top.clone().applyMatrix4(place);
+        const end = cable.end.clone().applyMatrix4(place);
+        return [{ part, top, shapeTop: cable.top, lengthM: top.distanceTo(end), end: end.applyMatrix4(toProp), joint: null }];
+      });
+      if (cables.length > 0) {
+        rigid.setLinearDamping(propConfig.swayDamping);
+        rigid.setAngularDamping(propConfig.swayDamping);
+      }
+      const prop: Prop = { index, kind: reaction.kind, massKg: reaction.massKg, body, rigid, broken: false, screenOn: reaction.screen ? true : null, cables, by: 'world', dirty: false, homeCentre, homeTurn, lastVelocity: new Vector3(), awakeSince: -1, pushed: false };
       this.props.push(prop);
       this.byBody.set(rigid.handle, prop);
+      this.hangUp(prop);
     });
     this.settle();
 
@@ -134,8 +165,23 @@ export class PropSystem {
       prop.broken = false;
       if (prop.screenOn === false) prop.screenOn = true;
       prop.dirty = true;
+      this.hangUp(prop);
     }
     this.settle();
+  }
+
+  /** Ties the prop to every cable it has lost. */
+  private hangUp(prop: Prop): void {
+    for (const cable of prop.cables) cable.joint ??= this.physics.hang(prop.rigid, cable.top, cable.end, cable.lengthM);
+  }
+
+  /** A cable of a hanging prop snaps. */
+  snap(prop: Prop, cable: PropCable, by: Cause): void {
+    if (!cable.joint) return;
+    this.physics.cut(cable.joint);
+    cable.joint = null;
+    prop.by = by;
+    prop.dirty = true;
   }
 
   /** Steps the world once with every prop awake, then puts them all to sleep. Awake for that step, each finds what it rests on:
@@ -163,7 +209,7 @@ export class PropSystem {
         continue;
       }
       if (prop.awakeSince < 0) prop.awakeSince = this.updates;
-      awake.push(prop);
+      if (!prop.cables.some(({ joint }) => joint)) awake.push(prop); // one that hangs is never put to sleep in mid-swing
       this.readPose(prop);
       const v = prop.rigid.linvel();
       // A knock: the speed changed more than gravity alone would change it in one update.

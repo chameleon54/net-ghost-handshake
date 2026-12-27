@@ -7,6 +7,9 @@ import { SparkPool } from './sparkPool';
 
 const liftM = 0.006; // off the rack's face, under the bullet marks (1 cm), so neither flickers
 const forward = new THREE.Vector3(0, 0, 1);
+const down = new THREE.Vector3(0, -1, 0);
+/** From a strip light's cable's top to the light's far end: what sparked there no longer hangs there once a cable snaps. */
+const lightReachM = 2;
 
 /** A place that goes on sparking after a hit: how many more times, and when next. */
 interface Sparking {
@@ -41,6 +44,11 @@ export class ElectricFx {
     this.clearBurns();
     scene.add(this.burns);
     events.on('fixture:broken', ({ position, normal }) => this.start(position, normal));
+    // A strip light's cable snapped (5.8 part A2): the live end sparks up there, not the light that swings away.
+    events.on('light:cable-snapped', ({ position }) => {
+      for (let i = this.sparking.length - 1; i >= 0; i--) if (this.sparking[i].position.distanceTo(position) < lightReachM) this.sparking.splice(i, 1);
+      this.start(position, down);
+    });
     events.on('electrics:hit', ({ position, normal }) => {
       this.burn(position, normal);
       this.start(position, normal);

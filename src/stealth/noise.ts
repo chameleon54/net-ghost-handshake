@@ -19,6 +19,7 @@ export type NoiseKind =
   | 'glass-break'
   | 'prop-fall'
   | 'prop-break'
+  | 'light-crash'
   | 'footstep'
   | 'slide'
   | 'vault'

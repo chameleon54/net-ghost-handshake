@@ -59,6 +59,9 @@ export class NoiseReporter {
     events.on('prop:broken', ({ position, kind, by }) => {
       if (by === 'player' || by === 'blast') this.at('prop-break', position, kind === 'glass' ? noiseConfig.propGlassBreakM : noiseConfig.propPaperM);
     });
+    events.on('light:crashed', ({ position, by }) => {
+      if (by !== 'enemy') this.at('light-crash', position, noiseConfig.lightCrashM);
+    });
   }
 
   private fromPlayer(kind: NoiseKind, radiusM: number): void {

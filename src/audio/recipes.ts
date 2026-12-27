@@ -59,6 +59,8 @@ export const soundNames = [
   'glass-break',
   'lamp-pop',
   'electric-crackle',
+  'cable-snap',
+  'light-crash',
 ] as const;
 
 export type SoundName = (typeof soundNames)[number];
@@ -417,6 +419,32 @@ export const recipes: Record<SoundName, Recipe> = {
       addTone(s, sr, { duration: 0.3, freq: 100, decay: 0.12, gain: 0.12 });
       addTone(s, sr, { duration: 0.25, freq: between(rng, 1150, 1250), decay: 0.08, gain: 0.06 });
       return finish(s, sr, { peak: 0.6, drive: 1.4 });
+    },
+  },
+  // A steel cable snapping (5.8): a sharp crack, then the freed wire's falling twang.
+  'cable-snap': {
+    group: 'impact',
+    variants: 2,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 0.6);
+      addNoise(s, sr, { duration: 0.03, decay: 0.006, gain: 1.0, highpass: 1800, attack: 0.0002, rng });
+      const pitch = between(rng, 520, 640);
+      for (const [times, gain] of [[1, 0.5], [2.02, 0.3], [3.1, 0.18]]) addTone(s, sr, { duration: 0.5, freq: pitch * times, freqEnd: pitch * times * 0.7, decay: 0.12, gain });
+      return finish(s, sr, { peak: 0.7, drive: 1.4 });
+    },
+  },
+  // A strip light hitting the floor (5.8): a hollow sheet metal bang that rattles on. Its glass is `glass-break`.
+  'light-crash': {
+    group: 'impact',
+    variants: 2,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 1);
+      thunk(s, sr, 0, 1, between(rng, 130, 170), 55);
+      for (const [start, gain] of [[0, 1], [0.13, 0.45], [0.24, 0.25], [0.32, 0.14]]) {
+        addNoise(s, sr, { start, duration: 0.12, decay: 0.03, gain: gain * 0.7, highpass: 500, lowpass: 5000, rng });
+        for (const hz of [340, 610, 1130, 1720]) addTone(s, sr, { start, duration: 0.4, freq: hz * between(rng, 0.96, 1.04), decay: 0.09, gain: gain * 0.2 });
+      }
+      return finish(s, sr, { peak: 0.9, drive: 1.6 });
     },
   },
   // Brass bouncing on a hard floor: a small, high ring.

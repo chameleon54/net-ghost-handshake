@@ -58,7 +58,7 @@ export class LogWatch {
         this.hazardHealth = health;
         return;
       }
-      const by = { enemy: 'enemy fire', blast: 'a blast', fall: 'a fall', hazard: 'the hazard pad', debug: 'the dev panel' }[source];
+      const by = { enemy: 'enemy fire', blast: 'a blast', 'falling-light': 'a falling light', fall: 'a fall', hazard: 'the hazard pad', debug: 'the dev panel' }[source];
       log.add('Rook', `took ${amount.toFixed(0)} from ${by}, health ${health.toFixed(0)}`);
     });
     events.on('player:healed', ({ amount, health }) => log.add('Rook', `healed ${amount.toFixed(0)}, health ${health.toFixed(0)}`));

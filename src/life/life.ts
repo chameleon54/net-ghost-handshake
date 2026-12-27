@@ -136,20 +136,19 @@ export class Life {
     }
   }
 
-  /** A fixture broke (5.8): its lights go dark and what turns on it runs down. `piece` is its place in the dressing list. */
+  /** A fixture broke (5.8): what turns on it runs down. `piece` is its place in the dressing list. */
   break(piece: number): void {
-    this.shade(piece, this.dead);
     for (const spinner of this.spinners) if (spinner.piece === piece) spinner.brokenAtSec = this.timeSec;
   }
 
-  /** The broken `pieces` light and turn again (a restart). */
-  mend(pieces: Iterable<number>): void {
-    for (const piece of pieces) this.shade(piece, this.whole);
+  /** What was broken turns again (a restart). */
+  mend(): void {
     for (const spinner of this.spinners) spinner.brokenAtSec = null;
   }
 
-  /** Gives one piece's lights their colour (screens belong to the props, src/props/propsView.ts). */
-  private shade(piece: number, colour: THREE.Color): void {
+  /** Lights or darkens one piece's lights (screens belong to the props, src/props/propsView.ts). */
+  light(piece: number, lit: boolean): void {
+    const colour = lit ? this.whole : this.dead;
     const slot = this.drawing.slots[piece];
     for (const mesh of slot?.meshes ?? []) {
       if (!mesh.instanceColor || (mesh.material as THREE.Material).userData.screen) continue;

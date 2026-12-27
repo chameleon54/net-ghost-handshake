@@ -28,6 +28,8 @@ export const noiseConfigDefaults = {
   propFallM: 8,
   propGlassBreakM: 10,
   propPaperM: 3,
+  /** A strip light coming down (5.8 part A2). */
+  lightCrashM: 20,
   /** Footsteps (milestone 3.4): crouching is close to silent, sprinting is loud (gameplay.md). */
   walkStepM: 6,
   crouchStepM: 2,
