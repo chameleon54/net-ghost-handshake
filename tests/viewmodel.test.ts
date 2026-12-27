@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
 import { pistolConfig, pistolConfigDefaults } from '../src/config/pistol';
 import { rifleConfig, rifleConfigDefaults } from '../src/config/rifle';
 import { viewmodelConfig, viewmodelConfigDefaults } from '../src/config/viewmodel';
@@ -223,6 +224,9 @@ describe('ViewmodelAnimator', () => {
       ['knife: inspect', 'knife', during(0, () => ({})), (a) => a.inspect()],
       ...(['rifle', 'pistol', 'knife'] as const).flatMap((weapon): [string, AnimatorInput['weapon'], ReturnType<typeof during>][] => [
         [`${weapon}: throw a grenade`, weapon, during(grenadeThrowSec, (progress) => ({ throwSec: progress * grenadeThrowSec }))],
+        ...(['vault', 'climb'] as const).map((kind): [string, AnimatorInput['weapon'], ReturnType<typeof during>] => [
+          `${weapon}: ${kind}`, weapon, during(0.6, (progress) => ({ ledge: { at: new Vector3(), forward: new Vector3(), up: new Vector3(), kind, sec: progress * 0.6, leftSec: (1 - progress) * 0.6 } })),
+        ]),
         [`${weapon}: heal`, weapon, during(healAction.lengthSec, (progress) => ({ healSec: progress * healAction.lengthSec }))],
       ]),
     ];

@@ -1,10 +1,11 @@
-import { aimFelt, checkCues, drawCues, healCues, hideCues, pickUpFelt, pistolSlideHomeSec, reloadCues, rifleJamCues, slashCues, throwCues } from '../../config/head';
+import { aimFelt, checkCues, drawCues, healCues, hideCues, ledgeCues, pickUpFelt, pistolSlideHomeSec, reloadCues, rifleJamCues, slashCues, throwCues } from '../../config/head';
 import { breakOffSec, checkBreakOffSec, checkLengthsSec, gunJolts, handlingClips, knifeClips, knifeCatchJolt, knifeHitJolt, pistolPullTurn, reloadClips, rifleJamClip, shortClips } from '../../config/hands';
-import { healAction, healJabSec, jabJolt, pinJolt, pinPulledSec, throwAction } from '../../config/leftHand';
+import { healAction, healJabSec, jabJolt, ledgeHand, ledgeJolt, ledgeWeapon, pinJolt, pinPulledSec, throwAction } from '../../config/leftHand';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import { inspectLengthSec } from '../checkTiming';
 import type { GunId, WeaponId } from '../events';
 import { Head } from './head';
+import type { LedgeInView } from './leftHand';
 import { MovementClips } from './movementClips';
 import { Spring } from './spring';
 import { type HeadTurn, type Jolt, Turn } from './turn';
@@ -97,6 +98,8 @@ export interface AnimatorInput {
   healSec?: number | null;
   /** How much of the fuse has burned in the hand, 0 to 1. */
   cookShare?: number;
+  /** Going over or up a ledge: the hand goes to its edge. Null if not, or if the hand has something else to do. */
+  ledge?: LedgeInView | null;
   /** True when the gun is empty: the slide or bolt stays locked back. */
   lockedOpen?: boolean;
   /** True while the gun is jammed: the slide or bolt sits part way back with a casing stuck in the port. */
@@ -355,25 +358,27 @@ export class ViewmodelAnimator {
     this.head.update(motionDtSec, this.movement);
   }
 
-  /** The left hand throws a grenade or uses a heal (7c.6): where the weapon goes meanwhile. The hits shake it. */
-  private leftHandAction({ weapon, throwSec = null, healSec = null }: AnimatorInput): { turn: Transform } | null {
-    const sec = throwSec ?? healSec;
+  /** The left hand throws a grenade, uses a heal or holds a ledge (7c.6): where the weapon goes meanwhile. The hits shake it. */
+  private leftHandAction({ weapon, throwSec = null, healSec = null, ledge = null }: AnimatorInput): { turn: Transform | null } | null {
+    const sec = throwSec ?? healSec ?? ledge?.sec ?? null;
     if (sec === null) {
       this.leftHandSec = 0;
       return null;
     }
-    const hitSec = throwSec !== null ? pinPulledSec : healJabSec;
-    if (this.leftHandSec < hitSec && sec >= hitSec) this.turn.jolt(throwSec !== null ? pinJolt : jabJolt);
+    const [hitSec, jolt] = throwSec !== null ? [pinPulledSec, pinJolt] : healSec !== null ? [healJabSec, jabJolt] : [ledgeHand.reachSec, ledgeJolt];
+    if (this.leftHandSec < hitSec && sec >= hitSec) this.turn.jolt(jolt);
     this.leftHandSec = sec;
+    if (throwSec === null && healSec === null && ledge) return { turn: ledge.leftSec > ledgeHand.backSec ? ledgeWeapon[ledge.kind][weapon] : null };
     return { turn: stepAt((throwSec !== null ? throwAction : healAction).weapon[weapon], sec) };
   }
 
   /** The view goes along with whatever the hands are doing. */
-  private moveHead({ weapon, throwSec, healSec }: AnimatorInput, pose: Pose, drawProgress: number, hideProgress: number | null, reloadProgress: number | null, checkProgress: number | null): void {
+  private moveHead({ weapon, throwSec, healSec, ledge }: AnimatorInput, pose: Pose, drawProgress: number, hideProgress: number | null, reloadProgress: number | null, checkProgress: number | null): void {
     const { head } = this;
     const slash = pose.slashes[1];
     if ((throwSec ?? null) !== null) head.play(throwCues, throwSec!);
     else if ((healSec ?? null) !== null) head.play(healCues, healSec!);
+    else if (ledge) head.play(ledgeCues[ledge.kind], ledge.sec);
     else if (hideProgress !== null) head.play(hideCues, hideProgress);
     else if (drawProgress < 1) head.play(drawCues[weapon], drawProgress * (weapon === 'knife' ? knifeClips : handlingClips[weapon]).drawLengthSec);
     else if (weapon === 'knife') {

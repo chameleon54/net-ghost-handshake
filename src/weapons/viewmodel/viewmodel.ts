@@ -187,9 +187,9 @@ export class Viewmodel {
     }
   }
 
-  /** Throwing a grenade or using a heal, the left hand leaves the weapon (7c.6). */
-  private takeLeftHand(dtSec: number, arms: Arms, { root }: WeaponModel, { throwSec = null, healSec = null, cookShare = 0 }: AnimatorInput): void {
-    this.leftHand.update(dtSec, arms, root, { throwSec, healSec, cookShare }, this.animator.movement);
+  /** Throwing a grenade, using a heal or holding a ledge, the left hand leaves the weapon (7c.6). */
+  private takeLeftHand(dtSec: number, arms: Arms, { root }: WeaponModel, { throwSec = null, healSec = null, cookShare = 0, ledge = null }: AnimatorInput): void {
+    this.leftHand.update(dtSec, arms, root, { throwSec, healSec, cookShare, ledge }, this.animator.movement);
   }
 
   /** The knife (7c.5): the clips move the palms, the knife goes with the right one, and Rook's arms follow them. */

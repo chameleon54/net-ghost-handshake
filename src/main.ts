@@ -13,6 +13,7 @@ import { CoverPoints, levelCover } from './level/cover';
 import { onFocusLost } from './platform/focus';
 import { attachInputListeners } from './platform/inputListeners';
 import { captureWhileHeld, createPointerLock } from './platform/pointerLock';
+import type { LedgeHold } from './player/mantle';
 import { Player } from './player/player';
 import { fallDamage } from './player/fall';
 import { PlayerHealth } from './player/playerHealth';
@@ -90,6 +91,7 @@ import type { WeaponEvents, WeaponId } from './weapons/events';
 import { Gun } from './weapons/gun';
 import { Knife } from './weapons/knife';
 import { KnifeStrike } from './weapons/knifeStrike';
+import { type LedgeInView, ledgeInView } from './weapons/viewmodel/leftHand';
 import { grenadeLook, loadViewFiles } from './weapons/viewmodel/models';
 import { Viewmodel } from './weapons/viewmodel/viewmodel';
 import { Shooter } from './weapons/shooter';
@@ -586,10 +588,12 @@ if (import.meta.env.DEV) {
 // An inspect only starts when nothing else is going on (the animator drops it otherwise), so its sounds match.
 function canInspect(): boolean {
   const gun = weapons.gun;
-  const busy = viewmodel.inspecting || thrower.busy || heals.busy || (carrier?.holding ?? false) || weapons.drawing || player.isSprinting || aim.eased > 0.05 || (gun !== null && (gun.reloading || gun.checking || gun.jammed));
+  const busy = viewmodel.inspecting || thrower.busy || heals.busy || player.mantle.active || (carrier?.holding ?? false) || weapons.drawing || player.isSprinting || aim.eased > 0.05 || (gun !== null && (gun.reloading || gun.checking || gun.jammed));
   return !busy;
 }
 
+const ledgeHold: LedgeHold = { at: { x: 0, y: 0, z: 0 }, forward: { x: 0, z: 0 }, kind: 'vault', sec: 0, leftSec: 0 };
+const ledgeSeen: LedgeInView = { at: new THREE.Vector3(), forward: new THREE.Vector3(), up: new THREE.Vector3(), kind: 'vault', sec: 0, leftSec: 0 };
 const animatorInput: AnimatorInput = { weapon: 'rifle', drawProgress: 1, reloadProgress: null, sprinting: false };
 let lastFrameMs = performance.now();
 const maxFrameSec = 0.1; // a long pause must not make the weapon jump
@@ -868,6 +872,9 @@ const loop = new Loop(
     animatorInput.throwSec = thrower.throwSec;
     animatorInput.cookShare = thrower.cookShare;
     animatorInput.healSec = heals.progress === null ? null : heals.progress * healAction.lengthSec;
+    // Over or up a ledge his left hand goes to its edge, unless it is busy with the weapon (7c.6).
+    const hold = weapons.drawing || gun?.reloading || gun?.checking ? null : player.mantle.hold(ledgeHold);
+    animatorInput.ledge = hold && ledgeInView(hold, camera, viewConfig.viewmodelFovDeg, ledgeSeen);
     animatorInput.drawProgress = weapons.drawProgress;
     animatorInput.hideProgress = weapons.hideProgress;
     animatorInput.reloadProgress = gun?.reloading ? gun.reloadProgress : null;

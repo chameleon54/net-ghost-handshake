@@ -4,7 +4,7 @@ import { playerConfig } from '../src/config/player';
 import { Input } from '../src/core/input';
 import { greyboxRoom } from '../src/data/greyboxRoom';
 import { buildGreybox } from '../src/level/greybox';
-import { LedgeProbe, Mantle, type MantlePlan, type Spot } from '../src/player/mantle';
+import { type LedgeHold, LedgeProbe, Mantle, type MantlePlan, type Spot } from '../src/player/mantle';
 import { Player } from '../src/player/player';
 
 const { collision } = buildGreybox(greyboxRoom);
@@ -22,6 +22,15 @@ describe('LedgeProbe against the test room', () => {
     expect(plan?.over).not.toBeNull();
     expect(plan?.over?.z).toBeLessThan(-2.5); // lands beyond the crate's far face
     expect(plan?.over?.y).toBe(0);
+  });
+
+  it('the hand goes on top, just behind the near edge and to the left, whichever way he looks', () => {
+    const plan = probe.probe(new Vector3(-4, 0, -0.9), north, standing)!;
+    expect(plan.hand.y).toBeCloseTo(plan.topYM);
+    expect(plan.hand.x).toBeLessThan(-4);
+    const deeper = { x: plan.hand.x + 0.02 * plan.forward.x, z: plan.hand.z + 0.02 * plan.forward.z };
+    expect(deeper.z).toBeLessThan(plan.hand.z);
+    expect(plan.onTop!.z).toBeLessThan(plan.hand.z); // he ends up further on
   });
 
   it('the 1.0 m bench, only 0.6 m deep, can be vaulted and stood on', () => {
@@ -101,8 +110,9 @@ describe('Mantle (the scripted move)', () => {
   };
   const spot = (x: number, y: number, z: number): Spot => ({ x, y, z });
   // A 1.0 m obstacle 1 m in front of the player, vaulted to a landing 2 m ahead (z is forward, negative).
-  const lowPlan: MantlePlan = { band: 'low', topYM: 1, onTop: spot(0, 1, -1), over: spot(0, 0, -2) };
-  const highPlan: MantlePlan = { band: 'high', topYM: 1.5, onTop: spot(0, 1.5, -1), over: null };
+  const hand = { hand: spot(-0.2, 1, -0.5), forward: { x: 0, z: -1 } };
+  const lowPlan: MantlePlan = { band: 'low', topYM: 1, onTop: spot(0, 1, -1), over: spot(0, 0, -2), ...hand };
+  const highPlan: MantlePlan = { band: 'high', topYM: 1.5, onTop: spot(0, 1.5, -1), over: null, ...hand };
   const stepSec = 0.01;
 
   /** Runs a move to its end, returning every position it passed through and how long it took. */
@@ -122,6 +132,26 @@ describe('Mantle (the scripted move)', () => {
     m.start(spot(0, 0, 0), plan, { x: 0, z: entryZ });
     return { m, ...run(m, heldFor) };
   };
+
+  it('tells the left hand where the edge is and how long the move still takes, also when it turns into a climb', () => {
+    const out: LedgeHold = { at: spot(0, 0, 0), forward: { x: 0, z: 0 }, kind: 'vault', sec: 0, leftSec: 0 };
+    const m = new Mantle(settings);
+    expect(m.hold(out)).toBeNull();
+    m.start(spot(0, 0, 0), lowPlan, { x: 0, z: 0 });
+    const kinds = new Set<string>();
+    let sec = 0;
+    while (m.active) {
+      expect(m.hold(out)).toBe(out);
+      expect(out.at).toEqual(lowPlan.hand);
+      expect(out.sec).toBeCloseTo(sec);
+      expect(out.leftSec).toBeGreaterThan(-1e-9);
+      kinds.add(out.kind);
+      m.update(stepSec, true, spot(0, 0, 0));
+      sec += stepSec;
+    }
+    expect([...kinds]).toEqual(['vault', 'climb']);
+    expect(m.hold(out)).toBeNull();
+  });
 
   it('a tap goes over and lands at the landing spot, keeping the speed it came in with', () => {
     const { m, path } = vault(-5);

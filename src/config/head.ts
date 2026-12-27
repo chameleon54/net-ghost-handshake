@@ -1,7 +1,7 @@
 import type { Jolt } from '../weapons/viewmodel/turn';
 import type { Transform } from '../weapons/viewmodel/timeline';
 import type { GunId } from '../weapons/events';
-import { capFlickedSec, healJabSec, injectorDroppedSec, pinPulledSec } from './leftHand';
+import { capFlickedSec, healJabSec, injectorDroppedSec, ledgeHand, pinPulledSec } from './leftHand';
 import { checkClips, grenadeThrow, handlingClips, knifeClips, pistolCheckClip, pistolReloadClip, reloadClips, rifleReloadClip } from './hands';
 
 // How the player's view moves with what the hands do (decision 324). The turns are written as large as a gun's own (rad); the view
@@ -90,6 +90,20 @@ export const healCues: readonly HeadCue[] = [
   { atSec: healJabSec, turn: look(-0.3, -0.2, -0.22), hit: felt(-0.12, 0.08) },
   { atSec: injectorDroppedSec - 0.06, turn: null },
 ];
+
+/** Over a ledge he leans to the hand on it; up a ledge he looks for it, then down as he pulls himself over. The slap of the hand is felt. */
+export const ledgeCues: Record<'vault' | 'climb', readonly HeadCue[]> = {
+  vault: [
+    { atSec: 0, turn: look(-0.25, 0.1, 0.4) },
+    { atSec: ledgeHand.reachSec, hit: felt(-0.1, 0.09) },
+    { atSec: 0.24, turn: look(0.05, -0.05, -0.2) },
+  ],
+  climb: [
+    { atSec: 0, turn: look(0.2, 0.1, 0.3) },
+    { atSec: ledgeHand.reachSec, hit: felt(-0.12, 0.09) },
+    { atSec: 0.25, turn: look(-0.4, -0.05, -0.3) },
+  ],
+};
 
 /** Small hits: the gun coming to the eye or leaving it, and picking something up. */
 export const aimFelt = felt(0.025, 0.03);

@@ -94,6 +94,37 @@ export const capFlickedSec = 0.34;
 export const healJabSec = 0.48;
 export const injectorDroppedSec = 0.82;
 
+/**
+ * Going over or up a ledge (Space): the left hand goes to its edge and stays there while he moves past. It is put on the line from the
+ * eyes to the real place, no further away than the arm is long, so on the screen it is on the edge.
+ */
+export const ledgeHand = {
+  /** To the left of where he goes over: the first of these with something under it. */
+  leftM: [0.24, 0.16, 0.08, 0],
+  /** The hand comes from the weapon in this time and is back on it by the end of the move, which takes it this long. */
+  reachSec: 0.09,
+  backSec: 0.17,
+  /** How far from the eyes the hand may be. */
+  nearestM: 0.34,
+  farthestM: 0.5,
+  /** A low edge soon is under the picture: the hand stays at its rim (as slopes from straight ahead: down, left, right). */
+  lowestSlope: -0.42,
+  leftSlope: -0.5,
+  rightSlope: 0.1,
+  /** From here on it no longer keeps to the lower rim: he pushes himself past, and it sinks out of the picture with the edge. */
+  pushedPastSec: 0.2,
+  sinkSec: 0.16,
+  sunkSlope: -0.95,
+  /** The palm is this far above what it lies on. */
+  liftM: 0.02,
+} as const;
+const outOfTheWay = { rifle: weaponAt(0, 0.06, -0.05, 0.03, 0.12, -0.12, -0.45), pistol: weaponAt(0, 0.05, -0.03, 0.04, 0.3, -0.05, -0.4), knife: weaponAt(0, 0.03, -0.03, 0.04, 0.15, 0.1, -0.3) } as const;
+const pulledUp = { rifle: weaponAt(0, 0.05, -0.02, 0.05, 0.6, -0.1, -0.35), pistol: weaponAt(0, 0.05, 0, 0.06, 0.7, 0, -0.3), knife: weaponAt(0, 0.03, 0, 0.05, 0.4, 0.15, -0.25) } as const;
+/** Where the weapon goes meanwhile: over to the side in a vault, up in a climb. */
+export const ledgeWeapon: Record<'vault' | 'climb', Record<WeaponId, Key>> = { vault: outOfTheWay, climb: pulledUp };
+/** The hand slaps onto the edge. */
+export const ledgeJolt = { backM: 0.008, pitchRad: -0.07, rollRad: 0.08 } as const;
+
 /** How the grenade and the injector lie in the palm (+z is out of the palm), and which weapon's clip has the fingers for them. */
 export const heldAtM = { grenade: [0, 0.01, 0.036], injector: [0, 0.01, 0.022] } as const;
 

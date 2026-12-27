@@ -1,13 +1,15 @@
 import * as THREE from 'three';
-import { capFlickedSec, cookTremble, type HandAction, type HandKey, healAction, heldAtM, injectorDroppedSec, jabAtShare, leftArm, looseParts, pinPulledSec, throwAction } from '../../config/leftHand';
+import { capFlickedSec, cookTremble, type HandAction, type HandKey, healAction, heldAtM, injectorDroppedSec, jabAtShare, ledgeHand, leftArm, looseParts, pinPulledSec, throwAction } from '../../config/leftHand';
 import { grenadeThrow } from '../../config/hands';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import { type Arms, handTurn } from './arms';
+import type { LedgeHold } from '../../player/mantle';
 import type { MovementClips } from './movementClips';
 import type { ViewFiles } from './models';
 import { segment, smooth } from './timeline';
 
-// The left hand while it does something by itself (7c.6): throwing a grenade and using a heal, the same with every weapon. The weapon and
+// The left hand while it does something by itself (7c.6): throwing a grenade, using a heal and
+// holding the edge of a ledge, the same with every weapon. The weapon and
 // its hand are placed first; then this takes the left hand off it, along the path in config/leftHand.ts, and gives it back.
 
 const gravityMps2 = 9.81;
@@ -60,12 +62,51 @@ interface Loose {
   leftSec: number;
 }
 
+/** The edge Rook goes over or up, seen from the eyes in the weapon's own view. */
+export interface LedgeInView {
+  at: THREE.Vector3;
+  /** Which way he goes, and up. */
+  forward: THREE.Vector3;
+  up: THREE.Vector3;
+  kind: 'vault' | 'climb';
+  /** Since the move began, and until it ends. */
+  sec: number;
+  leftSec: number;
+}
+
+/**
+ * Puts a hold on a ledge into the weapon's view. That view is narrower than the player's (`viewFovDeg` is its angle), so a place is
+ * moved toward the middle to be at the same spot on the screen.
+ */
+export function ledgeInView({ at, forward, kind, sec, leftSec }: LedgeHold, camera: THREE.PerspectiveCamera, viewFovDeg: number, out: LedgeInView): LedgeInView {
+  camera.updateMatrixWorld();
+  camera.worldToLocal(out.at.set(at.x, at.y + ledgeHand.liftM, at.z));
+  const narrower = Math.tan(THREE.MathUtils.degToRad(viewFovDeg / 2)) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  out.at.x *= narrower;
+  out.at.y *= narrower;
+  camera.getWorldQuaternion(turn).invert();
+  out.forward.set(forward.x, 0, forward.z).applyQuaternion(turn);
+  out.up.set(0, 1, 0).applyQuaternion(turn);
+  return Object.assign(out, { kind, sec, leftSec });
+}
+
+/** On the line from the eyes to `at`, but within the arm's reach and, until he is past it, in the picture. `sec`: since the move began. */
+export function withinReach(at: THREE.Vector3, sec: number): THREE.Vector3 {
+  const { nearestM, farthestM, lowestSlope, leftSlope, rightSlope, pushedPastSec, sinkSec, sunkSlope } = ledgeHand;
+  const lowest = THREE.MathUtils.lerp(lowestSlope, sunkSlope, smooth(THREE.MathUtils.clamp((sec - pushedPastSec) / sinkSec, 0, 1)));
+  const awayM = Math.max(-at.z, 0.05);
+  const farM = at.length();
+  at.set(THREE.MathUtils.clamp(at.x / awayM, leftSlope, rightSlope), THREE.MathUtils.clamp(at.y / awayM, lowest, -lowestSlope), -1);
+  return at.setLength(THREE.MathUtils.clamp(farM, nearestM, farthestM));
+}
+
 export interface LeftHandInput {
   /** Where the throw or the heal is, in the seconds of its action, or null. */
   throwSec: number | null;
   healSec: number | null;
   /** How much of the fuse has burned in the hand, 0 to 1. */
   cookShare: number;
+  ledge: LedgeInView | null;
 }
 
 export class LeftHand {
@@ -73,6 +114,7 @@ export class LeftHand {
   private readonly grip = new THREE.Object3D();
   /** Where the weapon's clip has it: the way there and back starts from this. */
   private readonly onWeapon = new THREE.Object3D();
+  private readonly onLedge = new THREE.Object3D();
   private readonly parts: Record<'body' | 'lever' | 'pin' | 'injector' | 'cap', THREE.Object3D>;
   private readonly throwing: Action;
   private readonly healing: Action;
@@ -82,6 +124,8 @@ export class LeftHand {
   private wasSec = 0;
   private clockSec = 0;
   private leverOff = false;
+  /** How far the hand has gone to the ledge, 0 to 1, and where that is. */
+  private ledgeShare = 0;
 
   constructor(private readonly scene: THREE.Scene, files: Pick<ViewFiles, 'grenade' | 'injector'>) {
     const part = (file: keyof typeof files, name: string): THREE.Object3D => {
@@ -113,11 +157,12 @@ export class LeftHand {
   }
 
   /** Once per frame, after the weapon and both hands have been placed on it. `held`: the weapon with the arms. */
-  update(dtSec: number, arms: Arms, held: THREE.Object3D, { throwSec, healSec, cookShare }: LeftHandInput, { shares, strideShare }: MovementClips): void {
+  update(dtSec: number, arms: Arms, held: THREE.Object3D, { throwSec, healSec, cookShare, ledge }: LeftHandInput, { shares, strideShare }: MovementClips): void {
     this.fall(dtSec);
     const now = throwSec !== null ? this.throwing : healSec !== null ? this.healing : null;
     const sec = throwSec ?? healSec ?? 0;
     this.grip.visible = now !== null;
+    this.holdLedge(dtSec, arms, held, now ? null : ledge);
     if (!now) {
       this.wasSec = 0;
       return;
@@ -142,15 +187,10 @@ export class LeftHand {
     grip.position.y += steps * config.bobUpM * Math.sin(2 * stride);
     if (cookShare > 0) this.tremble(cookShare);
 
-    grip.position.lerp(this.onWeapon.position, 1 - share);
-    grip.quaternion.slerp(this.onWeapon.quaternion, 1 - share);
     arms.clips.mix(fingers, 0, share);
     const letGoSec = throwSec !== null ? releaseSec : injectorDroppedSec;
     arms.clips.mix('openLeft', 0, share * segment(sec, letGoSec, letGoSec + openAfterSec));
-    grip.updateMatrixWorld(true);
-    held.updateMatrixWorld(true);
-    this.body.share = share;
-    arms.reach(grip, 'left', this.body);
+    this.reach(arms, held, share);
 
     this.throwing.item.visible = throwSec !== null && sec >= action.takenSec && sec < releaseSec;
     this.healing.item.visible = throwSec === null && sec >= action.takenSec && sec < injectorDroppedSec;
@@ -158,6 +198,35 @@ export class LeftHand {
     if (throwSec !== null) this.takeApart(sec, cookShare);
     else this.useInjector(sec);
     this.wasSec = sec;
+  }
+
+  /** The hand goes `share` of the way from the weapon to the grip. */
+  private reach(arms: Arms, held: THREE.Object3D, share: number): void {
+    this.grip.position.lerp(this.onWeapon.position, 1 - share);
+    this.grip.quaternion.slerp(this.onWeapon.quaternion, 1 - share);
+    this.grip.updateMatrixWorld(true);
+    held.updateMatrixWorld(true);
+    this.body.share = share;
+    arms.reach(this.grip, 'left', this.body);
+  }
+
+  /** Over or up a ledge: the open hand lies on its edge, and is back on the weapon as he lands. */
+  private holdLedge(dtSec: number, arms: Arms, held: THREE.Object3D, ledge: LedgeInView | null): void {
+    const { reachSec, backSec } = ledgeHand;
+    const holds = ledge !== null && ledge.leftSec > backSec;
+    this.ledgeShare = Math.min(Math.max(this.ledgeShare + (holds ? dtSec / reachSec : -dtSec / backSec), 0), 1);
+    if (this.ledgeShare === 0) return;
+    if (ledge) {
+      this.onLedge.position.copy(withinReach(place.copy(ledge.at), ledge.sec));
+      this.onLedge.quaternion.copy(handTurn(ledge.forward, facing.copy(ledge.up).negate()));
+    }
+    const share = smooth(this.ledgeShare);
+    held.updateMatrixWorld(true);
+    arms.holdPart(this.scene, this.onWeapon);
+    this.grip.position.copy(this.onLedge.position);
+    this.grip.quaternion.copy(this.onLedge.quaternion);
+    arms.clips.mix('openLeft', 0, share);
+    this.reach(arms, held, share);
   }
 
   private passed(atSec: number, sec: number): boolean {

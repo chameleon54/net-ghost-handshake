@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { ledgeHand } from '../config/leftHand';
 import { playerConfig } from '../config/player';
 import type { LevelCollision } from '../level/collision';
 
@@ -21,6 +22,9 @@ export interface MantlePlan {
   onTop: Spot | null;
   /** Where the feet land after a vault, or null if it cannot be vaulted. */
   over: Spot | null;
+  /** Where the left hand goes: on top, just behind the near edge; and which way he goes (7c.6). */
+  hand: Spot;
+  forward: { x: number; z: number };
 }
 
 export interface ProbeSettings {
@@ -107,8 +111,16 @@ export class LedgeProbe {
       if (levelEnough && !this.blocked(spot, capsuleHeightM)) over = spot;
     }
 
-    if (band === 'low' ? onTop || over : onTop) return { band, topYM, onTop, over };
-    return null;
+    if (!(band === 'low' ? onTop || over : onTop)) return null;
+
+    // 7. Where the left hand goes: as far to the left as there is still something under it.
+    const alongM = nearFaceM + flatTopToleranceM;
+    const handAt = (leftM: number): Spot => ({ x: feet.x + fx * alongM + fz * leftM, y: topYM, z: feet.z + fz * alongM - fx * leftM });
+    const hand = ledgeHand.leftM.map(handAt).find(({ x, z }) => {
+      const y = this.surfaceY(x, z, topYM + 0.3, 0.4, true);
+      return y !== null && Math.abs(y - topYM) <= flatTopToleranceM;
+    });
+    return { band, topYM, onTop, over, hand: hand ?? handAt(0), forward: { x: fx, z: fz } };
   }
 
   /** Distance to the first thing along a flat direction, or Infinity. */
@@ -151,6 +163,17 @@ const clamp01 = (t: number): number => Math.min(Math.max(t, 0), 1);
 
 type Phase = 'vault' | 'climb';
 
+/** The hand on the ledge while Rook goes over it or up. */
+export interface LedgeHold {
+  /** The place on the edge, in the world. */
+  at: Spot;
+  forward: { x: number; z: number };
+  kind: Phase;
+  /** Since the move began, and until it ends. */
+  sec: number;
+  leftSec: number;
+}
+
 // The scripted move. Collision is off while it runs, because the end spot was checked when it started.
 //  - Vault (low cover): ONE smooth arc, forward and up a little at the same time, at the speed the player came in with,
 //    landing on the far side. In first person only the camera shows, so the feet only need to lift a little, not to the
@@ -170,6 +193,8 @@ export class Mantle {
   private readonly current: Spot = { x: 0, y: 0, z: 0 };
   private entrySpeedMps = 0;
   private elapsedSec = 0;
+  /** Since the whole move began, also when a vault turned into a climb. */
+  private sinceStartSec = 0;
   private phase: Phase = 'vault';
   private holdDecided = false;
   private climbSec = 0;
@@ -189,7 +214,7 @@ export class Mantle {
     this.from.y = this.current.y = feet.y;
     this.from.z = this.current.z = feet.z;
     this.entrySpeedMps = Math.hypot(entryVelocity.x, entryVelocity.z);
-    this.elapsedSec = 0;
+    this.elapsedSec = this.sinceStartSec = 0;
     this.holdDecided = false;
     this.active = true;
     this.exitVelocity.x = 0;
@@ -221,6 +246,17 @@ export class Mantle {
     return this.phase;
   }
 
+  /** What the left hand needs to know of the move under way, or null (7c.6). */
+  hold(out: LedgeHold): LedgeHold | null {
+    if (!this.active || !this.plan) return null;
+    out.at = this.plan.hand;
+    out.forward = this.plan.forward;
+    out.kind = this.phase;
+    out.sec = this.sinceStartSec;
+    out.leftSec = (this.phase === 'vault' ? this.vaultSec : this.climbSec) - this.elapsedSec;
+    return out;
+  }
+
   /** Stops a move in progress (instant restart). */
   cancel(): void {
     this.active = false;
@@ -232,6 +268,7 @@ export class Mantle {
     const plan = this.plan;
     if (!this.active || !plan) return;
     this.elapsedSec += dtSec;
+    this.sinceStartSec += dtSec;
 
     if (this.phase === 'vault') this.updateVault(plan, spaceHeld, out);
     if (this.phase === 'climb') this.updateClimb(plan, out);
