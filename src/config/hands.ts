@@ -184,6 +184,8 @@ export const pistolInspectLengthSec = pistolInspectLetGoSec + pistolSlidePull.le
  */
 export const knifeClips = {
   drawLengthSec: 0.43,
+  /** Put away: the draw backwards, a little faster. */
+  hideLengthSec: 0.3,
   /** A new slash takes over from the pose before it in this time, and gives way to the hold at its end. */
   slashInSec: 0.07,
   slashOutSec: 0.12,
@@ -208,5 +210,10 @@ export const knifeClips = {
 export const knifeHandsAtM = { left: [0, 0.01, 0], right: [-0.01, 0.045, -0.02] } as const;
 /** The knife in the right palm: where the middle of its grip is, and where its tip and its edge point (+x to the thumb, +y along the fingers, +z out of the palm). */
 export const knifeGrip = { atM: [0, 0, 0.02], tip: [1, 0.35, 0], edge: [-0.35, 1, 0] } as const;
+/** The knife's inspect, made in code (its poses are `knifeInspectSteps` in viewmodel/timeline.ts): when it leaves the hand, and how long it flies. */
+export const knifeInspect = { tossSec: 1, airSec: 0.42, outM: 0.05, openSec: 0.1, closeSec: 0.08, openHandShare: 0.7, lengthSec: 2.7 } as const;
+export const knifeInspectCatchSec = knifeInspect.tossSec + knifeInspect.airSec;
+/** It lands in the hand. */
+export const knifeCatchJolt = { backM: 0.008, pitchRad: -0.1, rollRad: 0.06 } as const;
 /** The blade hits somebody: how it knocks the hand. */
 export const knifeHitJolt = { backM: 0.02, pitchRad: 0.06, rollRad: -0.09 } as const;

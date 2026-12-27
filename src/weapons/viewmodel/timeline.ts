@@ -1,8 +1,10 @@
-import { checkClips, checkLengthsSec, knifeClips, pistolCheckClip, pistolInspect, pistolInspectLetGoSec, pistolPullTurn, pistolSlidePull, rifleCheckClip, rifleInspectClip as inspectClip, rifleInspectLetGoSec, rifleJamClip as jamClip, reloadClips, rifleReloadClip as clip } from '../../config/hands';
+import { checkClips, checkLengthsSec, knifeClips, knifeInspect, knifeInspectCatchSec, pistolCheckClip, pistolInspect, pistolInspectLetGoSec, pistolPullTurn, pistolSlidePull, rifleCheckClip, rifleInspectClip as inspectClip, rifleInspectLetGoSec, rifleJamClip as jamClip, reloadClips, rifleReloadClip as clip } from '../../config/hands';
 import type { GunId } from '../events';
 
 // Pure motion curves for the weapon animations. Each takes a progress number and gives positions; no drawing code,
 // so they can be tested. Progress goes from 0 (start) to 1 (end); the curves start and end at rest so nothing pops.
+
+const gravityMps2 = 9.81;
 
 export const clamp01 = (t: number): number => Math.min(Math.max(t, 0), 1);
 
@@ -226,6 +228,40 @@ export const pistolInspectSteps: readonly Key[] = [
   at(pistolInspect.handFromSec + pistolSlidePull.reachSec + pistolSlidePull.pullSec + 0.08, -0.09, 0.08, -0.01, 0.2, -0.75, 0.62),
   at(pistolInspectLetGoSec + 0.08, 0, 0, 0, 0, 0, 0),
 ];
+
+/**
+ * The knife's (7c.5): one side of the blade; over to thumb up while it dips, and up with the toss; the hand waits for it, goes down
+ * with the catch, then shows the other side.
+ */
+export const knifeInspectSteps: readonly Key[] = [
+  at(0, 0.01, -0.03, 0, 0, 0.05, 0.15),
+  at(0.09, -0.08, 0.05, 0.02, 0.1, 0.5, 0.5),
+  at(knifeInspect.tossSec - 0.3, -0.08, -0.03, 0, 0, 0, -1),
+  at(knifeInspect.tossSec - 0.06, -0.08, 0.04, 0, 0, 0, -1),
+  at(knifeInspectCatchSec, -0.08, -0.04, 0, -0.1, 0, -0.9),
+  at(knifeInspectCatchSec + 0.18, -0.1, 0.07, 0.02, 0.15, -0.6, -0.4),
+  at(knifeInspect.lengthSec - 0.4, 0, 0, 0, 0, 0, 0),
+];
+
+/** The knife out of the hand: how high (m), how far turned over (rad), and how far the hand is open (0 to 1). */
+export interface TossPose {
+  upM: number;
+  /** Out of the palm, so it does not fly through the hand (m). */
+  outM: number;
+  turnRad: number;
+  openShare: number;
+}
+
+/** It flies up and falls like any thrown thing, turning over once. */
+export function knifeTossPose(sec: number, out: TossPose): TossPose {
+  const { tossSec, airSec, outM, openSec, closeSec } = knifeInspect;
+  const t = segment(sec, tossSec, knifeInspectCatchSec);
+  out.upM = (gravityMps2 / 2) * airSec * airSec * t * (1 - t);
+  out.outM = outM * 4 * t * (1 - t);
+  out.turnRad = t < 1 ? 2 * Math.PI * t : 0;
+  out.openShare = smooth(segment(sec, tossSec - openSec / 2, tossSec + openSec / 2)) * (1 - smooth(segment(sec, knifeInspectCatchSec - closeSec / 2, knifeInspectCatchSec + closeSec / 2)));
+  return out;
+}
 
 /** The step that `t` is in: the last one that has begun. */
 export function stepAt(steps: readonly Key[], t: number): Key {

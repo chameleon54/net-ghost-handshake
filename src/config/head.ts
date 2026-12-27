@@ -1,0 +1,80 @@
+import type { Jolt } from '../weapons/viewmodel/turn';
+import type { Transform } from '../weapons/viewmodel/timeline';
+import type { GunId } from '../weapons/events';
+import { checkClips, handlingClips, knifeClips, pistolCheckClip, pistolReloadClip, reloadClips, rifleReloadClip } from './hands';
+
+// How the player's view moves with what the hands do (decision 324). The turns are written as large as a gun's own (rad); the view
+// takes only a small share of them (`headFollowShare` and `headShakeShare` in viewmodel.ts), so 0.3 here is about half a degree.
+
+export interface HeadCue {
+  /** From this moment of the action on. */
+  atSec: number;
+  /** Where the head goes: null is back to straight ahead. Left out, it goes on as it was. */
+  turn?: Readonly<Transform> | null;
+  /** Something that is felt. */
+  hit?: Jolt;
+}
+
+const look = (pitchRad: number, yawRad: number, rollRad: number): Transform => ({ x: 0, y: 0, z: 0, pitchRad, yawRad, rollRad });
+const felt = (pitchRad: number, rollRad: number): Jolt => ({ backM: 0, pitchRad, rollRad });
+const magazineOut = felt(-0.05, 0.05);
+const magazineIn = felt(0.09, -0.05);
+
+/** By the reload clip's clock. The hits of the rifle's charging handle are not here: they come with every pull of it (`gunJolts` in hands.ts). */
+export const reloadCues: Record<GunId, readonly HeadCue[]> = {
+  rifle: [
+    { atSec: 0, turn: look(-0.12, 0.1, 0.25) },
+    { atSec: rifleReloadClip.magazineOutSec, turn: look(-0.32, 0.22, 0.18), hit: magazineOut },
+    { atSec: 1.3, turn: look(-0.12, 0.05, 0.22) },
+    { atSec: rifleReloadClip.magazineInSec, hit: magazineIn },
+    { atSec: rifleReloadClip.leaveSec, turn: null },
+    { atSec: 2.12, turn: look(0.06, -0.22, -0.2) }, // only an empty reload gets here
+    { atSec: 2.75, turn: null },
+  ],
+  pistol: [
+    { atSec: 0, turn: look(0.12, 0.08, 0.28) },
+    { atSec: pistolReloadClip.magazineOutSec, turn: look(-0.25, 0.18, 0.12), hit: magazineOut },
+    { atSec: 0.9, turn: look(-0.05, 0.05, 0.2) },
+    { atSec: pistolReloadClip.magazineInSec, turn: null, hit: magazineIn },
+  ],
+};
+/** The slide the pistol's thumb lets go, in an empty reload. */
+export const pistolSlideHomeSec = pistolReloadClip.handleReleasedSec;
+
+const checkCuesOf = (gun: GunId, outSec: number): readonly HeadCue[] => {
+  const { heldAtSec, lowerSec, inFromSec } = checkClips[gun];
+  return [
+    { atSec: 0, turn: look(-0.12, 0.08, 0.2) },
+    { atSec: outSec, turn: look(-0.3, 0.3, 0.28), hit: magazineOut },
+    { atSec: heldAtSec + 0.02, turn: look(-0.15, 0.06, 0.15) }, // the check waits before this while R is held
+    { atSec: heldAtSec + lowerSec + reloadClips[gun].magazineInSec - inFromSec, turn: null, hit: magazineIn },
+  ];
+};
+/** By the seconds of the check. */
+export const checkCues: Record<GunId, readonly HeadCue[]> = {
+  rifle: checkCuesOf('rifle', rifleReloadClip.magazineOutSec),
+  pistol: checkCuesOf('pistol', pistolCheckClip.reachSec + pistolCheckClip.takeOutSec / 2),
+};
+
+/** While the rifle's jam is cleared. */
+export const rifleJamCues: readonly HeadCue[] = [{ atSec: 0, turn: look(0.05, -0.2, -0.28) }];
+
+const drawCuesOf = (lengthSec: number): readonly HeadCue[] => [
+  { atSec: 0, turn: look(-0.25, -0.1, 0.25) },
+  { atSec: lengthSec * 0.6, turn: null, hit: felt(0.06, -0.05) },
+];
+/** Taking a weapon out, by its clip's clock. */
+export const drawCues = { rifle: drawCuesOf(handlingClips.rifle.drawLengthSec), pistol: drawCuesOf(handlingClips.pistol.drawLengthSec), knife: drawCuesOf(knifeClips.drawLengthSec) };
+export const hideCues: readonly HeadCue[] = [{ atSec: 0, turn: look(-0.22, 0.1, -0.25) }];
+
+/** The head winds up with the slash and goes with the cut: to the left, then back to the right. */
+const slashCuesOf = (side: 1 | -1): readonly HeadCue[] => [
+  { atSec: 0, turn: look(0.05, -0.4 * side, -0.3 * side) },
+  { atSec: knifeClips.windUpSec, turn: look(-0.1, 0.6 * side, 0.45 * side) },
+  { atSec: knifeClips.windUpSec + 0.2, turn: null },
+];
+export const slashCues = [slashCuesOf(1), slashCuesOf(-1)] as const;
+
+/** Small hits: the gun coming to the eye or leaving it, and picking something up. */
+export const aimFelt = felt(0.025, 0.03);
+export const pickUpFelt = felt(-0.05, 0.04);

@@ -53,10 +53,6 @@ export const viewmodelConfigDefaults = {
   magPictureOffsetXM: -0.07,
   magPictureOffsetYM: 0.02,
 
-  // Inspecting the knife (hold F). The guns' times are in hands.ts.
-  inspectKnifeSec: 1.6,
-  inspectKnifeTossM: 0.12,
-
   // A gun turned over by code (both inspects, and the pistol's jam): springs throw it from pose to pose, so it overshoots and settles.
   turnFrequencyHz: 3.2,
   turnDampingRatio: 0.55,
@@ -67,11 +63,13 @@ export const viewmodelConfigDefaults = {
   joltFrequencyHz: 11,
   joltDampingRatio: 0.28,
   tremorRad: 0.012,
-  // The player's view goes along with an inspect: by this share of the gun's turn, and of its shakes. 0 keeps it still.
+  // The player's view goes along with what the hands do (`src/config/head.ts`): by this share of the turns, and of the hits. 0 keeps it still.
   headFollowShare: 0.03,
   headShakeShare: 0.12,
-  /** How fast that comes and goes. */
-  headChangePerSec: 8,
+  /** It sways with his steps, softer than all that: how far it dips with each and leans to its side, and how much more so running. */
+  headWalkPitchRad: 0.003,
+  headWalkRollRad: 0.004,
+  headRunScale: 1.8,
 
   // Walking: the weapon sways side to side and bobs up and down, less when crouched or aiming.
   bobStrideM: 4,

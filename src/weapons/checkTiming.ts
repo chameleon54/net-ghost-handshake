@@ -1,5 +1,4 @@
-import { checkClips, checkLengthsSec, pistolCheckClip, pistolInspect, pistolInspectLengthSec, pistolSlidePull, reloadClips, rifleInspectClip, rifleInspectLengthSec, rifleInspectLetGoSec, rifleJamClip, rifleReloadClip } from '../config/hands';
-import { viewmodelConfig } from '../config/viewmodel';
+import { checkClips, checkLengthsSec, knifeInspect, pistolCheckClip, pistolInspect, pistolInspectLengthSec, pistolSlidePull, reloadClips, rifleInspectClip, rifleInspectLengthSec, rifleInspectLetGoSec, rifleJamClip, rifleReloadClip } from '../config/hands';
 import type { GunId, WeaponId } from './events';
 
 /** When things happen in a magazine check, as shares of the check (0 to 1). */
@@ -27,7 +26,7 @@ export const checkMoments: Record<GunId, CheckMoments> = {
 /** How long an inspect takes. */
 export function inspectLengthSec(weapon: WeaponId): number {
   if (weapon === 'rifle') return rifleInspectLengthSec;
-  return weapon === 'pistol' ? pistolInspectLengthSec : viewmodelConfig.inspectKnifeSec;
+  return weapon === 'pistol' ? pistolInspectLengthSec : knifeInspect.lengthSec;
 }
 
 /** When the chamber is opened and let go in an inspect, as shares of it. */

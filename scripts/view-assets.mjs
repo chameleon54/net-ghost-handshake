@@ -69,6 +69,8 @@ async function convert() {
         ['fire', `${rifle}Animations/Rifle_01_Fire.fbx`, ['bolt']],
       ],
       partOf: { DustCover_Mesh: 'bolt', ChargeHandle_Mesh: 'handle' },
+      // The cover of the ejection port hangs open, as on a gun that was cocked: the pack has it closed, which hides the bolt and the round in the chamber.
+      swungOpen: { mesh: 'EjectionCover_Mesh', hingeCm: [17.26, 15.45, 1.22], deg: 150 },
       boneOf: { bolt: 'DustCover', handle: 'ChargeHandle', magazine: 'Magazine' },
       extra: `${rifle}Rifle_01_AdditionalMeshes.fbx`, rounds: ['Rifle_01_Magazine_2+Bullets', 'Rifle_01_Magazine_OneBullet', 'Rifle_01_Magazine_Separated'],
     },
@@ -249,7 +251,7 @@ async function convert() {
 
   // ---- The guns ----
   const brass = material('Rounds', 'tex-view-rounds-color', 0.4, 0.4);
-  for (const { name: gunName, material: metalName, file: gunFile, picture: gunPicture, clips: gunClips, partOf, boneOf, extra: extraFile, rounds } of guns) {
+  for (const { name: gunName, material: metalName, file: gunFile, picture: gunPicture, clips: gunClips, partOf, boneOf, swungOpen, extra: extraFile, rounds } of guns) {
     const gun = await load(gunFile);
     gun.updateMatrixWorld(true);
     const metal = material(metalName, `tex-view-${gunName}-color`, 0.6, 0.4);
@@ -257,7 +259,12 @@ async function convert() {
     const plain = (mesh, origin) => {
       const made = mesh.geometry.clone();
       for (const name of Object.keys(made.attributes)) if (!['position', 'normal', 'uv'].includes(name)) made.deleteAttribute(name);
-      made.applyMatrix4(mesh.matrixWorld).translate(-origin.x, -origin.y, -origin.z).applyQuaternion(toGame).scale(metres, metres, metres);
+      made.applyMatrix4(mesh.matrixWorld);
+      if (swungOpen?.mesh === mesh.name) {
+        const [x, y, z] = swungOpen.hingeCm;
+        made.translate(-x, -y, -z).rotateX(T.MathUtils.degToRad(swungOpen.deg)).translate(x, y, z);
+      }
+      made.translate(-origin.x, -origin.y, -origin.z).applyQuaternion(toGame).scale(metres, metres, metres);
       flipV(made);
       return made;
     };

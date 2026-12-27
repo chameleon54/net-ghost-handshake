@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { casingConfig, casingConfigDefaults } from '../src/config/casing';
-import { pistolInspect, pistolReloadClip, rifleInspectClip, rifleJamClip } from '../src/config/hands';
+import { knifeInspect, pistolInspect, pistolReloadClip, rifleInspectClip, rifleJamClip } from '../src/config/hands';
 import { rifleConfig } from '../src/config/rifle';
 import { viewmodelConfig, viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { EventBus } from '../src/core/events';
@@ -261,18 +261,33 @@ describe('ViewmodelAnimator, stage B', () => {
     expect(roll(() => ({ ...idle, aimBlend: 0.5 }))).toBeLessThan(0.2);
   });
 
-  it('the knife is flipped in an inspect and ends at rest', () => {
+  it('the knife is tossed and turned over once in an inspect, and is back in the closed hand; broken off in the air it does not jump', () => {
     const animator = new ViewmodelAnimator();
     const knife: AnimatorInput = { ...idle, weapon: 'knife' };
+    const { toss } = animator.pose;
+    const fly = (seconds: number) => {
+      const most = { ...toss };
+      for (let i = 0; i < Math.round(seconds / dtSec); i++) {
+        const before = toss.upM;
+        animator.update(dtSec, knife);
+        expect(Math.abs(toss.upM - before)).toBeLessThan(0.05);
+        most.upM = Math.max(most.upM, toss.upM);
+        most.openShare = Math.max(most.openShare, toss.openShare);
+      }
+      return most;
+    };
     animator.update(dtSec, knife);
     animator.inspect();
-    let turned = 0;
-    for (let i = 0; i < Math.round((viewmodelConfigDefaults.inspectKnifeSec + 0.2) / dtSec); i++) {
-      animator.update(dtSec, knife);
-      turned = Math.max(turned, animator.pose.tossRad);
-    }
-    expect(turned).toBeGreaterThan(Math.PI);
-    expect([animator.pose.tossRad, animator.pose.tossM]).toEqual([0, 0]);
+    const { upM, openShare } = fly(knifeInspect.lengthSec + 0.2);
+    expect(upM).toBeGreaterThan(0.15);
+    expect(openShare).toBe(1);
+    expect(toss).toEqual({ upM: 0, outM: 0, turnRad: 0, openShare: 0 });
+    animator.inspect();
+    fly(knifeInspect.tossSec + knifeInspect.airSec / 2);
+    animator.swung(0);
+    fly(1);
+    expect(toss.upM).toBeCloseTo(0);
+    expect(toss.openShare).toBeCloseTo(0);
   });
 
   it('walking bobs the weapon; standing still, crouching and aiming bob less or not at all', () => {

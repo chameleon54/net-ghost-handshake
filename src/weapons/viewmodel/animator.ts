@@ -1,11 +1,13 @@
-import { breakOffSec, checkBreakOffSec, gunJolts, handlingClips, knifeClips, knifeHitJolt, pistolPullTurn, reloadClips, rifleJamClip, shortClips } from '../../config/hands';
+import { aimFelt, checkCues, drawCues, hideCues, pickUpFelt, pistolSlideHomeSec, reloadCues, rifleJamCues, slashCues } from '../../config/head';
+import { breakOffSec, checkBreakOffSec, checkLengthsSec, gunJolts, handlingClips, knifeClips, knifeCatchJolt, knifeHitJolt, pistolPullTurn, reloadClips, rifleJamClip, shortClips } from '../../config/hands';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import { inspectLengthSec } from '../checkTiming';
 import type { GunId } from '../events';
+import { Head } from './head';
 import type { ViewWeapon } from './models';
 import { MovementClips } from './movementClips';
 import { Spring } from './spring';
-import { type HeadTurn, Turn } from './turn';
+import { type HeadTurn, type Jolt, Turn } from './turn';
 import {
   type JamTap,
   clamp01,
@@ -13,6 +15,8 @@ import {
   grenadeThrowKeys,
   inspectClipPose,
   inspectSlidePose,
+  knifeInspectSteps,
+  knifeTossPose,
   pistolInspectSteps,
   rifleInspectSteps,
   type Key,
@@ -28,6 +32,7 @@ import {
   smooth,
   stepAt,
   type SlideHandPose,
+  type TossPose,
   type Transform,
 } from './timeline';
 
@@ -50,9 +55,8 @@ export interface Pose {
   slashes: [last: Slash, now: Slash];
   /** How springs throw the knife's hand on top of its clip: in a slash, and when it hits. */
   knifeThrown: Transform;
-  /** The knife tossed out of the hand in its inspect: how high (m), and how far it has turned over (rad). */
-  tossM: number;
-  tossRad: number;
+  /** The knife tossed out of the hand in its inspect. */
+  toss: TossPose;
   /** A brass casing stuck in the ejection port (a jam). */
   stuckCasing: boolean;
   /** The gun's reload clip (7c.1b). */
@@ -101,6 +105,8 @@ export interface AnimatorInput {
   /** True while the gun is jammed: the slide or bolt sits part way back with a casing stuck in the port. */
   jammed?: boolean;
   sprinting: boolean;
+  /** A round is in the chamber: it is seen when the slide or bolt is pulled back. */
+  chambered?: boolean;
   /** Rounds in the magazine in the gun, not counting the chamber: the rifle's magazine shows its top ones. */
   magazineRounds?: number;
   /** 0 at the hip, 1 fully aimed. Walk bob and turning sway get smaller as it rises. */
@@ -134,7 +140,7 @@ export class ViewmodelAnimator {
   readonly pose: Pose = {
     x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0,
     slideZ: 0, slideHand: { share: 0, handBack: 0, slideBack: 0, busy: false }, slideHandZ: 0, stuckCasing: false, reloadClip: restingClip(), emptyReload: false, newMagazine: false, fireSec: 0, lastFireSec: 0, lastShare: 0, interactSec: 0,
-    knifeDrawSec: 0, slashes: [{ index: 0, sec: notStarted }, { index: 0, sec: notStarted }], tossM: 0, tossRad: 0,
+    knifeDrawSec: 0, slashes: [{ index: 0, sec: notStarted }, { index: 0, sec: notStarted }], toss: { upM: 0, outM: 0, turnRad: 0, openShare: 0 },
     knifeThrown: { x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0 },
     aimInSec: 0, aimOutSec: 0, aimShare: 0, aimOutShare: 0, drawSec: 0, drawShare: 0, hideSec: 0, hideShare: 0,
   };
@@ -157,9 +163,8 @@ export class ViewmodelAnimator {
   private wasReloading = false;
   /** A gun turned over: springs throw it about. */
   private readonly turn = new Turn();
-  /** How the view goes along with an inspect, and how much of that there is now. */
-  readonly headTurn: HeadTurn = { pitchRad: 0, yawRad: 0, rollRad: 0 };
-  private headShare = 0;
+  /** The player's view goes along with all of it, a little. */
+  private readonly head = new Head();
   private aimWas = 0;
   private sprintBlend = 0;
   private bobPhase = 0;
@@ -178,8 +183,13 @@ export class ViewmodelAnimator {
     this.inspectSec = null;
   }
 
+  get headTurn(): Readonly<HeadTurn> {
+    return this.head.offset;
+  }
+
   /** Rook picked something up. */
   pickedUp(): void {
+    this.head.hit(pickUpFelt);
     this.sincePickUpSec = 0;
   }
 
@@ -205,7 +215,13 @@ export class ViewmodelAnimator {
 
   /** The blade hit somebody. */
   knifeHit(): void {
-    this.turn.jolt(knifeHitJolt);
+    this.jolt(knifeHitJolt);
+  }
+
+  /** A hit that shakes what he holds, and that his head feels. */
+  private jolt(jolt: Jolt): void {
+    this.turn.jolt(jolt);
+    this.head.hit(jolt);
   }
 
   /** Start inspecting the weapon (F held). Ignored if something else is going on; the next update decides. */
@@ -311,14 +327,27 @@ export class ViewmodelAnimator {
     pose.slideZ = Math.max(slideTravelM * slideHand.slideBack, pose.slideZ);
 
     if (isKnife) {
-      pose.knifeDrawSec = drawProgress * knifeClips.drawLengthSec;
+      pose.knifeDrawSec = (hideProgress === null ? drawProgress : 1 - hideProgress) * knifeClips.drawLengthSec; // put away: the draw backwards
       for (const slash of pose.slashes) slash.sec += motionDtSec;
       const { index, sec } = pose.slashes[1];
       const { fromSec, windUp, thrown } = knifeClips.slashes[index];
       const cutSec = sec - fromSec - knifeClips.windUpSec;
       Object.assign(pose.knifeThrown, atRest);
-      this.turn.update(motionDtSec, cutSec < 0 ? windUp : cutSec < knifeClips.thrownSec ? thrown : null, pose.knifeThrown);
-      this.tossKnife(pose);
+      const { toss } = pose;
+      if (this.inspectSec !== null) {
+        const wasUpM = toss.upM;
+        knifeTossPose(this.inspectSec, toss);
+        if (wasUpM > 0 && toss.upM === 0) this.jolt(knifeCatchJolt);
+      } else {
+        // Broken off in the air: it is back in the hand at once, but does not jump there.
+        const left = Math.max(1 - motionDtSec / breakOffSec, 0);
+        toss.openShare *= left;
+        toss.upM *= left;
+        toss.outM *= left;
+        toss.turnRad = toss.turnRad > Math.PI ? 2 * Math.PI - (2 * Math.PI - toss.turnRad) * left : toss.turnRad * left;
+      }
+      const cut = hideProgress !== null ? null : cutSec < 0 ? windUp : cutSec < knifeClips.thrownSec ? thrown : null;
+      this.turn.update(motionDtSec, this.inspectSec !== null ? stepAt(knifeInspectSteps, this.inspectSec) : cut, pose.knifeThrown);
     }
     else if (gun !== null) {
       const target = this.inspectSec !== null ? stepAt(gun === 'rifle' ? rifleInspectSteps : pistolInspectSteps, this.inspectSec) : this.jamTap && slideHand.busy ? pistolPullTurn : null;
@@ -333,14 +362,32 @@ export class ViewmodelAnimator {
       this.addTransform(pose, this.keyed);
     }
 
-    // The view goes along with an inspect.
-    this.headShare += ((this.inspectSec !== null ? 1 : 0) - this.headShare) * (1 - Math.exp(-config.headChangePerSec * dtSec));
-    this.turn.headTurn(this.headShare, this.headTurn);
+    this.moveHead(input, pose, drawProgress, hideProgress, reloadProgress, checkProgress);
+    this.head.update(motionDtSec, this.movement);
+  }
+
+  /** The view goes along with whatever the hands are doing. */
+  private moveHead({ weapon }: AnimatorInput, pose: Pose, drawProgress: number, hideProgress: number | null, reloadProgress: number | null, checkProgress: number | null): void {
+    const { head } = this;
+    const slash = pose.slashes[1];
+    if (weapon === 'grenade') head.follow(this.keyed);
+    else if (hideProgress !== null) head.play(hideCues, hideProgress);
+    else if (drawProgress < 1) head.play(drawCues[weapon], drawProgress * (weapon === 'knife' ? knifeClips : handlingClips[weapon]).drawLengthSec);
+    else if (weapon === 'knife') {
+      if (this.inspectSec !== null) head.follow(stepAt(knifeInspectSteps, this.inspectSec));
+      else if (Number.isFinite(slash.sec)) head.play(slashCues[slash.index], slash.sec - knifeClips.slashes[slash.index].fromSec);
+      else head.follow(null);
+    } else if (reloadProgress !== null) head.play(reloadCues[weapon], pose.reloadClip.timeSec);
+    else if (checkProgress !== null) head.play(checkCues[weapon], checkProgress * checkLengthsSec[weapon]);
+    else if (this.inspectSec !== null) head.follow(stepAt(weapon === 'rifle' ? rifleInspectSteps : pistolInspectSteps, this.inspectSec));
+    else if (this.jamTap && weapon === 'rifle') head.play(rifleJamCues, 0);
+    else head.follow(this.jamTap && pose.slideHand.busy ? pistolPullTurn : null);
   }
 
   /** The gun's reload clip, and what uses parts of it: the magazine check; with the rifle also clearing a jam and the inspect. */
   private followReloadClip(pose: Pose, gun: GunId | null, input: AnimatorInput, reloadProgress: number | null, rackShare: number, checkProgress: number | null, dtSec: number): void {
     const clip = pose.reloadClip;
+    const wasSec = clip.timeSec;
     pose.newMagazine = false;
     pose.emptyReload = reloadProgress !== null && rackShare > 0;
     const rifle = gun === 'rifle';
@@ -367,18 +414,20 @@ export class ViewmodelAnimator {
       jamClipPose(this.jamTap, clip);
       if (clip.share === 0 && this.jamTap.sec > this.jamTap.reachSec) this.jamTap = null; // back on the hold
     } else if (rifle && this.inspectSec !== null) {
-      const wasSec = clip.timeSec;
       inspectClipPose(this.inspectSec, clip);
-      const reached = (sec: number): boolean => wasSec < sec && clip.timeSec >= sec;
-      if (reached(rifleJamClip.pullFromSec)) this.turn.jolt(gunJolts.grab);
-      if (reached(rifleJamClip.pulledSec)) this.turn.jolt(gunJolts.stop);
-      if (reached(rifleJamClip.homeSec)) this.turn.jolt(gunJolts.home);
     } else {
       // Over, or broken off: the pose is given back.
       const breakOff = dtSec / (clip.lift > 0 ? checkBreakOffSec : breakOffSec);
       clip.share = Math.max(clip.share - breakOff, 0);
       clip.lift = Math.max(clip.lift - breakOff, 0);
     }
+    // The handle and the slide hit: the head feels it in every action, the gun is shaken in an inspect (the clips have it for the others).
+    const reached = (sec: number): boolean => wasSec < sec && clip.timeSec >= sec;
+    const hit = (jolt: Jolt): void => (this.inspectSec !== null ? this.jolt(jolt) : this.head.hit(jolt));
+    if (rifle && reached(rifleJamClip.pullFromSec)) hit(gunJolts.grab);
+    if (rifle && reached(rifleJamClip.pulledSec)) hit(gunJolts.stop);
+    if (rifle && reached(rifleJamClip.homeSec)) hit(gunJolts.home);
+    if (gun === 'pistol' && pose.emptyReload && reached(pistolSlideHomeSec)) hit(gunJolts.home);
     if (!rifle) this.moveSlideHand(pose.slideHand, dtSec);
   }
 
@@ -396,9 +445,9 @@ export class ViewmodelAnimator {
       hand.slideBack = 0;
       return;
     }
-    if (share < 1 && hand.share === 1) this.turn.jolt(gunJolts.grab);
-    if (handBack < 1 && hand.handBack >= 1) this.turn.jolt(gunJolts.stop);
-    if (slideBack > 0 && hand.slideBack === 0) this.turn.jolt(gunJolts.home);
+    if (share < 1 && hand.share === 1) this.jolt(gunJolts.grab);
+    if (handBack < 1 && hand.handBack >= 1) this.jolt(gunJolts.stop);
+    if (slideBack > 0 && hand.slideBack === 0) this.jolt(gunJolts.home);
   }
 
   /** Where the gun's aim, draw and hide clips are. */
@@ -406,6 +455,7 @@ export class ViewmodelAnimator {
     const handling = handlingClips[gun];
     // Going to the eye and leaving it are two clips; turned back half way, one gives way to the other at the same height.
     const aim = input.aimProgress ?? input.aimBlend ?? 0;
+    if (aim !== this.aimWas && (this.aimWas === 0 || this.aimWas === 1)) this.head.hit(aimFelt);
     if (aim !== this.aimWas) pose.aimOutShare = clamp01(pose.aimOutShare + (aim < this.aimWas ? breakOff : -breakOff));
     this.aimWas = aim;
     pose.aimInSec = handling.aimFromSec + aim * handling.aimLengthSec;
@@ -447,16 +497,6 @@ export class ViewmodelAnimator {
     pose.pitchRad += softLimit(this.swayPitch.value, config.swayMaxRad);
   }
 
-  /** The knife's inspect: tossed up and flipped end over end. */
-  private tossKnife(pose: Pose): void {
-    pose.tossM = pose.tossRad = 0;
-    if (this.inspectSec === null) return;
-    const t = this.inspectSec / Math.max(config.inspectKnifeSec, 0.01);
-    const lift = Math.sin(Math.PI * segment(t, 0.1, 0.9));
-    pose.tossM = config.inspectKnifeTossM * lift;
-    pose.tossRad = 4 * Math.PI * smooth(segment(t, 0.15, 0.85));
-  }
-
   private addTransform(pose: Pose, transform: Readonly<Transform>): void {
     pose.x += transform.x;
     pose.y += transform.y;
@@ -479,6 +519,7 @@ export class ViewmodelAnimator {
     this.swayPitch.reset();
     this.sinceShotSec = notStarted;
     for (const slash of this.pose.slashes) slash.sec = notStarted;
+    Object.assign(this.pose.toss, { upM: 0, outM: 0, turnRad: 0, openShare: 0 });
     this.sincePickUpSec = notStarted;
     this.aimWas = 0;
     this.pose.aimOutShare = this.pose.slideHand.share = this.pose.slideHand.slideBack = this.pose.hideShare = this.pose.reloadClip.share = 0;

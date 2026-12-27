@@ -203,26 +203,57 @@ describe('ViewmodelAnimator', () => {
     expect(Object.values(knifeThrown)).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
-  it('the view goes along with an inspect, a little, and is still at its end; a jam does not move it', () => {
-    const animator = new ViewmodelAnimator();
-    const pistol: AnimatorInput = { ...idle, weapon: 'pistol' };
-    const most = (seconds: number) => {
+  describe('the view goes along with the hands, a little, never jumps, and is still at the end', () => {
+    const still: AnimatorInput = { ...idle, weapon: 'pistol' };
+    /** The most the view turned, after `start`, while `input` says what goes on at each moment. */
+    const most = (animator: ViewmodelAnimator, seconds: number, input: (sec: number) => AnimatorInput) => {
       let rad = 0;
-      for (let i = 0; i < seconds / dtSec; i++) {
-        animator.update(dtSec, pistol);
-        rad = Math.max(rad, ...Object.values(animator.headTurn).map(Math.abs));
+      let was = { ...animator.headTurn };
+      for (let i = 1; i <= Math.round(seconds / dtSec); i++) {
+        animator.update(dtSec, input(i * dtSec));
+        const now = { ...animator.headTurn };
+        for (const angle of ['pitchRad', 'yawRad', 'rollRad'] as const) {
+          rad = Math.max(rad, Math.abs(now[angle]));
+          expect(Math.abs(now[angle] - was[angle])).toBeLessThan(0.016); // under a degree a frame, and that only when something hits
+        }
+        was = now;
       }
       return rad;
     };
-    animator.update(dtSec, pistol);
-    animator.racked(0.1, true);
-    expect(most(1.5)).toBe(0);
-    animator.inspect();
-    const rad = most(2);
-    expect(rad).toBeGreaterThan(0.008);
-    expect(rad).toBeLessThan(0.05); // under 3 degrees
-    most(2);
-    for (const value of Object.values(animator.headTurn)) expect(Math.abs(value)).toBeLessThan(1e-4);
+    const during = (lengthSec: number, at: (progress: number) => Partial<AnimatorInput>) => (weapon: AnimatorInput['weapon']) => (sec: number): AnimatorInput => ({
+      ...idle, weapon, ...(sec < lengthSec ? at(sec / lengthSec) : {}),
+    });
+    const actions: [string, AnimatorInput['weapon'], (weapon: AnimatorInput['weapon']) => (sec: number) => AnimatorInput, ((a: ViewmodelAnimator) => void)?][] = [
+      ...(['rifle', 'pistol'] as const).flatMap((gun): [string, AnimatorInput['weapon'], ReturnType<typeof during>, ((a: ViewmodelAnimator) => void)?][] => [
+        [`${gun}: reload`, gun, during(2, (reloadProgress) => ({ reloadProgress }))],
+        [`${gun}: empty reload`, gun, during(3, (reloadProgress) => ({ reloadProgress, reloadRackShare: 0.2 }))],
+        [`${gun}: magazine check`, gun, during(2, (checkProgress) => ({ checkProgress }))],
+        [`${gun}: draw`, gun, during(0.5, (drawProgress) => ({ drawProgress }))],
+        [`${gun}: put away`, gun, during(0.4, (hideProgress) => ({ hideProgress }))],
+        [`${gun}: jam`, gun, during(0, () => ({})), (a) => a.racked(0.1, true)],
+        [`${gun}: inspect`, gun, during(0, () => ({})), (a) => a.inspect()],
+      ]),
+      ['knife: draw', 'knife', during(0.4, (drawProgress) => ({ drawProgress }))],
+      ['knife: slash', 'knife', during(0, () => ({})), (a) => a.swung(0)],
+      ['knife: slash back', 'knife', during(0, () => ({})), (a) => a.swung(1)],
+      ['knife: inspect', 'knife', during(0, () => ({})), (a) => a.inspect()],
+      ['grenade: throw', 'grenade', during(0.8, (throwProgress) => ({ throwProgress }))],
+    ];
+    it.each(actions)('%s', (_name, weapon, input, start) => {
+      const animator = new ViewmodelAnimator();
+      animator.update(dtSec, { ...idle, weapon });
+      start?.(animator);
+      const rad = most(animator, 5, input(weapon));
+      expect(rad).toBeGreaterThan(0.004);
+      expect(rad).toBeLessThan(0.05); // under 3 degrees
+      if (weapon !== 'grenade') for (const value of Object.values(animator.headTurn)) expect(Math.abs(value)).toBeLessThan(1e-4);
+    });
+
+    it('walking moves it less than any of those', () => {
+      const rad = most(new ViewmodelAnimator(), 3, () => ({ ...still, speedMps: 4 }));
+      expect(rad).toBeGreaterThan(0.001);
+      expect(rad).toBeLessThan(0.0045);
+    });
   });
 
   it('a preview plays a reload on its own and then stops', () => {

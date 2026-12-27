@@ -69,10 +69,9 @@ export class Turn {
     }
   }
 
-  /** What the head does with it, `share` strong: it goes a little way along with the gun, and feels its hits and the tremor. */
-  headTurn(share: number, out: HeadTurn): void {
-    const follow = share * config.headFollowShare;
-    const feel = share * config.headShakeShare;
+  /** What the head does with it: it goes a little way along, and feels the hits and the tremor. */
+  headTurn(out: HeadTurn): void {
+    const { headFollowShare: follow, headShakeShare: feel } = config;
     out.pitchRad = follow * this.turn.pitchRad.value + feel * (this.shake.pitchRad.value + this.tremor.pitchRad);
     out.yawRad = follow * this.turn.yawRad.value + feel * this.tremor.yawRad;
     out.rollRad = follow * this.turn.rollRad.value + feel * (this.shake.rollRad.value + this.tremor.rollRad);

@@ -584,7 +584,7 @@ if (import.meta.env.DEV) {
 // An inspect only starts when nothing else is going on (the animator drops it otherwise), so its sounds match.
 function canInspect(): boolean {
   const gun = weapons.gun;
-  const busy = thrower.busy || (carrier?.holding ?? false) || weapons.drawing || player.isSprinting || aim.eased > 0.05 || (gun !== null && (gun.reloading || gun.checking || gun.jammed));
+  const busy = viewmodel.inspecting || thrower.busy || (carrier?.holding ?? false) || weapons.drawing || player.isSprinting || aim.eased > 0.05 || (gun !== null && (gun.reloading || gun.checking || gun.jammed));
   return !busy;
 }
 
@@ -872,6 +872,7 @@ const loop = new Loop(
     animatorInput.checkProgress = gun?.checking ? gun.checkProgress : null;
     animatorInput.lockedOpen = gun?.empty ?? false;
     animatorInput.jammed = gun?.jammed ?? false;
+    animatorInput.chambered = gun?.magazines.chambered ?? false;
     animatorInput.magazineRounds = gun?.magazines.magRounds;
     animatorInput.sprinting = player.isSprinting || (carrier?.holding ?? false); // carrying a prop lowers the gun like a sprint
     animatorInput.aimBlend = aim.eased;

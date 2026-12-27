@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { aimUpDeg, breakOffSec, checkHeld, knifeClips, knifeGrip, pistolHandArcM, pistolSlideGrip } from '../../config/hands';
+import { aimUpDeg, breakOffSec, checkHeld, knifeClips, knifeGrip, knifeInspect, pistolHandArcM, pistolSlideGrip } from '../../config/hands';
 import { viewConfig } from '../../config/view';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { EventBus } from '../../core/events';
@@ -103,7 +103,11 @@ export class Viewmodel {
     return true;
   }
 
-  /** How the view goes along with an inspect: added to the player's camera. */
+  get inspecting(): boolean {
+    return this.animator.inspecting;
+  }
+
+  /** How the view goes along with the hands: added to the player's camera. */
   get headTurn(): Readonly<HeadTurn> {
     return this.animator.headTurn;
   }
@@ -151,6 +155,7 @@ export class Viewmodel {
     }
     if (model.slide) model.slide.position.z = base.slideZ + pose.slideZ;
     if (model.stuckCasing) model.stuckCasing.visible = pose.stuckCasing;
+    if (model.round) model.round.visible = (input.chambered ?? false) && !pose.stuckCasing;
     // The grenade leaves the hand at the release; the empty hand follows through.
     if (model.held) model.held.visible = (input.throwProgress ?? 0) < (input.throwReleaseShare ?? 1);
 
@@ -167,19 +172,21 @@ export class Viewmodel {
   /** The knife (7c.5): the clips move the palms, the knife goes with the right one, and Rook's arms follow them. */
   private placeKnifeHands(model: WeaponModel, { arms, clips, left, right, knife }: KnifeHands, pose: Pose): void {
     clips.mix('idle', this.animator.movement.breathSec % clips.lengthSec('idle'), 1);
-    clips.mix('draw', pose.knifeDrawSec, 1 - smooth(segment(pose.knifeDrawSec, knifeClips.drawLengthSec - breakOffSec, knifeClips.drawLengthSec)));
     for (const slash of pose.slashes) if (Number.isFinite(slash.sec)) clips.mix(`slash${slash.index + 1}`, slash.sec, slashShare(slash));
+    clips.mix('draw', pose.knifeDrawSec, 1 - smooth(segment(pose.knifeDrawSec, knifeClips.drawLengthSec - breakOffSec, knifeClips.drawLengthSec))); // last: a slash is put away with it
     const { x, y, z, pitchRad, yawRad, rollRad } = pose.knifeThrown;
     right.position.add(this.heldAt.set(x, y, z));
     right.quaternion.premultiply(thrownTurn.setFromEuler(thrownEuler.set(pitchRad, yawRad, rollRad)));
     arms.clips.mix('hold', 0, 1);
     arms.clips.mix('fist', 0, 1);
+    arms.clips.mix('open', 0, pose.toss.openShare * knifeInspect.openHandShare);
     model.root.updateMatrixWorld(true);
     arms.reach(left, 'left');
     arms.reach(right, 'right');
     knife.position.set(...knifeGrip.atM);
-    knife.position.y += pose.tossM;
-    knife.quaternion.copy(this.knifeRest).multiply(tossTurn.setFromAxisAngle(sideways, pose.tossRad));
+    knife.position.z += pose.toss.outM;
+    knife.position.add(this.heldAt.set(0, pose.toss.upM, 0).applyQuaternion(thrownTurn.copy(right.quaternion).invert())); // up in the picture, whichever way the hand is
+    knife.quaternion.copy(this.knifeRest).multiply(tossTurn.setFromAxisAngle(sideways, pose.toss.turnRad));
   }
 
   /** One of the fire clips, going over from where the shot before left it. */

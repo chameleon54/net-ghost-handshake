@@ -174,7 +174,7 @@ export class Gun {
       // Once the magazine is up, it stays there for as long as R is held; letting go puts it back.
       const heldAt = checkMoments[this.id].held;
       const atTop = this.checkProgress >= heldAt - checkProgressSlack;
-      const holding = atTop && input.reloadHeld === true;
+      const holding = atTop && !this.checkReturnSent && input.reloadHeld === true; // once it is on its way back, it goes home
       if (holding) this.checkLeftSec = this.checkTotalSec * (1 - heldAt);
       if (atTop && !this.checkReported) {
         this.checkReported = true;

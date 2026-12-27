@@ -79,6 +79,21 @@ describe('holding R on the lifted magazine', () => {
     expect(log.filter((l) => l.startsWith('returning'))).toHaveLength(1);
   });
 
+  it('goes home once it is on its way back: pressing R again does not lift it, nor start another check', () => {
+    const { gun, log, run } = setup();
+    run({ ...idle, reloadHeld: true }, total);
+    run({ ...idle, reloadHeld: false }, 0.1);
+    let was = gun.checkProgress;
+    while (gun.checking) {
+      gun.update(dt, { ...idle, reloadHeld: true, checkRequested: true, reloadPressed: true });
+      if (gun.checking) expect(gun.checkProgress).toBeGreaterThan(was);
+      was = gun.checkProgress;
+    }
+    run({ ...idle, reloadHeld: true }, 0.5);
+    expect(gun.checking).toBe(false);
+    expect(log.filter((l) => l === 'checked')).toHaveLength(1);
+  });
+
   it('is put away at once by sprinting, even while R is held', () => {
     const { gun, log, run } = setup();
     run({ ...idle, reloadHeld: true }, total * 2);

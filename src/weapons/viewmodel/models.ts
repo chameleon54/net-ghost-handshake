@@ -63,6 +63,8 @@ export interface WeaponModel {
   ejection: THREE.Object3D | null;
   /** A brass casing sticking out of the port, shown while the gun is jammed. Null for the knife. */
   stuckCasing: THREE.Object3D | null;
+  /** The round in the chamber, held by the slide or bolt. Null for the knife. */
+  round: THREE.Object3D | null;
   /** Where the root sits in the camera's space when hanging at rest, and when fully aimed. */
   rest: { x: number; y: number; z: number; pitchRad: number; yawRad: number; rollRad: number };
   aimed: { x: number; y: number; z: number };
@@ -75,6 +77,7 @@ const colours = {
   suppressor: 0x15181b,
   glove: 0x14171a,
   brass: 0xc9a227,
+  copper: 0xa8623a,
   grenade: 0x3d4a2c,
 } as const;
 
@@ -150,6 +153,8 @@ interface GunParts {
   muzzleM: readonly [number, number, number];
   ejectionM: readonly [number, number, number];
   stuckCasingM: readonly [number, number, number];
+  /** The round in the chamber: the middle of its back end, on the face of the slide or bolt. */
+  round: { atM: readonly [number, number, number]; radiusM: number; caseM: number; bulletM: number };
 }
 
 /** A gun from its file in Rook's hands. `armClips`: the arms' clips for this gun, by the names every gun has. */
@@ -166,8 +171,14 @@ function buildGun(id: GunId, armsRoot: THREE.Object3D, armClips: readonly THREE.
   const chargingHandle = parts.chargingHandle ? part(parts.chargingHandle) : null; // moves only when a hand pulls it
   const muzzle = anchor(gun, ...parts.muzzleM);
   const ejection = anchor(gun, ...parts.ejectionM);
-  const stuckCasing = box(gun, 0.012, 0.01, 0.035, colours.brass, ...parts.stuckCasingM);
+  const stuckCasing = barrel(gun, 0.005, 0.035, colours.brass, ...parts.stuckCasingM);
   stuckCasing.visible = false;
+
+  const round = anchor(gun, ...parts.round.atM);
+  const { radiusM, caseM, bulletM } = parts.round;
+  barrel(round, radiusM, caseM, colours.brass, 0, 0, -caseM / 2);
+  barrel(round, radiusM * 0.75, bulletM, colours.copper, 0, 0, -caseM - bulletM / 2).geometry = new THREE.CylinderGeometry(radiusM * 0.75, radiusM * 0.25, bulletM, 12);
+  slide.attach(round);
 
   // The clips are made for eyes at 0, 0, 0. The root sits where they hold the gun, so kicks and sway turn it round there.
   arms.clips.mix('hold', 0, 1);
@@ -177,7 +188,7 @@ function buildGun(id: GunId, armsRoot: THREE.Object3D, armClips: readonly THREE.
   const atEyes = anchor(root, -heldAt.x, -heldAt.y, -heldAt.z);
   atEyes.add(arms.root, gun);
   return {
-    root, mag, slide, muzzle, ejection, stuckCasing, held: null,
+    root, mag, slide, muzzle, ejection, stuckCasing, round, held: null,
     real: {
       arms, gun, atEyes, chargingHandle, handleZ: chargingHandle?.position.z ?? 0,
       clips: new ClipPlayer(gun, file.animations),
@@ -205,16 +216,17 @@ function buildGuns({ arms, rifle, pistol }: ViewFiles): { rifle: WeaponModel; pi
   barrel(pistol.scene, radiusM, lengthM, colours.suppressor, 0, heightM, fromM - lengthM / 2);
   const pistolModel = buildGun('pistol', pistolArms, pistolClipsOf(arms), pistol, {
     slide: 'slide', muzzleM: [0, heightM, fromM - lengthM], ejectionM: [0.013, 0.128, -0.09], stuckCasingM: [0.004, 0.138, -0.077],
+    round: { atM: [0, 0.123, -0.075], radiusM: 0.0055, caseM: 0.02, bulletM: 0.01 },
   });
-  pistolModel.stuckCasing!.rotation.x = 1; // standing up in the port, and going along with the slide
+  pistolModel.stuckCasing!.rotation.x = Math.PI / 2 + 1; // standing up in the port, and going along with the slide
   pistolModel.stuckCasing!.scale.setScalar(0.65); // shorter than a rifle's
   pistolModel.slide!.attach(pistolModel.stuckCasing!);
-  return {
-    rifle: buildGun('rifle', arms.scene, arms.animations.filter((clip) => !isPistol(clip)), rifle, {
-      slide: 'bolt', chargingHandle: 'handle', muzzleM: [0, 0.153, -0.62], ejectionM: [0.025, 0.16, -0.15], stuckCasingM: [0.026, 0.163, -0.15],
-    }),
-    pistol: pistolModel,
-  };
+  const rifleModel = buildGun('rifle', arms.scene, arms.animations.filter((clip) => !isPistol(clip)), rifle, {
+    slide: 'bolt', chargingHandle: 'handle', muzzleM: [0, 0.153, -0.62], ejectionM: [0.025, 0.16, -0.15], stuckCasingM: [0.02, 0.167, -0.157],
+    round: { atM: [0.004, 0.169, -0.222], radiusM: 0.005, caseM: 0.04, bulletM: 0.016 },
+  });
+  rifleModel.stuckCasing!.rotation.z = -0.8; // caught by the bolt, its back end sticking out
+  return { rifle: rifleModel, pistol: pistolModel };
 }
 
 /** The knife in Rook's hands. Must be built before the guns: they pose the arms this copies. */
@@ -235,10 +247,16 @@ function buildKnife({ arms: armsFile, knife: file }: ViewFiles): WeaponModel {
 
   // The index finger is on the pistol's trigger; round the knife it closes like the middle one.
   const curl = ['01', '02', '03'].map((joint) => ['index', 'middle'].map((finger) => armsRoot.getObjectByName(`${finger}_${joint}_r`)!));
+  const rightFingers: THREE.Object3D[] = [];
+  armsRoot.traverse((bone) => /^(thumb|index|middle|ring|pinky)_\d+_r$/.test(bone.name) && rightFingers.push(bone));
+  const openFingers = rightFingers.map((bone) => bone.quaternion.clone());
   const open = curl.map((pair) => pair.map((bone) => bone.quaternion.clone()));
   arms.clips.mix('hold', 0, 1);
   const closed = curl.map(([, middle], i) => open[i][0].clone().multiply(open[i][1].clone().invert()).multiply(middle.quaternion));
   arms.clips.set('fist', curl.map(([index], i) => ({ target: index, turn: closed[i] })));
+
+  // The hand lets go of the knife in its inspect: the fingers as the file has them.
+  arms.clips.set('open', rightFingers.map((bone, i) => ({ target: bone, turn: openFingers[i] })));
 
   const clips = new ClipPlayer(file.scene, file.animations);
   clips.mix('idle', 0, 1);
@@ -252,7 +270,7 @@ function buildKnife({ arms: armsFile, knife: file }: ViewFiles): WeaponModel {
   const heldAt = right.getWorldPosition(new THREE.Vector3()); // kicks and sway turn it round here, like the guns
   atEyes.position.copy(heldAt).negate();
   return {
-    root, mag: null, slide: null, muzzle: null, ejection: null, stuckCasing: null, held: null,
+    root, mag: null, slide: null, muzzle: null, ejection: null, stuckCasing: null, round: null, held: null,
     knifeHands: { arms, atEyes, clips, left, right, knife },
     rest: { x: heldAt.x, y: heldAt.y, z: heldAt.z, ...noRotation },
     aimed: { x: heldAt.x, y: heldAt.y, z: heldAt.z },
@@ -270,7 +288,7 @@ function buildGrenade(): WeaponModel {
   const handStrong = anchor(root, 0, -0.05, 0.01);
   box(handStrong, 0.055, 0.07, 0.07, colours.glove, 0, 0, 0);
   return {
-    root, mag: null, slide: null, muzzle: null, ejection: null, stuckCasing: null, held,
+    root, mag: null, slide: null, muzzle: null, ejection: null, stuckCasing: null, round: null, held,
     rest: { x: 0.14, y: -0.16, z: -0.32, ...noRotation },
     aimed: { x: 0.14, y: -0.16, z: -0.32 },
     base: { magX: 0, magY: 0, magZ: 0, slideZ: 0 },

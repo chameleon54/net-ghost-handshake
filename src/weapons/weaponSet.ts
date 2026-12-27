@@ -12,7 +12,8 @@ export const weaponOrder: readonly WeaponId[] = ['rifle', 'pistol', 'knife'];
 const drawTimeSec = (weapon: WeaponId): number =>
   weapon === 'rifle' ? rifleConfig.drawTimeSec : weapon === 'pistol' ? pistolConfig.drawTimeSec : knifeConfig.drawTimeSec;
 
-const hideTimeSec = (weapon: WeaponId): number => (weapon === 'rifle' ? rifleConfig.hideTimeSec : weapon === 'pistol' ? pistolConfig.hideTimeSec : 0);
+const hideTimeSec = (weapon: WeaponId): number =>
+  weapon === 'rifle' ? rifleConfig.hideTimeSec : weapon === 'pistol' ? pistolConfig.hideTimeSec : knifeConfig.hideTimeSec;
 
 export interface WeaponSetInput {
   /** A weapon asked for by key, or null. */

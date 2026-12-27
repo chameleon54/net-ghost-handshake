@@ -10,6 +10,7 @@ export const knifeConfigDefaults = {
   hitAfterSec: 0.2,
   /** The draw clip's own length (decision 316). */
   drawTimeSec: knifeClips.drawLengthSec,
+  hideTimeSec: knifeClips.hideLengthSec,
   /** Damage from the front. From behind the knife kills at once. */
   frontDamagePerHit: 50,
 } as const;
