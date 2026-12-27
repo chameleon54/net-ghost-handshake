@@ -1,9 +1,11 @@
 import type { Vector3 } from 'three';
 import type { FixtureKind } from '../config/fixtures';
+import type { LeakKind } from '../config/leaks';
 import type { Role } from '../config/roles';
 import type { EnemyGun } from '../config/enemyGuns';
 import type { HitZone } from '../enemies/dummy';
 import type { Surface } from '../data/greyboxRoom';
+import type { PropBody } from '../props/propBody';
 import type { DamageSource } from '../player/playerHealth';
 import type { GlassPane } from '../level/glass';
 import type { GlassPiece } from '../level/glassPieces';
@@ -154,6 +156,11 @@ export type WeaponEvents = {
   'electrics:hit': { position: Vector3; normal: Vector3 };
   /** Broken electrics sparked again, a while after the hit (5.8). */
   'electrics:sparked': { position: Vector3 };
+  /**
+   * A pipe, tank, bottle or extinguisher was holed at `position` and blows out along `direction` (reused vectors), 5.8
+   * part B. `follow`: the loose prop it is in, which goes on moving.
+   */
+  'leak:started': { kind: LeakKind; position: Vector3; direction: Vector3; follow?: PropBody };
   /** A blast hurt the player by `damage` (the health system has already taken it). */
   'player:blast': { damage: number; distanceM: number };
   /** The player took damage; `health` is what is left. The screen effects (3.3) and PP's lines (phase 6) listen. */

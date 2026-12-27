@@ -5,9 +5,12 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { lightingConfig as config } from '../config/lighting';
+import type { Clouds } from '../life/clouds';
+import { CloudPass } from './cloudPass';
 
 // The finished picture (5.6, decision 307). Each frame, in order:
 // 1. the world, into a picture that keeps brightness above white (so lights can glow);
+//    then, while one is in view, the clouds of steam and powder in it (5.8 part B), which need to know how far away things are;
 // 2. the weapon on top, with the depth cleared, so it never sinks into walls (as before 5.6);
 // 3. glow (bloom) round whatever is brighter than the threshold: lights, screens, muzzle flashes. The pass works at half the
 //    screen's resolution by itself; any smaller skips pixels, and thin or far lights flicker (decision 308);
@@ -20,13 +23,16 @@ import { lightingConfig as config } from '../config/lighting';
 export class Picture {
   private readonly composer: EffectComposer;
   private readonly weapon: RenderPass;
+  private readonly clouds: CloudPass;
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, weaponScene: THREE.Scene, weaponCamera: THREE.Camera) {
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, weaponScene: THREE.Scene, weaponCamera: THREE.Camera, clouds: Clouds) {
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = config.exposure;
     const size = renderer.getSize(new THREE.Vector2());
-    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType }));
+    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(size.x, size.y) }));
     this.composer.addPass(new RenderPass(scene, camera));
+    this.clouds = new CloudPass(camera, clouds);
+    this.composer.addPass(this.clouds);
     this.weapon = new RenderPass(weaponScene, weaponCamera);
     this.weapon.clear = false;
     this.weapon.clearDepth = true;
@@ -46,6 +52,7 @@ export class Picture {
   /** Draws a frame; `withWeapon` false leaves the weapon out (the free camera and the level editor). */
   render(withWeapon: boolean): void {
     this.weapon.enabled = withWeapon;
+    this.clouds.prepare(performance.now() / 1000);
     this.composer.render();
   }
 }

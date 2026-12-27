@@ -61,6 +61,7 @@ export const soundNames = [
   'electric-crackle',
   'cable-snap',
   'light-crash',
+  'leak-hiss',
 ] as const;
 
 export type SoundName = (typeof soundNames)[number];
@@ -445,6 +446,18 @@ export const recipes: Record<SoundName, Recipe> = {
         for (const hz of [340, 610, 1130, 1720]) addTone(s, sr, { start, duration: 0.4, freq: hz * between(rng, 0.96, 1.04), decay: 0.09, gain: gain * 0.2 });
       }
       return finish(s, sr, { peak: 0.9, drive: 1.6 });
+    },
+  },
+  // Gas blowing out of a hole (5.8 part B): a hard burst, then a hiss that dies down. Played slower for an extinguisher.
+  'leak-hiss': {
+    group: 'impact',
+    variants: 2,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 3);
+      thunk(s, sr, 0, 0.4, between(rng, 200, 260), 90);
+      addNoise(s, sr, { duration: 0.25, decay: 0.07, gain: 1.0, highpass: 700, lowpass: 6000, attack: 0.001, rng });
+      addNoise(s, sr, { duration: 3, decay: 0.95, gain: 0.7, highpass: 2200, lowpass: 9000, attack: 0.03, rng });
+      return finish(s, sr, { peak: 0.6, drive: 1.2 });
     },
   },
   // Brass bouncing on a hard floor: a small, high ring.

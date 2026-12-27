@@ -57,8 +57,10 @@ import { PropFx } from './fx/propFx';
 import { PropSystem } from './props/props';
 import { PropsView } from './props/propsView';
 import { Life } from './life/life';
+import { Clouds } from './life/clouds';
 import { Fixtures } from './life/fixtures';
 import { HangingLights } from './life/hangingLights';
+import { Leaks } from './life/leaks';
 import { drawMarkings, LightPools } from './life/markings';
 import { PropCarrier } from './props/carry';
 import { Lighting } from './level/lighting';
@@ -68,7 +70,9 @@ import { loadRapier, PhysicsWorld } from './props/physicsWorld';
 import { lightingConfig } from './config/lighting';
 import { loopConfig } from './config/loop';
 import { playerConfig } from './config/player';
+import { leakLooks } from './config/leaks';
 import { ElectricFx } from './fx/electricFx';
+import { LeakFx } from './fx/leakFx';
 import { ImpactSparks } from './fx/impactSparks';
 import { Exposure, type Glimpse } from './player/exposure';
 import { pistolConfig } from './config/pistol';
@@ -372,6 +376,9 @@ for (const { world } of standIns) {
   world.squadmates = activeEnemies;
   world.glass = level.glass; // their misses prefer to strike glass near Rook (5.4)
 }
+// Clouds of steam and powder (5.8 part B) hide people: enemies from Rook, and him from them.
+const clouds = new Clouds();
+for (const { world } of standIns) world.clouds = clouds;
 /** Keeping apart (4.16): each stand-in's body, and whether it holds its spot (in cover, or standing) this update. */
 const spacedBodies = standIns.map(({ enemy }) => ({ feet: enemy.feet, fixed: false, enemy }));
 const spacedMoved: typeof spacedBodies = [];
@@ -406,6 +413,7 @@ loadRapier()
     propsView = new PropsView(propSystem, dressingDrawing.slots, (at) => lighting.moved(at));
     bulletMarks.stickTo(propsView.surfaceHit); // holes land on the props' drawn surfaces and move with them
     carrier = new PropCarrier(propSystem);
+    leaks.props = propSystem;
     // Rook's and each enemy's capsule in the physics world: walking into a prop shoves it.
     rookMover = propSystem.addMover(playerConfig.capsuleRadiusM, playerConfig.heightM, 'player');
     const props = propSystem;
@@ -439,6 +447,9 @@ weaponEvents.on('fixture:lit', ({ index, lit }) => {
   lighting.showDark(fixtures.dark);
   lightPools.showDark(fixtures.dark);
 });
+// Pipes, tanks and extinguishers leak where they are hit (5.8 part B), and make the clouds.
+const leaks = new Leaks(weaponEvents, levelData.dressing, levelData.boxes, levelModels, level.collision, clouds);
+const leakFx = new LeakFx(scene, weaponEvents, level.collision);
 const barrelSmoke = new BarrelSmoke(scene, camera, viewmodel.muzzles.rifle);
 // Sound: the audio system starts from the Play click (browser rule); the weapon sounds listen to the weapon events.
 const audio = new AudioSystem(scene, camera);
@@ -517,7 +528,7 @@ const healthSounds = new HealthSounds(sounds);
 weaponEvents.on('player:damaged', ({ amount }) => healthFeel.hit(amount));
 
 // The finished picture (5.6): the world, the weapon over it, glow and the filmic finish. Muzzle flashes light the room.
-const picture = new Picture(renderer, scene, camera, viewmodel.scene, viewmodel.camera);
+const picture = new Picture(renderer, scene, camera, viewmodel.scene, viewmodel.camera, clouds);
 const muzzleLight = new MuzzleLight(scene, weaponEvents, camera);
 
 window.addEventListener('resize', () => {
@@ -587,6 +598,9 @@ function restart(): void {
   life.mend();
   fixtures.reset();
   electricFx.clear();
+  leaks.reset();
+  clouds.clear();
+  leakFx.clear();
   exposure.reset();
   casings.clear();
   explosions.clear();
@@ -742,6 +756,8 @@ const loop = new Loop(
     tracers.update(stepSec);
     impactSparks.update(stepSec);
     electricFx.update(stepSec);
+    leaks.update(stepSec);
+    clouds.update(stepSec);
     glassFx.update(stepSec);
     if (propSystem && rookMover) {
       const { physics } = propSystem;
@@ -755,6 +771,7 @@ const loop = new Loop(
     }
     fixtures.update(stepSec);
     propsView?.update();
+    leakFx.update(stepSec); // after the props: a jet moves with the extinguisher it blows from
     bulletMarks.update();
     life.update(stepSec);
     lighting.update();
@@ -978,7 +995,9 @@ const waiting = scene.children.filter((child) => !child.visible && !(child insta
 const culled = waiting.filter((child) => child.frustumCulled);
 for (const child of waiting) child.visible = true;
 for (const child of culled) child.frustumCulled = false;
+clouds.add(leakLooks.pipe.cloud!, camera.position); // a cloud to prepare too
 viewmodel.warmUp(() => picture.render(true));
+clouds.clear();
 for (const child of waiting) child.visible = false;
 for (const child of culled) child.frustumCulled = true;
 loop.start();

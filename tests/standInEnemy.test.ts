@@ -9,6 +9,8 @@ import { SquadCoordinator } from '../src/squad/squadCoordinator';
 import { EventBus } from '../src/core/events';
 import { StandInEnemy, type StandInHooks, type StandInShot, type ThrowPlan } from '../src/enemies/standInEnemy';
 import { describeFlankRejects, StandInWorld, type FlankRejects } from '../src/enemies/standInWorld';
+import { leakLooks } from '../src/config/leaks';
+import { Clouds } from '../src/life/clouds';
 import type { RoomBox } from '../src/data/greyboxRoom';
 import { buildGreybox } from '../src/level/greybox';
 import { Navigation } from '../src/level/navigation';
@@ -1645,6 +1647,25 @@ describe('StandInWorld', () => {
     expect(setupWorld([]).world.canSeePlayer(setupWorld([]).enemy)).toBe(true);
     const blocked = setupWorld([{ kind: 'wall', xM: 0, zM: -4, widthM: 4, depthM: 0.3, heightM: 3 }]);
     expect(blocked.world.canSeePlayer(blocked.enemy)).toBe(false);
+  });
+
+  it('a thick cloud hides them from each other until it thins; cover choice ignores it, and somebody near is always seen (5.8)', () => {
+    const { world, enemy } = setupWorld([]);
+    const clouds = new Clouds();
+    world.clouds = clouds;
+    const spot: CoverPoint = { xM: 0, zM: -8, height: 'low', facingYawRad: Math.PI };
+    expect(world.canFightFrom(spot)).toBe(true);
+    clouds.add(leakLooks.extinguisher.cloud!, new Vector3(0, 1.3, -4));
+    clouds.update(3);
+    expect(world.canSeePlayer(enemy)).toBe(false);
+    expect(world.rookSees(enemy)).toBe(false);
+    expect(world.canFightFrom(spot)).toBe(true);
+    enemy.feet.set(0, 0, -1.4);
+    expect(world.canSeePlayer(enemy)).toBe(true);
+    enemy.feet.set(0, 0, -8);
+    clouds.update(leakLooks.extinguisher.cloud!.lifeSec - 3.5);
+    expect(world.canSeePlayer(enemy)).toBe(true);
+    expect(world.rookSees(enemy)).toBe(true);
   });
 
   it('a hit hurts the player and lands on his chest; the shot is marked as an enemy shot', () => {

@@ -3,6 +3,7 @@ import { audioConfig } from '../config/audio';
 import { exposureConfig } from '../config/exposure';
 import { healthConfig } from '../config/health';
 import { capFlickedSec, healAction, healJabSec, pinPulledSec } from '../config/leftHand';
+import { leakLooks } from '../config/leaks';
 import type { EventBus } from '../core/events';
 import { knifeInspect, knifeInspectCatchSec } from '../config/hands';
 import { checkMoments, inspectChamber } from '../weapons/checkTiming';
@@ -159,6 +160,11 @@ export class WeaponSounds {
     // Strip lights that lose a cable and come down (5.8 part A2); the glass of the crash is a `prop:broken`.
     events.on('light:cable-snapped', ({ position }) => this.player.play('cable-snap', { position, rate: this.rate(), note: 'a cable snaps' }));
     events.on('light:crashed', ({ position }) => this.player.play('light-crash', { position, rate: this.rate(), note: 'a light crashes down' }));
+    // Leaks (5.8 part B): the hiss of what blows out.
+    events.on('leak:started', ({ kind, position }) => {
+      const { volume, rate } = leakLooks[kind].hiss;
+      this.player.play('leak-hiss', { position, volume, rate: rate * this.rate(), note: 'something leaks' });
+    });
     events.on('grenade:pin', () => this.later(pinPulledSec, 'leftHand', () => this.play('grenade-pin')));
     events.on('grenade:lever', () => this.play('grenade-lever'));
     events.on('grenade:tick', () => this.play('grenade-tick'));

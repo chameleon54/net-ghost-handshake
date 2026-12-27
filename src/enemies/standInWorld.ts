@@ -15,6 +15,7 @@ import { createRayHit, type LevelCollision } from '../level/collision';
 import { bestByPromise, type CoverPoint, type CoverPoints } from '../level/cover';
 import type { GlassPanes } from '../level/glass';
 import type { Navigation } from '../level/navigation';
+import type { Clouds } from '../life/clouds';
 import { hitChance, missOffsetM, type Glimpse } from '../player/exposure';
 import { squadConfig } from '../config/squad';
 import { coverConfig } from '../config/cover';
@@ -109,6 +110,8 @@ export class StandInWorld implements StandInHooks {
   squadmates: readonly StandInEnemy[] = [];
   /** The level's breakable glass (5.4), set by the game; null where there is none. Misses prefer to strike it. */
   glass: GlassPanes | null = null;
+  /** The clouds of steam and powder in the room (5.8 part B), set by the game: they hide people, nothing else. */
+  clouds: Clouds | null = null;
   private readonly enemyEyes = new Vector3();
   private readonly routeToCover: Vector3[] = [];
   private readonly spot = new Vector3();
@@ -278,7 +281,7 @@ export class StandInWorld implements StandInHooks {
 
   /** True if a peek from this spot (rising, or stepping out) can see Rook: a fighting spot (decision 237). */
   canFightFrom(point: CoverPoint): boolean {
-    return peekWays(point).some((way) => this.seesPlayerFrom(peekEyesAt(point, way, this.peekEyes)));
+    return peekWays(point).some((way) => this.seesPlayerFrom(peekEyesAt(point, way, this.peekEyes), false)); // a cloud passes, cover stays
   }
 
   /**
@@ -651,10 +654,10 @@ export class StandInWorld implements StandInHooks {
     return this.seesPlayerFrom(this.enemyEyes);
   }
 
-  seesPlayerFrom(eyes: Vector3): boolean {
-    if (this.clearLine(eyes, this.quarry.eyes)) return true;
-    this.chest(this.target);
-    return this.clearLine(eyes, this.target);
+  /** With `cloudsHide` false, as if there were no clouds in the room. */
+  seesPlayerFrom(eyes: Vector3, cloudsHide = true): boolean {
+    const clear = (to: Vector3) => (cloudsHide ? this.sees(eyes, to) : this.clearLine(eyes, to));
+    return clear(this.quarry.eyes) || clear(this.chest(this.target));
   }
 
   hitChance(): number {
@@ -664,9 +667,9 @@ export class StandInWorld implements StandInHooks {
   /** Rook sees it if its head or chest is on his screen with nothing in the way. */
   rookSees(enemy: StandInEnemy): boolean {
     this.target.set(enemy.xM, enemy.feet.y + enemy.eyeHeightNowM, enemy.zM);
-    if (this.quarry.inView(this.target) && this.clearLine(this.quarry.eyes, this.target)) return true;
+    if (this.quarry.inView(this.target) && this.sees(this.quarry.eyes, this.target)) return true;
     this.target.y = enemy.feet.y + enemy.muzzleHeightNowM; // about its chest
-    return this.quarry.inView(this.target) && this.clearLine(this.quarry.eyes, this.target);
+    return this.quarry.inView(this.target) && this.sees(this.quarry.eyes, this.target);
   }
 
   /**
@@ -707,9 +710,9 @@ export class StandInWorld implements StandInHooks {
     const { position, eyeHeightNowM } = this.quarry;
     this.hips.set(position.x, position.y + eyeHeightNowM * exposureConfig.hipHeightShareOfEyes, position.z);
     let clear = 0;
-    if (this.clearLine(eyes, this.quarry.eyes)) clear++;
-    if (this.clearLine(eyes, this.chest(this.target))) clear++;
-    if (this.clearLine(eyes, this.hips)) clear++;
+    if (this.sees(eyes, this.quarry.eyes)) clear++;
+    if (this.sees(eyes, this.chest(this.target))) clear++;
+    if (this.sees(eyes, this.hips)) clear++;
     return clear / 3;
   }
 
@@ -981,6 +984,11 @@ export class StandInWorld implements StandInHooks {
   private chest(out: Vector3): Vector3 {
     const { position, eyeHeightNowM } = this.quarry;
     return out.set(position.x, position.y + eyeHeightNowM * standInConfig.aimHeightShareOfEyes, position.z);
+  }
+
+  /** Whether somebody at one point sees the other: no wall or prop between them, and no thick cloud (5.8 part B). */
+  private sees(from: Vector3, to: Vector3): boolean {
+    return this.clearLine(from, to) && !this.clouds?.hides(from, to);
   }
 
   private clearLine(from: Vector3, to: Vector3): boolean {
