@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lifeConfig } from '../config/life';
 import { lightingConfig } from '../config/lighting';
-import { codePrefix, signDefs, signSizeM, type SignDef } from '../data/codeModels';
+import { codePrefix, paintedNameHeightM, signDefs, signSizeM, type SignDef } from '../data/codeModels';
 import { palette } from '../data/materials';
 import type { LoadedModel } from '../level/models';
 import { architectureParts } from './architecture';
@@ -185,6 +185,8 @@ function eyewash(): LoadedModel['parts'] {
 /** Each sign style's colours: the board, the words, and a stripe or symbol colour. */
 const signColours: Record<SignDef['style'], { board: string; text: string; mark: string }> = {
   zone: { board: '#2f3439', text: '#e8ecef', mark: palette.accent },
+  painted: { board: '#6b6e71', text: '#f2f4f4', mark: '#f2f4f4' }, // the board only shows in tests: paint has none
+  'painted-dark': { board: palette.labWhite, text: '#2f3439', mark: '#2f3439' },
   hazard: { board: '#f2c21b', text: '#111111', mark: '#111111' },
   notice: { board: '#1f5fa8', text: '#ffffff', mark: '#ffffff' },
   exit: { board: '#1d8a4a', text: '#ffffff', mark: '#ffffff' },
@@ -261,8 +263,46 @@ function signMaterial(def: SignDef, widthM: number, heightM: number): THREE.Mate
   return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.6, ...(def.style === 'exit' ? { emissive: 0xffffff, emissiveMap: texture, emissiveIntensity: 0.6 } : {}) });
 }
 
+/** Letter widths, as shares of the paint's height: an average capital, the number's square, and the gap after it. */
+const paintedShare = { letter: 0.72, square: 0.86, gap: 0.22 };
+
+/**
+ * A name painted on a wall (5.7): capitals, with the zone's number cut out of a solid square before them. Only the paint is
+ * drawn, so the wall shows between the letters.
+ */
+function paintedName(def: SignDef): LoadedModel['parts'] {
+  const words = def.lines.join(' ').toUpperCase();
+  const h = paintedNameHeightM;
+  const before = def.number === undefined ? 0 : paintedShare.square + paintedShare.gap;
+  const wideShare = before + words.length * paintedShare.letter;
+  const face = new THREE.PlaneGeometry(h * wideShare, h).translate(0, h / 2, 0.005);
+  const colour = signColours[def.style];
+  if (typeof document === 'undefined') return [part(solid(colour.board, 0), face)];
+  const px = 160;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(px * wideShare);
+  canvas.height = px;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = colour.text;
+  g.textBaseline = 'middle';
+  g.font = `bold ${px}px sans-serif`;
+  g.fillText(words, before * px, px * 0.54, canvas.width - before * px); // squeezed if the letters run wide
+  if (def.number !== undefined) {
+    const square = paintedShare.square * px;
+    g.fillRect(0, (px - square) / 2, square, square);
+    g.globalCompositeOperation = 'destination-out';
+    g.textAlign = 'center';
+    g.fillText(String(def.number), square / 2, px * 0.54);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return [part(new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), face)];
+}
+
 /** A sign: a 2 cm board, its words on the front (+z), plain on the back and edges. Its base's middle is the bottom edge. */
 function sign(def: SignDef): LoadedModel['parts'] {
+  if (def.style === 'painted' || def.style === 'painted-dark') return paintedName(def);
   const [w, h] = signSizeM[def.style];
   const plain = solid(def.style === 'label' ? palette.labWhite : palette.metal, 0.3);
   // BoxGeometry's faces in order: +x, -x, +y, -y, +z (the front), -z.

@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { chamberLevel } from '../src/data/chamber';
+import { signDefs } from '../src/data/codeModels';
 import { levelLayout, spotRad } from '../src/level/levelData';
 import { buildGreybox } from '../src/level/greybox';
 import { Navigation } from '../src/level/navigation';
@@ -434,6 +435,45 @@ describe("the glass in the ring's windows (5.7 part C)", () => {
     expect(player.position.z).toBeGreaterThan(-10);
     expect(player.position.y).toBeLessThan(upM - 0.5);
     expect(landings.length).toBeGreaterThan(0);
+  });
+});
+
+describe('fewer things, and places you recognise (5.7 part D)', () => {
+  const placed = (model: RegExp) => chamberLevel.dressing.filter((item) => model.test(item.model));
+
+  it('has no test dummies, and loose boxes only where goods arrive and on the shelves', () => {
+    expect(chamberLevel.dummies).toEqual([]);
+    const boxes = placed(/cardboardbox|mesh-box-03/);
+    expect(boxes.length).toBeLessThanOrEqual(27); // half of the 54 there were
+    const shelves = chamberLevel.boxes.filter((box) => box.model?.startsWith('prop-props-shelf'));
+    for (const { id, xM, zM } of boxes) {
+      const delivery = xM < -8 && zM > 0 && zM < 10;
+      expect(delivery || shelves.some((shelf) => Math.hypot(shelf.xM - xM, shelf.zM - zM) < 1.2), id).toBe(true);
+    }
+  });
+
+  it('the two side walkways are not a mirror of each other, and both keep their cover', () => {
+    const side = (sign: number) => chamberLevel.boxes.filter((box) => box.kind === 'prop' && !box.glass && box.yM === upM && box.xM * sign > 15.5 && box.zM < 12);
+    const looks = (sign: number) => side(sign).map((box) => `${box.model ?? box.material} ${Math.round(box.zM)}`);
+    expect(looks(-1).filter((look) => looks(1).includes(look))).toEqual(['prop-counter -6']); // a desk here, the kitchen counter there
+    const spots = (sign: number) => cover.filter((spot) => spot.yM === upM && spot.xM * sign > 15.3 && spot.zM < 12).length;
+    expect(spots(-1)).toBeGreaterThanOrEqual(11);
+    expect(spots(1)).toBeGreaterThanOrEqual(11);
+  });
+
+  it('every numbered zone has its name on a wall and the same number on the floor near it', () => {
+    for (const { name, number } of signDefs.filter((def) => def.number !== undefined)) {
+      const names = placed(new RegExp(`^code:${name}$`));
+      const numbers = placed(new RegExp(`^prop-decal-${number}$`));
+      expect(names.length, name).toBeGreaterThan(0);
+      expect(numbers, name).toHaveLength(1);
+      expect(Math.min(...names.map((n) => Math.hypot(n.xM - numbers[0].xM, n.zM - numbers[0].zM))), name).toBeLessThan(10);
+    }
+  });
+
+  it('the footsteps follow the new floors: concrete in goods in, metal in the plant room, tiles in the wet lab', () => {
+    const at = (xM: number, zM: number) => chamberLevel.floor.surfaces.find((f) => Math.abs(xM - f.xM) <= f.widthM / 2 && Math.abs(zM - f.zM) <= f.depthM / 2)?.surface;
+    expect([at(-12, 5), at(4, -9), at(9, 2)]).toEqual(['concrete', 'metal', 'tile']);
   });
 });
 

@@ -57,6 +57,12 @@ function lightPool(g: CanvasRenderingContext2D, px: number): void {
   g.fillRect(0, 0, px, px);
 }
 
+/** A plain painted stripe. */
+const stripe = (colour: string) => (g: CanvasRenderingContext2D, px: number) => {
+  g.fillStyle = colour;
+  g.fillRect(0, 0, px, px);
+};
+
 const kinds: Record<MarkingKind, KindLook> = {
   'hazard-tape': {
     tileM: 0.3,
@@ -211,6 +217,17 @@ const kinds: Record<MarkingKind, KindLook> = {
     colour: lightingConfig.coolColour,
     paint: lightPool,
   },
+  // What the test rig's viewports spill in front of them (5.7).
+  'rig-pool': {
+    tileM: 1,
+    stretch: true,
+    light: 0.3,
+    colour: lightingConfig.rigColour,
+    paint: lightPool,
+  },
+  // A stripe along each of the ring's side walkways, so you know which one you are on (5.7): observation west, staff east.
+  'band-blue': { tileM: 1, band: true, paint: stripe('#2f6f9f') },
+  'band-ochre': { tileM: 1, band: true, paint: stripe('#b98328') },
 };
 
 const materials = new Map<MarkingKind, THREE.Material>();

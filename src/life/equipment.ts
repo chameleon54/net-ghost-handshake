@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lightingConfig } from '../config/lighting';
 import { equipmentSizeM } from '../data/codeModels';
 import { palette } from '../data/materials';
 import type { LoadedModel } from '../level/models';
@@ -188,7 +189,7 @@ function chamberInside(): THREE.Material {
   g.fillRect(0, 0, px, px);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshBasicMaterial({ map: texture });
+  return new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color().setScalar(lightingConfig.viewportBrightness) });
 }
 
 /**
@@ -240,10 +241,10 @@ function testChamber(): Part[] {
   // picture of the inside just in front of the wall.
   const windowY = 2.2;
   const viewports: [number, 'south' | 'north' | 'west', number, number][] = [
-    [-0.55, 'south', 0.7, 0.55],
-    [0.55, 'south', 0.7, 0.55],
-    [-0.6, 'north', 0.7, 0.55],
-    [0.6, 'west', 0.6, 0.55],
+    [-0.7, 'south', 1, 0.8],
+    [0.7, 'south', 1, 0.8],
+    [-0.7, 'north', 1, 0.8],
+    [0.7, 'west', 1.2, 0.8],
   ];
   const windowFrames: THREE.BufferGeometry[] = [];
   const panes: THREE.BufferGeometry[] = [];

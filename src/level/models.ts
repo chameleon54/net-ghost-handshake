@@ -147,6 +147,14 @@ export function disposeModel(model: LoadedModel): void {
   }
 }
 
+/** The furniture kit's seats are salmon, the loudest colour in the room: they get a quiet slate (5.7). Its models call them "carpet". */
+const seatColour = '#46525e';
+function quietSeats(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    for (const material of [(object as THREE.Mesh).material ?? []].flat()) if (material.name === 'carpet') (material as THREE.MeshStandardMaterial).color.set(seatColour);
+  });
+}
+
 /** Loads a model without keeping it (the editor's asset browser draws a picture of it, then frees it with `disposeModel`). */
 export async function loadModelOnce(name: string): Promise<LoadedModel> {
   if (name.startsWith(codePrefix)) return buildCodeModel(name); // made in code (5.5d): no file
@@ -154,6 +162,7 @@ export async function loadModelOnce(name: string): Promise<LoadedModel> {
   if (!url) throw new Error(`There is no model file for "${name}"`);
   const root = /\.obj$/i.test(url) ? await loadObj(url) : /\.fbx$/i.test(url) ? await loadFbx(url) : (await new GLTFLoader().loadAsync(url)).scene;
   if (!isKitModel(name)) attachSharedTextures(root); // a copied .gltf's pictures (5.5f)
+  quietSeats(root);
   return flatOnFloor(name, livenCamera(name, livenScreen(name, flattenModel(root)))); // a screen's display gets its moving picture (5.5d); a camera sweeps (5.5g)
 }
 

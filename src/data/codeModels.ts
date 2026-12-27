@@ -6,12 +6,17 @@
 /** A code model's name in a level file starts with this. */
 export const codePrefix = 'code:';
 
-/** How a sign looks: zone names (dark board), hazard warnings (yellow), instructions (blue), exits (green), small labels. */
-export type SignStyle = 'zone' | 'hazard' | 'notice' | 'exit' | 'label';
+/**
+ * How a sign looks: names on a dark board (`zone`), names painted large on concrete (`painted`) or on a white wall
+ * (`painted-dark`), hazard warnings (yellow), instructions (blue), exits (green), small labels.
+ */
+export type SignStyle = 'zone' | 'painted' | 'painted-dark' | 'hazard' | 'notice' | 'exit' | 'label';
 
 export interface SignDef {
   name: string;
   style: SignStyle;
+  /** The zone's number, painted before its name (5.7); the floor numbers match. */
+  number?: number;
   /** Its words, one line each. No lab or company name (decision 298, answer 3). */
   lines: readonly string[];
   /** An arrow on the right (exit signs). */
@@ -19,7 +24,7 @@ export interface SignDef {
 }
 
 /** Each style's board size, metres across and up (the board is 2 cm thick; its back is plain). */
-export const signSizeM: Record<SignStyle, readonly [number, number]> = {
+export const signSizeM: Record<Exclude<SignStyle, 'painted' | 'painted-dark'>, readonly [number, number]> = {
   zone: [1.4, 0.32],
   hazard: [0.36, 0.46],
   notice: [0.5, 0.36],
@@ -27,13 +32,18 @@ export const signSizeM: Record<SignStyle, readonly [number, number]> = {
   label: [0.22, 0.09],
 };
 
+/** A painted name's height, metres; it is as wide as its number and letters need. */
+export const paintedNameHeightM = 0.7;
+
 export const signDefs: readonly SignDef[] = [
-  { name: 'sign-test-rig', style: 'zone', lines: ['Test rig'] },
-  { name: 'sign-instrument-bay', style: 'zone', lines: ['Instrument bay'] },
-  { name: 'sign-goods-in', style: 'zone', lines: ['Goods in'] },
-  { name: 'sign-wet-lab', style: 'zone', lines: ['Wet prep lab'] },
-  { name: 'sign-plant-room', style: 'zone', lines: ['Plant room'] },
-  { name: 'sign-entry', style: 'zone', lines: ['Entry and PPE'] },
+  { name: 'sign-instrument-bay', style: 'painted', number: 1, lines: ['Instrument bay'] },
+  { name: 'sign-goods-in', style: 'painted', number: 2, lines: ['Goods in'] },
+  { name: 'sign-wet-lab', style: 'painted', number: 3, lines: ['Wet lab'] },
+  { name: 'sign-test-rig', style: 'painted-dark', number: 4, lines: ['Test rig'] },
+  { name: 'sign-plant-room', style: 'painted', number: 5, lines: ['Plant room'] },
+  { name: 'sign-entry', style: 'painted', number: 6, lines: ['Entry'] },
+  { name: 'sign-observation-wall', style: 'painted-dark', lines: ['Observation'] },
+  { name: 'sign-staff-wall', style: 'painted-dark', lines: ['Staff'] },
   { name: 'sign-server-core', style: 'zone', lines: ['Server core'] },
   { name: 'sign-observation', style: 'zone', lines: ['Observation ring'] },
   { name: 'sign-high-voltage', style: 'hazard', lines: ['Danger', 'High voltage'] },
@@ -170,7 +180,7 @@ export function codeModelLabel(name: string): string {
 
 /**
  * Markings (5.5d, the level's `markings` list): hazard tape round equipment, walkway lines, keep-clear boxes; since 5.5f
- * (decision 300) also paint on walls (a dark band, skirting) and grime (stains, leak streaks under pipes, scuffs, dust), and pools of light.
+ * (decision 300) also paint on walls (a dark band, skirting, and since 5.7 a blue and an ochre stripe for the two walkways) and grime (stains, leak streaks under pipes, scuffs, dust), and pools of light.
  */
-export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear', 'wall-band', 'skirting', 'stain', 'leak', 'scuff', 'dust', 'light-pool', 'strip-pool', 'cool-pool'] as const;
+export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear', 'wall-band', 'skirting', 'stain', 'leak', 'scuff', 'dust', 'light-pool', 'strip-pool', 'cool-pool', 'rig-pool', 'band-blue', 'band-ochre'] as const;
 export type MarkingKind = (typeof markingKinds)[number];

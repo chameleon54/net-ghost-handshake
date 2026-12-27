@@ -16,6 +16,9 @@ export const lightingConfig = {
   wellBrightness: 1.1,
   /** The server core's light bars and their pools: the one cool light in the chamber (5.7). */
   coolColour: 0x9fd4ff,
+  /** The test rig's viewports: the room's focus, so they glow (5.7), and the light they spill on the floor and the deck. */
+  viewportBrightness: 2,
+  rigColour: 0x7dffd8,
   /** The same for screens' pictures: brighter than paint, less than a lamp. */
   screenBrightness: 1.5,
 
