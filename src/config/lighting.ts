@@ -12,6 +12,10 @@ export const lightingConfig = {
   bloomSoftness: 0.6,
   /** How much brighter than a lit white the lights made in code (strip lights, status lights, the beacon) are drawn, so they glow. */
   glowBrightness: 3,
+  /** The light well's panel: large, so a white that is only just lit; at a strip's brightness its glow would cover the room. */
+  wellBrightness: 1.1,
+  /** The server core's light bars and their pools: the one cool light in the chamber (5.7). */
+  coolColour: 0x9fd4ff,
   /** The same for screens' pictures: brighter than paint, less than a lamp. */
   screenBrightness: 1.5,
 
@@ -22,18 +26,19 @@ export const lightingConfig = {
   /** How much brighter the ceiling strips are in that picture than drawn, so their soft light reaches walls and metal. */
   environmentStripBoost: 5,
   /**
-   * The dim warm light from everywhere, under the lamps and the room's picture (decision 313; it was cold before).
+   * The dim light from everywhere, under the lamps and the room's picture: nearly neutral, so the lamps are the warm
+   * thing in the room (decision 328; 313 had it warm). `ground` is what undersides get, such as the ceiling's ribs.
    * Stronger in a level without ceiling fittings (the test arena), which has little else.
    */
-  ambient: { sky: 0xfff3e2, ground: 0x55493c, strength: 0.4, strengthNoCeiling: 1.1 },
+  ambient: { sky: 0xfbf6ee, ground: 0xb5aea6, strength: 0.5, strengthNoCeiling: 1.1 },
 
   /**
    * All the ceiling fittings' light as one real light (decision 313): it shines from far above, through a mask with a soft
    * pool under every fitting, so 35 fittings cost what one lamp does.
    */
   ceiling: {
-    colour: 0xffe3bf,
-    strength: 7,
+    colour: 0xffecd6,
+    strength: 8.5,
     /** From how high it shines (so high that its rays are almost parallel), and how far to each side of the room's middle it reaches. */
     heightM: 200,
     reachM: 24,
@@ -43,16 +48,22 @@ export const lightingConfig = {
      */
     leanX: 0.3,
     leanZ: 0.2,
-    /** What is above this casts no shadow in it: the ceiling, the trusses and the fittings themselves. */
-    shadowsBelowM: 6.55,
+    /**
+     * What is above this gets none of its light and casts no shadow in it: the ceiling and the trusses. It must be above a
+     * head on the upper level (6.3 m) and below the trusses (7.6 m).
+     */
+    belowM: 7.3,
+    /** Over how many metres under `belowM` it fades in, so the walls get darker towards the ceiling without a line. */
+    fadeM: 1.2,
     maskPx: 1024,
     /** How bright the mask is between the pools and what a pool adds in its middle (0 to 1). */
-    betweenPools: 0.42,
-    poolMiddle: 0.42,
+    betweenPools: 0.38,
+    poolMiddle: 0.48,
     /** By model: each fitting's pool, half-lengths along it and across it, the height of the floor it falls on, and whether it blinks with its strip. */
     poolsM: {
       'code:pendant-light': { along: 4.3, across: 3.6, floor: 0 },
       'code:pendant-light-flicker': { along: 4.3, across: 3.6, floor: 0, flickers: true },
+      'code:light-well': { along: 5.5, across: 5.5, floor: 0 },
       'prop-light-small': { along: 2.4, across: 2.4, floor: 4.5 }, // the ring's
     } as Readonly<Record<string, { along: number; across: number; floor: number; flickers?: boolean }>>,
     shadowMapPx: 2048,

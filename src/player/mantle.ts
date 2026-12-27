@@ -31,6 +31,7 @@ export interface ProbeSettings {
   capsuleRadiusM: number;
   clearanceToleranceM: number;
   mantleReachM: number;
+  crouchHeightM: number;
   mantleMinHeightM: number;
   vaultMaxHeightM: number;
   climbMaxHeightM: number;
@@ -98,7 +99,9 @@ export class LedgeProbe {
       if (!this.blocked(spot, capsuleHeightM)) onTop = spot;
     }
 
-    // 6. Can the player go over it, to a clear spot on the far side?
+    // 6. Can the player go over it, to a clear spot on the far side? A drop beyond (a catwalk's parapet, a broken window)
+    // ends the vault at the height it began, just past the edge, and he falls from there. What stands on the obstacle
+    // (glass that is still whole, a window's post) stops him: the rays above do not see glass.
     let over: Spot | null = null;
     if (band === 'low' && depthM > 0 && depthM <= s.vaultMaxDepthM + 1e-6) {
       const landingM = nearFaceM + depthM + s.capsuleRadiusM + s.vaultLandingMarginM;
@@ -106,9 +109,10 @@ export class LedgeProbe {
       const lz = feet.z + fz * landingM;
       // No prop under the landing spot means the floor, at height 0.
       const groundY = this.surfaceY(lx, lz, topYM + 0.3, topYM + 0.4, false) ?? 0;
-      const spot = { x: lx, y: groundY, z: lz };
-      const levelEnough = groundY <= feet.y + 0.3 && groundY >= feet.y - 0.5;
-      if (levelEnough && !this.blocked(spot, capsuleHeightM)) over = spot;
+      const spot = { x: lx, y: groundY >= feet.y - 0.5 ? groundY : feet.y, z: lz };
+      const middleM = nearFaceM + depthM / 2;
+      const above = { x: feet.x + fx * middleM, y: topYM, z: feet.z + fz * middleM };
+      if (groundY <= feet.y + 0.3 && !this.blocked(spot, capsuleHeightM) && !this.blocked(above, s.crouchHeightM)) over = spot;
     }
 
     if (!(band === 'low' ? onTop || over : onTop)) return null;

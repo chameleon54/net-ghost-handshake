@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { greyboxLayout, greyboxRoom, isClimbable, type RoomBox, type RoomLayout } from '../data/greyboxRoom';
+import { glassConfig } from '../config/glass';
 import { defaultMaterial, floorMaterial, materialDef } from '../data/materials';
 import { LevelCollision } from './collision';
 import { drawnPane, GlassPanes, standsOnFloor, type GlassPane } from './glass';
@@ -29,7 +30,7 @@ export interface GreyboxLevel {
   rayGeometry: THREE.BufferGeometry;
 }
 
-const shades = { wall: 0x4a4f55, prop: 0x8a9097, marker: 0xff7a1a, floor: 0x2b2f33, glass: 0x7fc8e8 } as const;
+const shades = { wall: 0x4a4f55, prop: 0x8a9097, marker: 0xff7a1a, floor: 0x2b2f33, glass: 0xa9d3e4 } as const;
 
 /**
  * A box's triangles, in place (turned by its `yawDeg`, 5.5a). A ramp is the box with the top edge at its low end brought down to the bottom, so its top
@@ -144,7 +145,7 @@ export function buildGreybox(
   const looks = new Map<string, THREE.BufferGeometry[]>();
   const glass = new GlassPanes(boxes);
   const glassMeshes = new Map<string, THREE.Mesh>();
-  const glassMaterial = new THREE.MeshStandardMaterial({ color: shades.glass, transparent: true, opacity: 0.35, depthWrite: false }); // see-through
+  const glassMaterial = new THREE.MeshStandardMaterial({ color: shades.glass, transparent: true, opacity: glassConfig.drawnOpacity, roughness: 0.15, depthWrite: false });
   for (const box of boxes) {
     if (!isDrawn(box)) continue; // a stair's ramp: walked on, not seen
     if (box.glass) continue; // glass is drawn pane by pane below, so each can break

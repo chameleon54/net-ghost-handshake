@@ -41,7 +41,7 @@ describe('lighting', () => {
     expect(blinks.filter((blink) => blink === 'pulse')).toHaveLength(2);
   });
 
-  it('lets solid, lit pieces cast shadows, loose ones too; not glass, glows or lamps', () => {
+  it('lets solid, lit pieces cast shadows, loose ones too; not glass, glows, lamps or ceiling fittings', () => {
     const models = new Map<string, LoadedModel>([['code:work-lamp', buildCodeModel('code:work-lamp')]]);
     const mesh = (material: THREE.Material, model?: string) => {
       const made = new THREE.Mesh(new THREE.BoxGeometry(), material);
@@ -52,12 +52,13 @@ describe('lighting', () => {
     expect(castsShadow(mesh(lit()), models)).toBe(true); // a wall
     expect(castsShadow(mesh(lit(), 'prop-chairdesk'), models)).toBe(true); // its shadow follows it when it falls over
     expect(castsShadow(mesh(lit(), 'code:work-lamp'), models)).toBe(false); // would hide its own light
+    expect(castsShadow(mesh(lit(), 'code:pendant-light'), models)).toBe(false); // the ceiling's light comes from above it
     expect(castsShadow(mesh(new THREE.MeshBasicMaterial()), models)).toBe(false); // a glow
     expect(castsShadow(mesh(new THREE.MeshStandardMaterial({ transparent: true })), models)).toBe(false); // glass breaks
   });
 
   it('puts a pool of light under every ceiling strip and ring fitting, along the way it runs', () => {
-    const fittings = chamberLevel.dressing.filter(({ model }) => /pendant-light|prop-light-small/.test(model));
+    const fittings = chamberLevel.dressing.filter(({ model }) => /pendant-light|prop-light-small|light-well/.test(model));
     const pools = ceilingPools(chamberLevel.dressing);
     expect(fittings.length).toBeGreaterThan(30);
     expect(pools).toHaveLength(fittings.length);
@@ -70,6 +71,16 @@ describe('lighting', () => {
       expect(pool.flickers).toBe(fittings[i].model === 'code:pendant-light-flicker');
       expect(Math.max(Math.abs(pool.xM), Math.abs(pool.zM))).toBeLessThan(reachM);
     });
+  });
+
+  it('fades the ceiling’s light out above everyone’s heads and below the trusses, instead of dropping its mask there', () => {
+    const { belowM, fadeM } = lightingConfig.ceiling;
+    const trusses = chamberLevel.dressing.filter(({ model }) => model === 'code:truss').map(({ yM }) => yM);
+    expect(belowM).toBeLessThan(Math.min(...trusses));
+    expect(belowM).toBeGreaterThan(4.5 + 1.8); // a head on the upper level
+    expect(fadeM).toBeLessThan(belowM);
+    const chunk = THREE.ShaderChunk.lights_fragment_begin;
+    expect(chunk).toMatch(/spotColor\.rgb \* smoothstep\( 0\.0, 0\.\d+, spotLightCoord\.z \) : vec3\( 0\.0 \);/);
   });
 
   it('flickers a strip and its pool at most 3 times a second, mostly on', () => {

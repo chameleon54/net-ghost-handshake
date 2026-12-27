@@ -203,6 +203,14 @@ const kinds: Record<MarkingKind, KindLook> = {
     colour: lightingConfig.ceiling.colour,
     paint: lightPool,
   },
+  // The server core's cool light, on its racks and floor (5.7).
+  'cool-pool': {
+    tileM: 1,
+    stretch: true,
+    light: 0.35,
+    colour: lightingConfig.coolColour,
+    paint: lightPool,
+  },
 };
 
 const materials = new Map<MarkingKind, THREE.Material>();

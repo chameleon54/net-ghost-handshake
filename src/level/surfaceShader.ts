@@ -44,8 +44,6 @@ export const photoReads = {
   all: ['map, vMapUv', 'normalMap, vNormalMapUv', 'roughnessMap, vRoughnessMapUv', 'metalnessMap, vMetalnessMapUv'],
   /** A drawn material with a photo surface under it: only the photo's pictures (the drawn one does not repeat by itself). */
   surface: ['normalMap, vNormalMapUv', 'roughnessMap, vRoughnessMapUv'],
-  /** A regular pattern whose repeat is its design (riveted plates): read once, as drawn; only the slow variation. */
-  regular: [] as string[],
 };
 
 /**
@@ -55,7 +53,7 @@ export const photoReads = {
  * or concrete reads in the paint and not only in the light.
  */
 export function breakRepetition(material: THREE.MeshStandardMaterial, tileM: readonly [number, number], reads: readonly string[] = photoReads.all, detail = 0): void {
-  const uv = (reads[0] ?? 'map, vMapUv').split(', ')[1];
+  const uv = reads[0].split(', ')[1];
   material.onBeforeCompile = (shader) => {
     let fragment = shader.fragmentShader.replace('#include <common>', `#include <common>\n${helpers(tileM)}`);
     // the smallest picture level (lod 10 of a 1024 px picture) is its average, so the detail brightens and darkens round 1

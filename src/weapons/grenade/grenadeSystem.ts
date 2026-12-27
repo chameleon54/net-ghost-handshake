@@ -52,6 +52,7 @@ export class GrenadeSystem implements GrenadeHooks {
   private readonly direction = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
   private readonly spawn = new THREE.Vector3();
+  private readonly before = new THREE.Vector3();
   private readonly velocity = new THREE.Vector3();
   private readonly tilt = new THREE.Quaternion();
   private readonly chest = new THREE.Vector3();
@@ -141,7 +142,10 @@ export class GrenadeSystem implements GrenadeHooks {
       const { grenade, mesh } = slot;
       if (!grenade.active) continue;
       this.current = grenade;
+      this.before.copy(grenade.position);
+      const flying = !grenade.resting;
       grenade.update(dtSec, this.collision, this);
+      if (flying) this.events.emit('grenade:flew', { from: this.before, to: grenade.position, by: grenade.enemy ? 'enemy' : 'player' });
       this.current = null;
       mesh.visible = grenade.active;
       mesh.position.copy(grenade.position);
@@ -211,5 +215,6 @@ export class GrenadeSystem implements GrenadeHooks {
     slot.mesh.position.copy(this.spawn);
     slot.mesh.visible = true;
     this.events.emit('grenade:thrown', { position: this.spawn, velocity: this.velocity });
+    this.events.emit('grenade:flew', { from: this.eye, to: this.spawn, by: 'player' }); // glass closer than his hand
   }
 }

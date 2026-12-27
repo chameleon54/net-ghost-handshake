@@ -119,6 +119,8 @@ export type WeaponEvents = {
   /** The grenade leaves the hand (or goes off in it: nothing left). The grenade system then flies it and says `grenade:thrown`. */
   'grenade:release': { fuseLeftSec: number };
   'grenade:thrown': { position: Vector3; velocity: Vector3 };
+  /** The stretch a grenade flew this update, for the glass it goes through (5.7). The vectors are reused. */
+  'grenade:flew': { from: Vector3; to: Vector3; by: 'player' | 'enemy' };
   /** A grenade bounced off a surface at `speedMps` into it. The position vector is reused. */
   'grenade:bounced': { position: Vector3; speedMps: number };
   /** An enemy grenade's warning beep, from where it is (4.12). The position vector is reused. */

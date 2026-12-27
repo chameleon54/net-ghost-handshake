@@ -41,7 +41,7 @@ function gasCylinderStore(): Part[] {
   const bar = 0.05;
   const plate = 0.05;
   const edge = size / 2 - bar / 2;
-  const steel = labMaterial('painted-steel', '#8f979d');
+  const steel = labMaterial('clean-steel', '#8f979d');
   const frame = cageFrame(size, size, [plate + 0.7, size - bar / 2], bar);
   const bars: THREE.BufferGeometry[] = [];
   for (let along = -size / 2 + 0.125; along <= size / 2 - 0.12; along += 0.125) {
@@ -86,7 +86,7 @@ function coolantTank(): Part[] {
   const legs = 0.35;
   const body = 1.55;
   const top = legs + body;
-  const steel = labMaterial('painted-steel', '#8f979d');
+  const steel = labMaterial('clean-steel', '#8f979d');
   const cage = part(steel, ...cageFrame(width, height, [0.4, 1.4, height - 0.025], 0.05).map(metreUvs));
   const white = part(solid(palette.labWhite, 0.25, 0.35), upright(r, body, 0, legs, 0, 24), dome(r, 0.22, 0, top, 0));
   const band = part(solid('#3b6ea5', 0.2, 0.5), upright(r + 0.006, 0.12, 0, legs + 1.2, 0, 24));

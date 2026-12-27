@@ -45,41 +45,44 @@ export interface MaterialDef {
   /**
    * Made from picture files instead of drawn (5.5f, decision 301): `tex-<files>-color`, `-normal` and `-orm` (ambient
    * occlusion, roughness, metalness) in src/assets/textures/, credited in CREDITS.md. The colour picture is multiplied by
-   * `tint`. The drawn pattern stays as the stand-in where pictures cannot load (tests). `regular` (5.5g): a pattern whose
-   * repeat is its design, such as riveted plates, is not broken up (it would show doubled seams), only varied in brightness.
+   * `tint`. The drawn pattern stays as the stand-in where pictures cannot load (tests).
    */
-  files?: { name: string; tint: string; regular?: boolean };
+  files?: { name: string; tint: string };
   /**
    * A photo surface under the drawn picture (5.5g, decision 303): the bumps and roughness of `tex-<name>-normal` and
    * `-orm` (as in `files`), repeating every `tileM` metres, so a drawn panel or tile does not look flat. Left off when
-   * its pictures are not there.
+   * its pictures are not there. `bump`: how strongly it bumps, if not as strongly as usual (src/config/surfaces.ts); painted
+   * steel is smoother than a wall.
    */
-  surface?: { name: string; tileM: number };
+  surface?: { name: string; tileM: number; bump?: number };
 }
 
 export const materialDefs: readonly MaterialDef[] = [
   { name: 'lab-wall', label: 'lab wall panels', pattern: 'panels', tileM: [1.2, 1.2], base: palette.labWhite, line: palette.labSeam, surface: { name: 'paintedplaster017', tileM: 2 } },
   { name: 'floor-tiles', label: 'floor tiles', pattern: 'tiles', tileM: [0.6, 0.6], base: palette.tile, line: palette.grout, surface: { name: 'concrete046', tileM: 2.4 } },
-  { name: 'metal-floor', label: 'metal floor plates', pattern: 'plates', tileM: [2, 2], base: palette.metal, line: palette.metalLine, files: { name: 'metalplates002', tint: '#979fa5', regular: true } },
-  { name: 'metal-panel', label: 'metal panel', pattern: 'panels', tileM: [1, 1], base: palette.metal, line: palette.metalLine, surface: { name: 'paintedmetal014', tileM: 2 } },
-  // 5.5g (decision 303): PaintedPlaster017 lies under the white things, Painted Metal 014's worn paint under the metal
-  // ones; the riveted plates are MetalPlates002 itself (three rows of plates a tile: floor plates about 0.7 m, the
-  // enclosure's 1 m), tinted to the palette's metal and dark metal, lifted for the colour metalness takes away.
+  { name: 'metal-floor', label: 'metal floor plates', pattern: 'plates', tileM: [1.2, 1.2], base: '#7e8183', line: '#64676a', surface: { name: 'paintedplaster017', tileM: 2, bump: 0.25 } },
+  { name: 'metal-panel', label: 'metal panel', pattern: 'panels', tileM: [1, 1], base: '#6d7174', line: '#53575a', surface: { name: 'paintedplaster017', tileM: 2, bump: 0.25 } },
+  // 5.5g (decision 303): PaintedPlaster017 lies under the painted things; under the metal ones too since decision 328, which
+  // keeps rust to the ducts. The steel plates are drawn: the MetalPlates002 photo was black as pure metal, and lighter its
+  // bolts, 15 cm across, looked like holes.
   // ambientCG Concrete 046 is 2.4 m across; its pale, warm colour is tinted down to the lab's cool grey
   { name: 'concrete', label: 'concrete', pattern: 'plain', tileM: [2.4, 2.4], base: palette.concrete, line: palette.concreteSpeck, files: { name: 'concrete046', tint: '#a4a6bb' } },
+  // the ceiling's ribs: lighter than the slab behind them, so the grid shows although no lamp shines up at it (decision 328)
+  { name: 'pale-concrete', label: 'pale concrete (ceiling ribs)', pattern: 'plain', tileM: [2.4, 2.4], base: '#8d8f91', line: '#7f8183', files: { name: 'concrete046', tint: '#e4e0f2' } },
   { name: 'hazard', label: 'hazard stripes', pattern: 'stripes', tileM: [0.8, 0.8], base: palette.warning, line: palette.warningDark },
   { name: 'screen', label: 'screen', pattern: 'screen', tileM: [0.6, 0.4], base: palette.accentDim, line: palette.accent, glow: true },
-  { name: 'rack-front', label: 'server rack front', pattern: 'rack', tileM: [0.6, 2], base: palette.darkMetal, line: palette.metalLine, front: { rest: 'metal-panel' }, surface: { name: 'paintedmetal014', tileM: 2 } },
-  { name: 'lockers-front', label: 'lockers front', pattern: 'lockers', tileM: [0.5, 1.9], base: palette.metal, line: palette.metalLine, front: { rest: 'metal-panel' }, surface: { name: 'paintedmetal014', tileM: 2 } },
+  { name: 'rack-front', label: 'server rack front', pattern: 'rack', tileM: [0.6, 2], base: '#5a5e61', line: palette.darkMetal, front: { rest: 'metal-panel' }, surface: { name: 'paintedplaster017', tileM: 2, bump: 0.25 } },
+  { name: 'lockers-front', label: 'lockers front', pattern: 'lockers', tileM: [0.5, 1.9], base: palette.metal, line: palette.metalLine, front: { rest: 'metal-panel' }, surface: { name: 'paintedplaster017', tileM: 2, bump: 0.25 } },
   { name: 'fridge-front', label: 'fridge front', pattern: 'fridge', tileM: [0.8, 1.9], base: palette.labWhite, line: palette.labSeam, front: { rest: 'lab-wall' }, surface: { name: 'paintedplaster017', tileM: 2 } },
   { name: 'hood-front', label: 'fume hood front', pattern: 'hood', tileM: [1.5, 2.2], base: palette.labWhite, line: palette.labSeam, front: { rest: 'lab-wall' }, surface: { name: 'paintedplaster017', tileM: 2 } },
   // Decision 296: the plain equipment of the first three zones. A case tile is one case, so a big box reads as a stack.
-  { name: 'flight-case', label: 'flight cases (stacked)', pattern: 'case', tileM: [0.75, 0.85], base: palette.darkMetal, line: palette.labSeam, surface: { name: 'paintedmetal014', tileM: 2 } },
+  { name: 'flight-case', label: 'flight cases (stacked)', pattern: 'case', tileM: [0.75, 0.85], base: '#4d5154', line: palette.labSeam, surface: { name: 'paintedplaster017', tileM: 2, bump: 0.25 } },
   { name: 'sample-crate', label: 'plastic crates (stacked)', pattern: 'case', tileM: [1, 0.5], base: palette.labWhite, line: palette.metal, surface: { name: 'paintedplaster017', tileM: 2 } },
   { name: 'coolant-tank', label: 'tank in a steel cage', pattern: 'cage', tileM: [0.7, 0.6], base: palette.labWhite, line: palette.metal, surface: { name: 'paintedplaster017', tileM: 2 } },
-  { name: 'gas-cage', label: 'gas cylinders behind bars', pattern: 'cylinders', tileM: [0.5, 1.5], base: palette.darkMetal, line: palette.metal, surface: { name: 'paintedmetal014', tileM: 2 } },
-  { name: 'painted-steel', label: 'painted steel (worn)', pattern: 'plain', tileM: [2, 2], base: palette.metal, line: palette.metalLine, files: { name: 'paintedmetal014', tint: '#ffffff' } },
-  { name: 'steel-plates', label: 'riveted steel plates', pattern: 'plates', tileM: [3, 3], base: palette.darkMetal, line: palette.metalLine, files: { name: 'metalplates002', tint: '#919aa2', regular: true } },
+  { name: 'gas-cage', label: 'gas cylinders behind bars', pattern: 'cylinders', tileM: [0.5, 1.5], base: palette.darkMetal, line: palette.metal, surface: { name: 'paintedplaster017', tileM: 2, bump: 0.25 } },
+  { name: 'painted-steel', label: 'painted steel (worn, for ducts)', pattern: 'plain', tileM: [2, 2], base: palette.metal, line: palette.metalLine, files: { name: 'paintedmetal014', tint: '#c4d0dc' } },
+  { name: 'clean-steel', label: 'painted steel (clean)', pattern: 'plain', tileM: [2, 2], base: '#5a5e61', line: '#53575a', surface: { name: 'paintedplaster017', tileM: 2, bump: 0.25 } },
+  { name: 'steel-plates', label: 'riveted steel plates', pattern: 'plates', tileM: [1.5, 1.5], base: '#898c8f', line: '#6a6d70', surface: { name: 'paintedplaster017', tileM: 2, bump: 0.25 } },
 ];
 
 export const materialNames: readonly string[] = materialDefs.map((def) => def.name);

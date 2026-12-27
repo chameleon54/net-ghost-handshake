@@ -7,7 +7,7 @@ import type { Navigation } from './navigation';
 
 // Turns shots and blasts into broken glass (5.4, piece by piece since 5.6C; level.md "Breakable glass"). Every bullet, Rook's
 // or an enemy's, that flies through standing glass knocks pieces out (`shot:landed` carries the line it flew); a grenade
-// blast shatters every sheet in its radius. When a hole is wide enough to walk through, or a sheet is gone, the walking
+// blast shatters every sheet in its radius, and a grenade in flight smashes the sheet it meets and flies on (5.7, decision 329). When a hole is wide enough to walk through, or a sheet is gone, the walking
 // collision and the navigation mesh follow, and `glass:cracked` or `glass:broken` tells the effects, the sound and the noise.
 // shortcut: the line counted is from the muzzle (a shot from Rook's gun), not his eye, so a pane brushed at a grazing angle
 // right beside the gun may count or miss by a hair; fine for glass.
@@ -26,6 +26,13 @@ export class GlassSystem {
       for (const pane of glass.panes) {
         const at = glass.crossing(pane, muzzle, end, this.point);
         if (at) this.tell(pane, glass.hit(pane, at), shooter);
+      }
+    });
+    events.on('grenade:flew', ({ from, to, by }) => {
+      for (const pane of glass.panes) {
+        if (!glass.crossing(pane, from, to, this.point)) continue;
+        this.direction.subVectors(to, from).normalize();
+        this.tell(pane, glass.shatter(pane), by);
       }
     });
     events.on('grenade:exploded', ({ position, radiusM }) => {

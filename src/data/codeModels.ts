@@ -70,6 +70,8 @@ export const shapeDefs: readonly { name: string; label: string }[] = [
   { name: 'cable-tray', label: 'cable tray, 3 m' },
   { name: 'door-frame', label: 'heavy door frame (2 m by 2.5 m doorway)' },
   { name: 'wall-fin', label: 'concrete wall fin' },
+  { name: 'light-well', label: 'light well: a deep frame with a large soft panel (takes one 6 m ceiling square)' },
+  { name: 'cool-strip', label: 'cool light bar, 2.8 m (glows only; add a cool pool marking)' },
   // Light fittings (5.6, decision 307): a work lamp carries a real light, so moving one in the editor moves its light.
   { name: 'work-lamp', label: 'warm work lamp, hanging (a real light, casts shadows)' },
   // Real lights cost on integrated graphics (decision 307): this one only glows; paint a `light-pool` marking under it.
@@ -93,6 +95,11 @@ export const architectureSizeM = {
   cofferSpacingM: 2,
   cofferRibM: 0.3,
   cofferRibDepthM: 0.5,
+  /** The light well over the test rig (5.7): its frame's outer width, how far that hangs under the ribs, and how deep in it the panel sits. */
+  wellM: 4.4,
+  wellDropM: 0.8,
+  wellPanelUpM: 0.55,
+  coolStripM: 2.8,
   trussLengthM: 6,
   trussHeightM: 0.9,
   lightLengthM: 1.5,
@@ -163,7 +170,7 @@ export function codeModelLabel(name: string): string {
 
 /**
  * Markings (5.5d, the level's `markings` list): hazard tape round equipment, walkway lines, keep-clear boxes; since 5.5f
- * (decision 300) also paint on walls (a dark band, skirting) and grime (stains, leak streaks under pipes, scuffs, dust).
+ * (decision 300) also paint on walls (a dark band, skirting) and grime (stains, leak streaks under pipes, scuffs, dust), and pools of light.
  */
-export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear', 'wall-band', 'skirting', 'stain', 'leak', 'scuff', 'dust', 'light-pool', 'strip-pool'] as const;
+export const markingKinds = ['hazard-tape', 'walkway', 'keep-clear', 'wall-band', 'skirting', 'stain', 'leak', 'scuff', 'dust', 'light-pool', 'strip-pool', 'cool-pool'] as const;
 export type MarkingKind = (typeof markingKinds)[number];

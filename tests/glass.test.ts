@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'vitest';
-import { InstancedMesh, Matrix4, Raycaster, Scene, Triangle, Vector3, type Mesh } from 'three';
+import { InstancedMesh, Matrix4, Object3D, PerspectiveCamera, Raycaster, Scene, Triangle, Vector3, type Mesh } from 'three';
 import { GlassFx } from '../src/fx/glassFx';
 import { EventBus } from '../src/core/events';
 import type { RoomBox, RoomLayout } from '../src/data/greyboxRoom';
@@ -14,6 +14,8 @@ import { Navigation } from '../src/level/navigation';
 import { Player } from '../src/player/player';
 import { NoiseReporter } from '../src/stealth/noiseReporter';
 import type { WeaponEvents } from '../src/weapons/events';
+import { grenadeConfig } from '../src/config/grenade';
+import { GrenadeSystem } from '../src/weapons/grenade/grenadeSystem';
 
 // A 20 m by 20 m room cut in two by a wall along z = 0, with a 6 m gap in the middle filled by a floor-standing pane (index 2)
 // and a raised pane (index 3) floating over the north half, like a parapet.
@@ -155,6 +157,59 @@ describe('glass panes', () => {
     system.reset();
     expect(level.glass.panes.every((pane) => !pane.broken && pane.blocks[0] === pane.box)).toBe(true);
     expect(level.collision.overlapsCapsule(new Vector3(-1.5, 0, 0), 0.3, 1.8, 0.01)).toBe(true);
+  });
+});
+
+describe('a grenade against glass (5.7)', () => {
+  /** Rook stands `zM` south of the glass wall looking north through the first sheet; a grenade of his or an enemy's flies at it. */
+  function throwing(zM: number) {
+    const { level, events } = setup();
+    new GlassSystem(events, level, Navigation.unavailable());
+    const camera = new PerspectiveCamera();
+    camera.position.set(-1.5, 1.2, zM);
+    const nobody = { chest: (out: Vector3) => out.set(0, 0, 50), vulnerable: () => false, hurt: () => {} };
+    const grenades = new GrenadeSystem(new Scene(), events, level.collision, camera, [], nobody, () => new Object3D());
+    const broken: string[] = [];
+    const heard: string[] = [];
+    events.on('glass:broken', ({ pane, by }) => broken.push(`${pane.id} ${by}`));
+    new NoiseReporter(events, () => new Vector3());
+    events.on('noise:made', ({ kind }) => heard.push(kind));
+    const fly = (seconds: number) => {
+      for (let i = 0; i < Math.round(seconds * 60); i++) grenades.update(1 / 60);
+    };
+    return { level, events, grenades, broken, heard, fly };
+  }
+
+  test("Rook's smashes the whole sheet, is heard, and lands beyond at full speed", () => {
+    const { grenades, events, broken, heard, fly } = throwing(3);
+    events.emit('grenade:release', { fuseLeftSec: grenadeConfig.fuseSec });
+    fly(0.4);
+    expect(broken).toEqual([`${floorPane} player`]);
+    expect(heard.some((kind) => kind.startsWith('glass'))).toBe(true);
+    expect(grenades.livePositions()[0].z).toBeCloseTo(3 - 0.4 - grenadeConfig.throwSpeedMps * Math.cos(grenadeConfig.throwUpRad) * 0.4, 1); // as if no glass were there
+  });
+
+  test('glass closer than his hand breaks as well', () => {
+    const { events, broken } = throwing(0.35);
+    events.emit('grenade:release', { fuseLeftSec: grenadeConfig.fuseSec });
+    expect(broken).toEqual([`${floorPane} player`]);
+  });
+
+  test("an enemy's smashes it too, but its noise is not Rook's; through the hole the next one touches nothing", () => {
+    const { grenades, broken, heard, fly } = throwing(3);
+    grenades.throwEnemyGrenade(new Vector3(-1.5, 1.5, -3), new Vector3(0, 2, 12));
+    fly(0.5);
+    grenades.throwEnemyGrenade(new Vector3(-1.5, 1.5, -3), new Vector3(0, 2, 12));
+    fly(0.5);
+    expect(broken).toEqual([`${floorPane} enemy`]);
+    expect(heard.filter((kind) => kind.startsWith('glass'))).toEqual([]);
+  });
+
+  test('one that flies over the glass leaves it whole', () => {
+    const { grenades, broken, fly } = throwing(3);
+    grenades.throwEnemyGrenade(new Vector3(-1.5, 2.6, -3), new Vector3(0, 6, 8));
+    fly(0.6);
+    expect(broken).toEqual([]);
   });
 });
 

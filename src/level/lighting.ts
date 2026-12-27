@@ -5,8 +5,8 @@ import type { LevelDressing } from './levelData';
 import { dressingMatrix } from './modelFit';
 import type { LoadedModel } from './models';
 
-// The chamber's lighting (5.6, decision 307; warmer, with the ceiling's light and moving shadows since decision 313):
-// - a dim warm light from everywhere;
+// The chamber's lighting (5.6, decision 307; the ceiling's light and moving shadows since decision 313, nearly neutral since 328):
+// - a dim light from everywhere;
 // - one light for all the ceiling fittings, through a mask with a pool under each, read from the level's decoration;
 // - the lights of the work lamps placed as decoration, so moving a lamp in the editor moves its light (the red emergency
 //   lights carry none: their glow is painted, src/life/architecture.ts);
@@ -15,6 +15,22 @@ import type { LoadedModel } from './models';
 //   costs nothing;
 // - a faint haze.
 // The number of lights never changes while playing: adding or removing one makes three rebuild every material.
+
+/**
+ * Outside a masked light's reach three.js gives its full light, without the mask: everything above the ceiling light's
+ * `belowM` was about 7 times too bright (bright patches between the ceiling's ribs, a hard line on the walls). Here it
+ * gives none, and fades in over the first `fadeM` below. Only the ceiling's light has a mask.
+ */
+function fadeMaskedLight(): void {
+  const { belowM, fadeM } = config.ceiling;
+  const chunks = THREE.ShaderChunk as Record<string, string>;
+  const three = 'inSpotLightMap ? directLight.color * spotColor.rgb : directLight.color;';
+  if (!chunks.lights_fragment_begin.includes(three)) throw new Error('three.js changed how it masks a light: see fadeMaskedLight');
+  // the light looks straight down from very high, so its depth (0 at `belowM`, 1 a metre under the floor) is a height
+  const share = (fadeM / (belowM + 1)).toFixed(5);
+  chunks.lights_fragment_begin = chunks.lights_fragment_begin.replace(three, `inSpotLightMap ? directLight.color * spotColor.rgb * smoothstep( 0.0, ${share}, spotLightCoord.z ) : vec3( 0.0 );`);
+}
+fadeMaskedLight(); // before any material is built
 
 /** Where the level's work lamps put their lights, in world metres. */
 export function placedLights(dressing: readonly LevelDressing[], models: ReadonlyMap<string, LoadedModel>): THREE.Vector3[] {
@@ -78,10 +94,10 @@ function ceilingMask(pools: readonly LightPool[], flickersOn: boolean): THREE.Ca
   return mask;
 }
 
-/** Whether a level mesh casts shadows: not see-through glass, a glow or a lamp itself. */
+/** Whether a level mesh casts shadows: not see-through glass, a glow, a lamp or a ceiling fitting (they are the light). */
 export function castsShadow(mesh: THREE.Mesh, models: ReadonlyMap<string, LoadedModel>): boolean {
   const name = mesh.userData.model as string | undefined;
-  if (name && models.get(name)?.lightAt) return false;
+  if (name && (models.get(name)?.lightAt || config.ceiling.poolsM[name])) return false;
   return [mesh.material].flat().every((material) => !material.transparent && !(material instanceof THREE.MeshBasicMaterial));
 }
 
@@ -112,7 +128,7 @@ export class Lighting {
       if (!mesh.isMesh) return;
       mesh.receiveShadow = true;
       mesh.castShadow = castsShadow(mesh, models);
-      if (config.ceiling.poolsM[mesh.userData.model as string]) {
+      if (config.ceiling.poolsM[mesh.userData.model as string] && mesh.userData.model !== 'code:light-well') { // its panel is large enough as it is
         for (const material of [mesh.material].flat()) if (material instanceof THREE.MeshBasicMaterial) this.strips.add(material);
       }
     });
@@ -172,10 +188,10 @@ export class Lighting {
 
   /**
    * The ceiling fittings' light: from far above and a little to the side, through the mask, not fading with distance. It
-   * looks straight down, so `shadowsBelowM` cuts at one height everywhere, and its view is only the window over the room.
+   * looks straight down, so `belowM` cuts at one height everywhere, and its view is only the window over the room.
    */
   private ceilingLight(): THREE.SpotLight {
-    const { colour, strength, heightM, reachM, leanX, leanZ, shadowsBelowM, shadowMapPx, shadowSoftnessPx, shadowBias } = config.ceiling;
+    const { colour, strength, heightM, reachM, leanX, leanZ, belowM, shadowMapPx, shadowSoftnessPx, shadowBias } = config.ceiling;
     const [asideX, asideZ] = [leanX * heightM, leanZ * heightM];
     const coneM = Math.hypot(asideX + reachM, asideZ + reachM); // its circle on the floor takes in the whole window
     const light = new THREE.SpotLight(colour, strength, 0, Math.atan(coneM / heightM), 0, 0);
@@ -186,7 +202,7 @@ export class Lighting {
     light.shadow.radius = shadowSoftnessPx;
     light.shadow.bias = shadowBias;
     light.shadow.normalBias = config.shadowNormalBias;
-    light.shadow.camera.near = heightM - shadowsBelowM;
+    light.shadow.camera.near = heightM - belowM;
     light.shadow.camera.far = heightM + 1;
     return light;
   }

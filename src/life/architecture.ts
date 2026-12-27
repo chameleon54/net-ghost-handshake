@@ -78,7 +78,43 @@ function ceilingCoffers(): Part[] {
     pieces.push(metreUvs(box(size, depth, w, 0, depth / 2, at))); // along x
     pieces.push(metreUvs(box(w, depth, size, at, depth / 2, 0))); // along z
   }
-  return [part(labMaterial('concrete', palette.concrete), ...pieces)];
+  return [part(labMaterial('pale-concrete', palette.concrete), ...pieces)];
+}
+
+/**
+ * The light well over the test rig (5.7): in place of one coffered square, a flat soffit level with the ribs' undersides
+ * and, hanging from it, a deep frame round one large soft panel in nine fields. Its base is the frame's underside. The
+ * panel is unlit and only just white; its light on the floor is a pool in the ceiling's mask (src/config/lighting.ts).
+ */
+function lightWell(): Part[] {
+  const { cofferM: square, wellM: well, wellDropM: drop, wellPanelUpM: up } = architectureSizeM;
+  const wall = 0.12;
+  const inside = well - wall * 2;
+  const ring = (outer: number, inner: number, h: number, y: number) => {
+    const w = (outer - inner) / 2;
+    const at = (inner + w) / 2;
+    return [box(outer, h, w, 0, y, -at), box(outer, h, w, 0, y, at), box(w, h, inner, -at, y, 0), box(w, h, inner, at, y, 0)];
+  };
+  const soffit = part(labMaterial('pale-concrete', palette.concrete), ...ring(square, well, 0.06, drop + 0.03).map(metreUvs));
+  const frame = part(labMaterial('clean-steel', palette.metal), ...ring(well, inside, drop + 0.06, (drop + 0.06) / 2).map(metreUvs));
+  const third = inside / 3;
+  const bars = part(solid(palette.darkMetal, 0.3), ...[-third / 2, third / 2].flatMap((at) => [box(inside, 0.08, 0.06, 0, up - 0.04, at), box(0.06, 0.08, inside, at, up - 0.04, 0)]));
+  const share = lightingConfig.wellBrightness / lightingConfig.glowBrightness;
+  const dimmed = (by: number) => {
+    const material = glow(0xfff4e6, 'steady');
+    material.color.multiplyScalar(share * by);
+    material.userData.colour = material.color.clone();
+    return material;
+  };
+  const panel = part(dimmed(1), box(inside, 0.03, inside, 0, up + 0.015, 0));
+  const lit = part(dimmed(0.35), ...ring(inside, inside - 0.02, up, up / 2)); // the frame's inner faces, lit by the panel
+  return [soffit, frame, bars, panel, lit];
+}
+
+/** A cool light bar along x for the tops of the server racks (5.7): a dark housing with a glowing underside, which is its base. */
+function coolStrip(): Part[] {
+  const length = architectureSizeM.coolStripM;
+  return [part(glow(lightingConfig.coolColour, 'steady'), box(length, 0.02, 0.05, 0, 0.01, 0)), part(solid(palette.darkMetal, 0.4), box(length + 0.04, 0.05, 0.08, 0, 0.045, 0))];
 }
 
 /** A 6 m steel truss along x (top and bottom chords, a zigzag of diagonals, posts at the ends), hung under the ceiling. */
@@ -99,7 +135,7 @@ function truss(): Part[] {
     const midX = -inner / 2 + bayM * (i + 0.5);
     pieces.push(box(barLength, bar, bar, 0, 0, 0).rotateZ(i % 2 === 0 ? slant : -slant).translate(midX, height / 2, 0));
   }
-  return [part(labMaterial('painted-steel', palette.darkMetal), ...pieces.map(metreUvs))];
+  return [part(labMaterial('clean-steel', palette.metal), ...pieces.map(metreUvs))];
 }
 
 /** A hanging fluorescent fitting: a housing with a glowing diffuser under it, on two wires `dropM` long. Its base is the diffuser. */
@@ -108,7 +144,7 @@ function pendantLight(blink: Blink): Part[] {
   const housingH = 0.1;
   const diffuserH = 0.03;
   const housing = part(solid(palette.labWhite, 0.3, 0.5), box(length, housingH, 0.24, 0, diffuserH + housingH / 2, 0));
-  const diffuser = part(glow(0xffeacb, blink), box(length - 0.08, diffuserH, 0.18, 0, diffuserH / 2, 0));
+  const diffuser = part(glow(0xfff1de, blink), box(length - 0.08, diffuserH, 0.18, 0, diffuserH / 2, 0));
   const wireTop = diffuserH + housingH;
   const wires = part(solid(palette.darkMetal, 0.5), box(0.008, drop, 0.008, -length * 0.35, wireTop + drop / 2, 0), box(0.008, drop, 0.008, length * 0.35, wireTop + drop / 2, 0));
   return [housing, diffuser, wires];
@@ -229,6 +265,10 @@ export function architectureParts(name: string): Part[] | null {
   switch (name) {
     case 'ceiling-coffers':
       return ceilingCoffers();
+    case 'light-well':
+      return lightWell();
+    case 'cool-strip':
+      return coolStrip();
     case 'truss':
       return truss();
     case 'pendant-light':

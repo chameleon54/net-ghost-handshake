@@ -58,7 +58,7 @@ function addSurface(material: THREE.MeshStandardMaterial, surface: NonNullable<M
   const [normalMap, roughnessMap] = [normal.clone(), orm.clone()];
   for (const texture of [normalMap, roughnessMap]) texture.repeat.set(1 / surface.tileM, 1 / surface.tileM);
   Object.assign(material, { normalMap, roughnessMap, roughness: 1 });
-  material.normalScale.setScalar(surfaceConfig.surfaceBumpScale);
+  material.normalScale.setScalar(surface.bump ?? surfaceConfig.surfaceBumpScale);
   breakRepetition(material, [surface.tileM, surface.tileM], photoReads.surface, surfaceConfig.surfaceDetailAmount);
 }
 
@@ -74,7 +74,7 @@ function fileMaterial(def: MaterialDef, files: NonNullable<MaterialDef['files']>
   for (const texture of [map, normalMap, orm]) texture.repeat.set(1 / def.tileM[0], 1 / def.tileM[1]);
   const material = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, color: files.tint });
   material.name = def.name;
-  breakRepetition(material, def.tileM, files.regular ? photoReads.regular : photoReads.all);
+  breakRepetition(material, def.tileM);
   return material;
 }
 

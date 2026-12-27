@@ -7,6 +7,8 @@ import { Navigation } from '../src/level/navigation';
 import { CoverPoints, levelCover, type CoverPoint } from '../src/level/cover';
 import { Input } from '../src/core/input';
 import { Player } from '../src/player/player';
+import { LedgeProbe } from '../src/player/mantle';
+import { fallDamage } from '../src/player/fall';
 import { EventBus } from '../src/core/events';
 import { StandInEnemy, type StandInShot } from '../src/enemies/standInEnemy';
 import { StandInWorld } from '../src/enemies/standInWorld';
@@ -16,6 +18,7 @@ import { aggressionConfig } from '../src/config/aggression';
 import { aggressionSetting } from '../src/config/aggression';
 import { loopConfig } from '../src/config/loop';
 import { grenadeConfig } from '../src/config/grenade';
+import { playerConfigDefaults } from '../src/config/player';
 import { standInConfig } from '../src/config/standInEnemy';
 import type { WeaponEvents } from '../src/weapons/events';
 
@@ -64,7 +67,7 @@ describe('the central chamber (5.3)', () => {
     expect(chamberLevel.name).toBe('chamber');
     expect(chamberLevel.arrivals).toHaveLength(4);
     expect(chamberLevel.spawns).toHaveLength(8);
-    expect(chamberLevel.boxes.filter((b) => b.glass)).toHaveLength(4); // the splash screen and the core's three faces (5.4)
+    expect(chamberLevel.boxes.filter((b) => b.glass)).toHaveLength(23); // the splash screen, the core's three faces (5.4) and the ring's 19 windows (5.7)
   });
 
   it('routes from every alcove to the middle, the laptop bench, the stairs and every other alcove', () => {
@@ -305,6 +308,132 @@ describe('a squad in the chamber (5.3)', () => {
     expect(enemies.every((e) => e.awake)).toBe(true);
     expect(enemies.filter((e) => e.cover !== null).length).toBeGreaterThanOrEqual(3);
     expect(shots.length).toBeGreaterThan(0);
+  });
+});
+
+describe('the structure (5.7 part B)', () => {
+  const named = (start: string) => chamberLevel.boxes.filter((box) => box.id.startsWith(start));
+
+  it('the server core has glass too high to climb, open above, and stays open to both catwalks', () => {
+    const panes = named('core-glass-');
+    expect(panes).toHaveLength(3);
+    for (const pane of panes) expect(pane.heightM).toBeGreaterThan(playerConfigDefaults.climbMaxHeightM);
+    const eye = new Vector3(4, upM + 1.6, -8);
+    expect(level.collision.rayDistance(eye, new Vector3(0, 1, 0), 10)).toBeCloseTo(9 - upM - 1.6, 1); // the hall's ceiling, not a roof
+    // the way in from each catwalk (the east one is narrower: the maintenance cupboard stands in it)
+    for (const [x, way] of [[-3, 1], [11, -1]]) expect(level.collision.rayDistance(new Vector3(x, upM + 1, -10.4), new Vector3(way, 0, 0), 2)).toBeGreaterThanOrEqual(2);
+  });
+
+  it('a frame post stands at every joint of the core’s glass, and the window bays are at most one sheet (4 m) wide', () => {
+    const joints = level.glass.panes.filter((pane) => pane.id.startsWith('core-glass-s')).slice(1).map((pane) => pane.bounds.min.x);
+    for (const x of joints) expect(named('core-post-').some((post) => Math.abs(post.xM - x) < post.widthM / 2)).toBe(true);
+    for (const side of ['w', 'e', 's']) {
+      const at = named(`ring-${side}-post-`).map((post) => (side === 's' ? post.xM : post.zM));
+      at.slice(1).forEach((spot, i) => expect(spot - at[i]).toBeLessThanOrEqual(4 + 1e-6));
+    }
+  });
+
+  it('gives the enemies no new cover, and takes only the two spots behind the ends of the parapets, where posts stand now', () => {
+    const without = { ...chamberLevel, boxes: chamberLevel.boxes.filter((box) => !['ring windows', 'wall fins', 'server core frame'].includes(box.group ?? '')) };
+    expect(chamberLevel.boxes.length - without.boxes.length).toBeGreaterThan(40);
+    const now = levelCover(chamberLevel);
+    const before = levelCover(without);
+    expect(now.filter((spot) => !before.some((b) => b.xM === spot.xM && b.zM === spot.zM && b.facingYawRad === spot.facingYawRad))).toEqual([]);
+    const lost = before.filter((spot) => !now.some((b) => b.xM === spot.xM && b.zM === spot.zM && b.facingYawRad === spot.facingYawRad));
+    expect(lost.map(({ zM, yM }) => [zM, yM])).toEqual([[-10.05, upM], [-10.05, upM]]);
+  });
+});
+
+describe("the glass in the ring's windows (5.7 part C)", () => {
+  // Its own copy of the room, because its glass gets broken.
+  const room = buildGreybox(chamberLevel.boxes, levelLayout(chamberLevel));
+  const windows = room.glass.panes.filter((pane) => pane.id.startsWith('ring-'));
+  const setBroken = (broken: boolean) => {
+    if (broken) for (const pane of windows) room.glass.shatter(pane);
+    else room.glass.reset();
+    room.collision.setGlass(room.glassGeometry());
+  };
+  /** In the ring in front of a window, `asideM` along it from its middle, turned `turnRad` from facing the hall. */
+  const inFront = ({ box }: (typeof windows)[number], asideM = 0, turnRad = 0) => {
+    const south = box.zM > 12;
+    const side = Math.sign(box.xM); // west -1, east 1
+    return south
+      ? { xM: box.xM + asideM, zM: box.zM + 0.55, yawRad: turnRad } // facing north
+      : { xM: box.xM + side * 0.55, zM: box.zM + asideM, yawRad: (side * Math.PI) / 2 + turnRad };
+  };
+  const press = (start: { xM: number; zM: number; yawRad: number }, seconds: number, y = upM) => {
+    const input = new Input();
+    input.enabled = true;
+    const player = new Player(room.collision, start);
+    player.position.y = y;
+    const landings: number[] = [];
+    player.onLanded = (speedMps) => landings.push(speedMps);
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      if (i === 10) input.keyDown('Space');
+      if (i === 13) input.keyUp('Space');
+      player.fixedUpdate(1 / 60, input);
+    }
+    return { player, landings };
+  };
+
+  it('every bay has one pane, and each is a single sheet', () => {
+    expect(windows).toHaveLength(19);
+  });
+
+  it('nobody can vault, climb or walk through whole glass, wherever he stands and however he turns', () => {
+    setBroken(false);
+    const ledges = new LedgeProbe(room.collision);
+    for (const pane of windows) {
+      for (const aside of [-1.6, -0.8, 0, 0.8, 1.6]) {
+        for (const turn of [-0.9, -0.4, 0, 0.4, 0.9]) {
+          const { xM, zM, yawRad } = inFront(pane, aside, turn);
+          expect(ledges.probe(new Vector3(xM, upM, zM), yawRad, playerConfigDefaults.heightM), `${pane.id} ${aside} ${turn}`).toBeNull();
+        }
+      }
+    }
+    const { player } = press(inFront(windows[2]), 1);
+    expect(player.position.y).toBeCloseTo(upM, 1);
+  });
+
+  it('a broken window lets him vault out: he falls into the hall, hurt but alive, and ends up standing free', () => {
+    setBroken(true);
+    for (const pane of windows) {
+      const { player, landings } = press(inFront(pane), 3);
+      expect(Math.abs(player.position.x), pane.id).toBeLessThan(15);
+      expect(player.position.z, pane.id).toBeLessThan(12);
+      expect(player.position.y, pane.id).toBeLessThan(upM - 0.5);
+      expect(player.grounded, pane.id).toBe(true);
+      expect(room.collision.overlapsCapsule(player.position, playerConfigDefaults.capsuleRadiusM, playerConfigDefaults.heightM, 0.02), pane.id).toBe(false);
+      expect(landings.reduce((sum, speed) => sum + fallDamage(speed), 0), pane.id).toBeLessThan(50);
+    }
+    const { landings } = press(inFront(windows.find((pane) => pane.id === 'ring-s-glass-3')!), 3);
+    expect(fallDamage(Math.max(...landings))).toBeCloseTo(41, -1); // straight to the floor
+    setBroken(false);
+  });
+
+  it('a hole just wide enough is a way through, and a post still is not', () => {
+    setBroken(false);
+    const ledges = new LedgeProbe(room.collision);
+    const pane = windows.find(({ id }) => id === 'ring-s-glass-4')!;
+    const at = inFront(pane);
+    const probe = () => ledges.probe(new Vector3(at.xM, upM, at.zM), at.yawRad, playerConfigDefaults.heightM);
+    for (let i = 0; probe() === null && i < 40; i++) {
+      const strip = pane.pieces.length === 0 ? [{ seed: { u: pane.box.widthM / 2, v: 1 } }] : pane.standing.filter((piece) => Math.abs(piece.seed.u - pane.box.widthM / 2) < 0.6);
+      room.glass.hit(pane, (strip[0] ?? pane.standing[0]).seed);
+      room.collision.setGlass(room.glassGeometry());
+    }
+    expect(probe()?.over).toBeTruthy();
+    setBroken(true);
+    const post = chamberLevel.boxes.find((box) => box.id === 'ring-s-post-4')!;
+    expect(ledges.probe(new Vector3(post.xM, upM, post.zM + 0.55), 0, playerConfigDefaults.heightM)).toBeNull();
+    setBroken(false);
+  });
+
+  it("the catwalk's parapet can be vaulted into the hall too", () => {
+    const { player, landings } = press({ xM: -6, zM: -10.6, yawRad: Math.PI }, 3); // facing south
+    expect(player.position.z).toBeGreaterThan(-10);
+    expect(player.position.y).toBeLessThan(upM - 0.5);
+    expect(landings.length).toBeGreaterThan(0);
   });
 });
 

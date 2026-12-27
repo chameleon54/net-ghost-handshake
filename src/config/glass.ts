@@ -18,6 +18,8 @@ export const glassConfig = {
   enemyHitsLandThroughGlass: true,
   /** How thick glass is drawn. What blocks walking is the pane's own box, whatever its thickness. */
   drawnThicknessM: 0.02,
+  /** How much of its colour glass lays over what is behind it. 0.35 made a room behind large panes teal (5.7). */
+  drawnOpacity: 0.18,
   /** How many pieces a pane is cut into at its first hit: so many per square metre, within these limits (5.6B). */
   pieces: { min: 30, max: 80, perM2: 12 },
   /** How far round the bullet pieces fall out, for a sheet's first hit, then each later one (the last entry goes for all after it). */
