@@ -72,13 +72,15 @@ export interface LedgeInView {
   /** Since the move began, and until it ends. */
   sec: number;
   leftSec: number;
+  /** He turned away from it: the hand stays off for the rest of the move. */
+  letGo: boolean;
 }
 
 /**
  * Puts a hold on a ledge into the weapon's view. That view is narrower than the player's (`viewFovDeg` is its angle), so a place is
- * moved toward the middle to be at the same spot on the screen.
+ * moved toward the middle to be at the same spot on the screen. Null once he has turned away from the ledge.
  */
-export function ledgeInView({ at, forward, kind, sec, leftSec }: LedgeHold, camera: THREE.PerspectiveCamera, viewFovDeg: number, out: LedgeInView): LedgeInView {
+export function ledgeInView({ at, forward, kind, sec, leftSec }: LedgeHold, camera: THREE.PerspectiveCamera, viewFovDeg: number, out: LedgeInView): LedgeInView | null {
   camera.updateMatrixWorld();
   camera.worldToLocal(out.at.set(at.x, at.y + ledgeHand.liftM, at.z));
   const narrower = Math.tan(THREE.MathUtils.degToRad(viewFovDeg / 2)) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -87,7 +89,11 @@ export function ledgeInView({ at, forward, kind, sec, leftSec }: LedgeHold, came
   camera.getWorldQuaternion(turn).invert();
   out.forward.set(forward.x, 0, forward.z).applyQuaternion(turn);
   out.up.set(0, 1, 0).applyQuaternion(turn);
-  return Object.assign(out, { kind, sec, leftSec });
+  const turnedRad = Math.atan2(Math.abs(out.forward.x), out.forward.y * out.up.z - out.forward.z * out.up.y); // left or right, however far up or down he looks
+  const letsGo = turnedRad > THREE.MathUtils.degToRad(ledgeHand.letGoTurnDeg) || -out.up.z > Math.sin(THREE.MathUtils.degToRad(ledgeHand.letGoUpDeg));
+  const letGo = letsGo || (out.letGo && sec >= out.sec); // a smaller time is a new move
+  Object.assign(out, { kind, sec, leftSec, letGo });
+  return letGo ? null : out;
 }
 
 /** On the line from the eyes to `at`, but within the arm's reach and, until he is past it, in the picture. `sec`: since the move began. */

@@ -115,6 +115,9 @@ export const ledgeHand = {
   pushedPastSec: 0.2,
   sinkSec: 0.16,
   sunkSlope: -0.95,
+  /** Turned further than this from the way he goes, or looking up further, his wrist would twist: the hand lets go. */
+  letGoTurnDeg: 45,
+  letGoUpDeg: 30,
   /** The palm is this far above what it lies on. */
   liftM: 0.02,
 } as const;

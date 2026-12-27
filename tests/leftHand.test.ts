@@ -38,7 +38,7 @@ describe('the path of the hand', () => {
 });
 
 describe('the edge of a ledge as the hand sees it', () => {
-  const nothing = (): LedgeInView => ({ at: new THREE.Vector3(), forward: new THREE.Vector3(), up: new THREE.Vector3(), kind: 'vault', sec: 0, leftSec: 0 });
+  const nothing = (): LedgeInView => ({ at: new THREE.Vector3(), forward: new THREE.Vector3(), up: new THREE.Vector3(), kind: 'vault', sec: 0, leftSec: 0, letGo: false });
   const camera = new THREE.PerspectiveCamera(90, 16 / 9);
   camera.position.set(3, 1.6, 2);
   camera.rotation.set(-0.5, 0.4, 0, 'YXZ');
@@ -46,13 +46,28 @@ describe('the edge of a ledge as the hand sees it', () => {
   const [forward, at] = [{ x: 0, z: -1 }, { x: 2.7, y: 1.1, z: 1.1 }];
 
   it("within reach and in the picture, the hand is at the edge's own place on the screen, though the weapon's view is narrower", () => {
-    const seen = ledgeInView({ at, forward, kind: 'climb', sec: 0, leftSec: 1 }, camera, weaponCamera.fov, nothing());
+    const seen = ledgeInView({ at, forward, kind: 'climb', sec: 0, leftSec: 1 }, camera, weaponCamera.fov, nothing())!;
     const real = new THREE.Vector3(at.x, at.y + ledgeHand.liftM, at.z).project(camera);
     const hand = withinReach(seen.at, 0);
     expect(hand.length()).toBeLessThanOrEqual(ledgeHand.farthestM + 1e-9);
     hand.project(weaponCamera);
     expect(hand.x).toBeCloseTo(real.x);
     expect(hand.y).toBeCloseTo(real.y);
+  });
+
+  it('he turns away or looks up: the hand lets go, and stays off until the next move; looking down it holds on', () => {
+    const out = nothing();
+    const holds = (turnDeg: number, upDeg: number, sec: number) => {
+      const eyes = new THREE.PerspectiveCamera(90, 16 / 9);
+      eyes.rotation.set(THREE.MathUtils.degToRad(upDeg), THREE.MathUtils.degToRad(turnDeg), 0, 'YXZ');
+      return ledgeInView({ at, forward, kind: 'climb', sec, leftSec: 1 - sec }, eyes, weaponCamera.fov, out) !== null;
+    };
+    expect([holds(0, 0, 0), holds(30, -85, 0.1), holds(-40, 20, 0.2)]).toEqual([true, true, true]);
+    for (const [turnDeg, upDeg] of [[60, 0], [-60, -85], [180, 0], [0, 40]]) {
+      expect(holds(turnDeg, upDeg, 0.3), `${turnDeg}, ${upDeg}`).toBe(false);
+      expect(holds(0, 0, 0.4)).toBe(false);
+      expect(holds(0, 0, 0)).toBe(true);
+    }
   });
 
   it('an edge under the picture, or behind him: the hand is at the rim first, and out of the picture once he is past', () => {
@@ -117,7 +132,7 @@ describe('the left hand by itself', async () => {
     };
     for (let sec = 0; sec < (offSec ?? lengthSec); sec += dtSec) {
       const at = new THREE.Vector3(-0.2, -0.3, -0.6 + sec); // he moves past it
-      step({ ...idle, ledge: { at, forward: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 1, 0), kind, sec, leftSec: lengthSec - sec } });
+      step({ ...idle, ledge: { at, forward: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 1, 0), kind, sec, leftSec: lengthSec - sec, letGo: false } });
     }
     expect(farthestM).toBeGreaterThan(0.12);
     if (offSec === null) expect(was.distanceTo(start)).toBeLessThan(0.08); // the weapon itself still settles

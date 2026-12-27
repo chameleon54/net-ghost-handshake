@@ -593,7 +593,7 @@ function canInspect(): boolean {
 }
 
 const ledgeHold: LedgeHold = { at: { x: 0, y: 0, z: 0 }, forward: { x: 0, z: 0 }, kind: 'vault', sec: 0, leftSec: 0 };
-const ledgeSeen: LedgeInView = { at: new THREE.Vector3(), forward: new THREE.Vector3(), up: new THREE.Vector3(), kind: 'vault', sec: 0, leftSec: 0 };
+const ledgeSeen: LedgeInView = { at: new THREE.Vector3(), forward: new THREE.Vector3(), up: new THREE.Vector3(), kind: 'vault', sec: 0, leftSec: 0, letGo: false };
 const animatorInput: AnimatorInput = { weapon: 'rifle', drawProgress: 1, reloadProgress: null, sprinting: false };
 let lastFrameMs = performance.now();
 const maxFrameSec = 0.1; // a long pause must not make the weapon jump

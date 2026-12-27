@@ -225,7 +225,7 @@ describe('ViewmodelAnimator', () => {
       ...(['rifle', 'pistol', 'knife'] as const).flatMap((weapon): [string, AnimatorInput['weapon'], ReturnType<typeof during>][] => [
         [`${weapon}: throw a grenade`, weapon, during(grenadeThrowSec, (progress) => ({ throwSec: progress * grenadeThrowSec }))],
         ...(['vault', 'climb'] as const).map((kind): [string, AnimatorInput['weapon'], ReturnType<typeof during>] => [
-          `${weapon}: ${kind}`, weapon, during(0.6, (progress) => ({ ledge: { at: new Vector3(), forward: new Vector3(), up: new Vector3(), kind, sec: progress * 0.6, leftSec: (1 - progress) * 0.6 } })),
+          `${weapon}: ${kind}`, weapon, during(0.6, (progress) => ({ ledge: { at: new Vector3(), forward: new Vector3(), up: new Vector3(), kind, sec: progress * 0.6, leftSec: (1 - progress) * 0.6, letGo: false } })),
         ]),
         [`${weapon}: heal`, weapon, during(healAction.lengthSec, (progress) => ({ healSec: progress * healAction.lengthSec }))],
       ]),
