@@ -2,6 +2,7 @@ import type { GunConfig } from '../config/gun';
 import type { EventBus } from '../core/events';
 import type { GunId, WeaponEvents } from './events';
 import { checkMoments } from './checkTiming';
+import { reloadMoments } from './reloadTiming';
 import { addJamRisk, heatMax, jamChance } from './jam';
 import { checkMagazines } from './magazineFeel';
 import { Magazines } from './magazines';
@@ -39,6 +40,9 @@ export class Gun {
   private reloadLeftSec = 0;
   private reloadTotalSec = 1;
   private reloadRackSec = 0;
+  /** When in the reload the magazine is home (from empty: the bolt or slide), and whether it was: from there on it counts, whatever comes. */
+  private reloadCountsAtSec = 0;
+  private reloadCounted = false;
   private checkLeftSec = 0;
   private checkTotalSec = 1;
   private checkReported = false;
@@ -126,6 +130,7 @@ export class Gun {
   /** Switching away (or any other interruption) stops a reload or a check, and forgets taps already made on a jam. */
   interrupt(): void {
     if (this.reloading || this.checking || this.tapSec !== null) this.events.emit('weapon:interrupted', { weapon: this.id });
+    if (this.reloading && this.reloadCounted) this.events.emit('weapon:reloaded', undefined);
     this.reloadLeftSec = 0;
     this.checkLeftSec = 0;
     this.stopTap();
@@ -155,10 +160,13 @@ export class Gun {
 
     if (this.reloading) {
       this.reloadLeftSec -= dtSec;
-      if (this.reloadLeftSec <= 0) {
-        this.reloadLeftSec = 0;
+      if (!this.reloadCounted && this.reloadTotalSec - this.reloadLeftSec >= this.reloadCountsAtSec) {
+        this.reloadCounted = true;
         this.magazines.reload();
         this.roundsFiredFromMagazine = 0; // a new magazine: the first rounds are safe from jams again
+      }
+      if (this.reloadLeftSec <= 0) {
+        this.reloadLeftSec = 0;
         this.events.emit('weapon:reloaded', undefined);
       }
       return; // no firing while reloading
@@ -193,6 +201,9 @@ export class Gun {
       this.reloadRackSec = this.magazines.chambered ? 0 : this.config.emptyReloadRackSec;
       this.reloadTotalSec = this.config.reloadTimeSec + this.reloadRackSec;
       this.reloadLeftSec = this.reloadTotalSec;
+      const moments = reloadMoments(this.id, this.reloadTotalSec, this.reloadRackShare);
+      this.reloadCountsAtSec = this.reloadRackSec > 0 ? moments.rackReleaseSec : moments.magInSec;
+      this.reloadCounted = false;
       this.events.emit('weapon:reload-started', { weapon: this.id, durationSec: this.reloadTotalSec, rackShare: this.reloadRackShare });
       return;
     }

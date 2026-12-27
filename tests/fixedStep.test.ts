@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceFixedStep } from '../src/core/fixedStep';
+import { advanceFixedStep, clockBetween } from '../src/core/fixedStep';
 
 // Step 0.25 s and gaps in quarters are exact in binary, so the maths below has no rounding noise.
 const stepSec = 0.25;
@@ -26,5 +26,17 @@ describe('advanceFixedStep', () => {
 
   it('ignores negative frame times', () => {
     expect(advanceFixedStep(0.125, -5, stepSec, maxGapSec)).toEqual({ steps: 0, accumulatorSec: 0.125 });
+  });
+});
+
+describe('clockBetween', () => {
+  it('is between the last two updates, so it moves on every frame', () => {
+    expect([0, 0.5, 1].map((alpha) => clockBetween(1, 2, alpha))).toEqual([1, 1.5, 2]);
+  });
+
+  it('shows an action that has just begun, or begun again, as it is, and none when it is over', () => {
+    expect(clockBetween(null, 0.1, 0.5)).toBe(0.1);
+    expect(clockBetween(2, 0.1, 0.5)).toBe(0.1);
+    expect(clockBetween(2, null, 0.5)).toBeNull();
   });
 });

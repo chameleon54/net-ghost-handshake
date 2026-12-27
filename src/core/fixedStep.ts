@@ -23,3 +23,12 @@ export function advanceFixedStep(
   }
   return { steps, accumulatorSec: remainingSec };
 }
+
+/**
+ * An action's clock between the last two updates, so its animation moves on every screen frame, also on a screen faster than the
+ * updates. Null: the action is not going on. A clock that went back, or has only just begun, belongs to a new action: it is shown as it is.
+ */
+export function clockBetween(before: number | null, now: number | null, alpha: number): number | null {
+  if (before === null || now === null || before > now) return now;
+  return before + (now - before) * alpha;
+}

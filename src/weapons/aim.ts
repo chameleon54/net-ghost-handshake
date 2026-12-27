@@ -3,6 +3,9 @@ import { rifleConfig } from '../config/rifle';
 
 const minAimTimeSec = 0.01; // stops a divide by zero if the panel is set to 0
 
+/** Aiming, smoothed at both ends. */
+export const easeAim = (blend: number): number => blend * blend * (3 - 2 * blend);
+
 const lerp = (from: number, to: number, t: number): number => from + (to - from) * t;
 
 // How far the player is into aiming down sights. No drawing code here.
@@ -13,7 +16,7 @@ export class Aim {
   private config: GunConfig = rifleConfig;
 
   get eased(): number {
-    return this.blend * this.blend * (3 - 2 * this.blend);
+    return easeAim(this.blend);
   }
 
   /** `wantsAim`: the button is held and aiming is allowed right now. `config` is the gun in hand, or null for the knife. */
@@ -23,8 +26,8 @@ export class Aim {
     this.blend = wantsAim ? Math.min(this.blend + stepPerSec * dtSec, 1) : Math.max(this.blend - stepPerSec * dtSec, 0);
   }
 
-  fovDeg(baseFovDeg: number): number {
-    return lerp(baseFovDeg, this.config.aimFovDeg, this.eased);
+  fovDeg(baseFovDeg: number, blend = this.blend): number {
+    return lerp(baseFovDeg, this.config.aimFovDeg, easeAim(blend));
   }
 
   get moveSpeedScale(): number {

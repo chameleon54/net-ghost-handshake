@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Game } from './core/game';
 import { Input } from './core/input';
+import { clockBetween } from './core/fixedStep';
 import { Loop } from './core/loop';
 import { uiText } from './data/uiText';
 import type { DebugTools } from './debug';
@@ -82,7 +83,7 @@ import { GrenadeThrower } from './weapons/grenade/thrower';
 import { CameraShake } from './fx/cameraShake';
 import { Explosions } from './fx/explosions';
 import { Casings } from './fx/casings';
-import { Aim } from './weapons/aim';
+import { Aim, easeAim } from './weapons/aim';
 import { inspectLengthSec } from './weapons/checkTiming';
 import { HoldTap } from './weapons/holdTap';
 import type { AnimatorInput } from './weapons/viewmodel/animator';
@@ -598,8 +599,37 @@ const animatorInput: AnimatorInput = { weapon: 'rifle', drawProgress: 1, reloadP
 let lastFrameMs = performance.now();
 const maxFrameSec = 0.1; // a long pause must not make the weapon jump
 
+/** The clocks of what his hands do, as the rules have them. */
+interface HandClocks {
+  throwSec: number | null;
+  healSec: number | null;
+  ledgeSec: number | null;
+  drawProgress: number | null;
+  hideProgress: number | null;
+  reloadProgress: number | null;
+  checkProgress: number | null;
+}
+const noClocks = (): HandClocks => ({ throwSec: null, healSec: null, ledgeSec: null, drawProgress: null, hideProgress: null, reloadProgress: null, checkProgress: null });
+function readHandClocks(out: HandClocks): void {
+  const { gun } = weapons;
+  out.throwSec = thrower.throwSec;
+  out.healSec = heals.progress === null ? null : heals.progress * healAction.lengthSec;
+  out.ledgeSec = player.mantle.hold(ledgeHold)?.sec ?? null;
+  out.drawProgress = weapons.drawProgress;
+  out.hideProgress = weapons.hideProgress;
+  out.reloadProgress = gun?.reloading ? gun.reloadProgress : null;
+  out.checkProgress = gun?.checking ? gun.checkProgress : null;
+}
+// Before the last update and now: the animations are drawn between the two (7c.7).
+const clocksBefore = noClocks();
+const clocksNow = noClocks();
+const handClock = (name: keyof HandClocks, alpha: number): number | null => clockBetween(clocksBefore[name], clocksNow[name], alpha);
+let aimBefore = 0; // aiming goes both ways, so it is no clock
+
 const loop = new Loop(
   (stepSec) => {
+    readHandClocks(clocksBefore);
+    aimBefore = aim.blend;
     if (debug?.freeCameraActive) return; // the player is frozen while the free camera flies
     if (dead) {
       if (input.consumePress('Enter')) restart();
@@ -844,11 +874,12 @@ const loop = new Loop(
     // The free camera, when on, places the camera itself; otherwise the player does.
     let lookYawRad = 0;
     let lookPitchRad = 0;
+    const aimBlend = aimBefore + (aim.blend - aimBefore) * alpha;
     if (!debug?.beforeRender(camera)) {
       player.look(input, aim.sensitivityScale);
       lookYawRad = player.lookYawDeltaRad;
       lookPitchRad = player.lookPitchDeltaRad;
-      const fovDeg = aim.fovDeg(viewConfig.baseFovDeg);
+      const fovDeg = aim.fovDeg(viewConfig.baseFovDeg, aimBlend);
       if (camera.fov !== fovDeg) {
         camera.fov = fovDeg;
         camera.updateProjectionMatrix();
@@ -868,25 +899,27 @@ const loop = new Loop(
     lastFrameMs = nowMs;
     const gun = weapons.gun;
     // One input object reused every frame, so nothing is allocated here.
+    readHandClocks(clocksNow);
     animatorInput.weapon = weapons.current;
-    animatorInput.throwSec = thrower.throwSec;
+    animatorInput.throwSec = handClock('throwSec', alpha);
     animatorInput.cookShare = thrower.cookShare;
-    animatorInput.healSec = heals.progress === null ? null : heals.progress * healAction.lengthSec;
+    animatorInput.healSec = handClock('healSec', alpha);
     // Over or up a ledge his left hand goes to its edge, unless it is busy with the weapon (7c.6).
     const hold = weapons.drawing || gun?.reloading || gun?.checking ? null : player.mantle.hold(ledgeHold);
+    if (hold) hold.sec = handClock('ledgeSec', alpha) ?? hold.sec;
     animatorInput.ledge = hold && ledgeInView(hold, camera, viewConfig.viewmodelFovDeg, ledgeSeen);
-    animatorInput.drawProgress = weapons.drawProgress;
-    animatorInput.hideProgress = weapons.hideProgress;
-    animatorInput.reloadProgress = gun?.reloading ? gun.reloadProgress : null;
+    animatorInput.drawProgress = handClock('drawProgress', alpha) ?? 1;
+    animatorInput.hideProgress = handClock('hideProgress', alpha);
+    animatorInput.reloadProgress = handClock('reloadProgress', alpha);
     animatorInput.reloadRackShare = gun?.reloadRackShare ?? 0;
-    animatorInput.checkProgress = gun?.checking ? gun.checkProgress : null;
+    animatorInput.checkProgress = handClock('checkProgress', alpha);
     animatorInput.lockedOpen = gun?.empty ?? false;
     animatorInput.jammed = gun?.jammed ?? false;
     animatorInput.chambered = gun?.magazines.chambered ?? false;
     animatorInput.magazineRounds = gun?.magazines.magRounds;
     animatorInput.sprinting = player.isSprinting || (carrier?.holding ?? false); // carrying a prop lowers the gun like a sprint
-    animatorInput.aimBlend = aim.eased;
-    animatorInput.aimProgress = aim.blend;
+    animatorInput.aimBlend = easeAim(aimBlend);
+    animatorInput.aimProgress = aimBlend;
     // The bob only runs while walking on the ground, not while sliding, climbing or in the air.
     const walking = player.grounded && !player.mantle.active && player.stance.stance !== 'sliding';
     animatorInput.speedMps = walking ? player.speedMps : 0;
