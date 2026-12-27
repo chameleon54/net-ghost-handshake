@@ -57,7 +57,8 @@ import { PropFx } from './fx/propFx';
 import { PropSystem } from './props/props';
 import { PropsView } from './props/propsView';
 import { Life } from './life/life';
-import { drawMarkings } from './life/markings';
+import { Fixtures } from './life/fixtures';
+import { drawMarkings, LightPools } from './life/markings';
 import { PropCarrier } from './props/carry';
 import { Lighting } from './level/lighting';
 import { Picture } from './fx/postProcessing';
@@ -66,6 +67,7 @@ import { loadRapier, PhysicsWorld } from './props/physicsWorld';
 import { lightingConfig } from './config/lighting';
 import { loopConfig } from './config/loop';
 import { playerConfig } from './config/player';
+import { ElectricFx } from './fx/electricFx';
 import { ImpactSparks } from './fx/impactSparks';
 import { Exposure, type Glimpse } from './player/exposure';
 import { pistolConfig } from './config/pistol';
@@ -128,7 +130,8 @@ const viewFiles = loadViewFiles(); // Rook's arms and the rifle (7c.1), fetched 
 const levelModels = await loadLevelModels(levelData.boxes, levelData.dressing);
 const level = buildGreybox(levelData.boxes, levelFloor, new Set(modelledBoxes(levelData.boxes, levelModels)), texturedMaterial, openShapes(levelData.boxes, levelModels));
 const dressingDrawing = drawDressing(levelData.dressing, levelModels);
-const levelModelMeshes = [...drawBoxModels(levelData.boxes, levelModels), ...dressingDrawing.meshes, ...drawMarkings(levelData.markings)];
+const markingMeshes = drawMarkings(levelData.markings);
+const levelModelMeshes = [...drawBoxModels(levelData.boxes, levelModels), ...dressingDrawing.meshes, ...markingMeshes];
 if (levelModelMeshes.length > 0) level.group.add(...levelModelMeshes);
 level.boxMeshes.push(...levelModelMeshes); // hidden with the grey boxes while the editor draws its own copy
 scene.add(level.group);
@@ -411,6 +414,15 @@ const eye = new THREE.Vector3();
 const lookDirection = new THREE.Vector3();
 const propFx = new PropFx(scene, weaponEvents);
 const impactSparks = new ImpactSparks(scene, weaponEvents);
+// Lamps and electrics break (5.8): the piece goes dark, and so does the light it threw on the room.
+const fixtures = new Fixtures(weaponEvents, levelData.dressing, levelData.boxes, levelModels, level.collision);
+const lightPools = new LightPools(levelData.markings, levelData.dressing, markingMeshes);
+const electricFx = new ElectricFx(scene, weaponEvents);
+weaponEvents.on('fixture:broken', ({ index }) => {
+  life.break(index);
+  lighting.showBroken(fixtures.broken);
+  lightPools.showBroken(fixtures.broken);
+});
 const barrelSmoke = new BarrelSmoke(scene, camera, viewmodel.muzzles.rifle);
 // Sound: the audio system starts from the Play click (browser rule); the weapon sounds listen to the weapon events.
 const audio = new AudioSystem(scene, camera);
@@ -555,6 +567,11 @@ function restart(): void {
   propFx.clear();
   tracers.clear();
   impactSparks.clear();
+  life.mend(fixtures.broken);
+  fixtures.reset();
+  lighting.showBroken(fixtures.broken);
+  lightPools.showBroken(fixtures.broken);
+  electricFx.clear();
   exposure.reset();
   casings.clear();
   explosions.clear();
@@ -709,6 +726,7 @@ const loop = new Loop(
     shooter.recoil.update(stepSec);
     tracers.update(stepSec);
     impactSparks.update(stepSec);
+    electricFx.update(stepSec);
     glassFx.update(stepSec);
     if (propSystem && rookMover) {
       const { physics } = propSystem;
@@ -937,5 +955,13 @@ const loop = new Loop(
   () => game.isPlaying,
 );
 lighting.capture(renderer, viewmodel.scene);
+// Effects wait hidden until they are needed, and the graphics chip prepares a thing when it is first drawn: the first bullet
+// that hit a wall stopped the game for 50 ms. So everything hidden is drawn once now, in the same draw as the hands.
+const waiting = scene.children.filter((child) => !child.visible && !(child instanceof THREE.Light));
+const culled = waiting.filter((child) => child.frustumCulled);
+for (const child of waiting) child.visible = true;
+for (const child of culled) child.frustumCulled = false;
 viewmodel.warmUp(() => picture.render(true));
+for (const child of waiting) child.visible = false;
+for (const child of culled) child.frustumCulled = true;
 loop.start();

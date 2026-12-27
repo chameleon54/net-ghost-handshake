@@ -23,6 +23,8 @@ export interface Prop {
   /** Its body in the physics world. */
   readonly rigid: Rapier.RigidBody;
   broken: boolean;
+  /** It has a screen that works (5.8); null for a prop without one. */
+  screenOn: boolean | null;
   /** Who moved it last: a knock's noise is the player's only if he did. */
   by: Cause;
   /** Moved or broken since the drawing last looked; the drawing clears it. */
@@ -84,7 +86,7 @@ export class PropSystem {
       body.centre.copy(homeCentre);
       body.turn.copy(homeTurn);
       const rigid = physics.addProp(homeCentre, homeTurn, body.half, reaction.round ?? false, reaction.massKg);
-      const prop: Prop = { index, kind: reaction.kind, massKg: reaction.massKg, body, rigid, broken: false, by: 'world', dirty: false, homeCentre, homeTurn, lastVelocity: new Vector3(), awakeSince: -1, pushed: false };
+      const prop: Prop = { index, kind: reaction.kind, massKg: reaction.massKg, body, rigid, broken: false, screenOn: reaction.screen ? true : null, by: 'world', dirty: false, homeCentre, homeTurn, lastVelocity: new Vector3(), awakeSince: -1, pushed: false };
       this.props.push(prop);
       this.byBody.set(rigid.handle, prop);
     });
@@ -130,6 +132,7 @@ export class PropSystem {
       prop.awakeSince = -1;
       prop.by = 'world';
       prop.broken = false;
+      if (prop.screenOn === false) prop.screenOn = true;
       prop.dirty = true;
     }
     this.settle();
@@ -225,6 +228,11 @@ export class PropSystem {
     this.speed.copy(this.direction).multiplyScalar(Math.min(propConfig.bulletImpulseNs, prop.massKg * propConfig.maxSpeedMps));
     prop.rigid.applyImpulseAtPoint(this.speed, this.hit.point, true);
     this.moved(prop, shooter);
+    if (prop.screenOn) {
+      prop.screenOn = false;
+      prop.dirty = true;
+      this.events.emit('fixture:broken', { index: prop.index, kind: 'screen', position: this.hit.point, normal: this.direction.negate(), by: shooter });
+    }
   }
 
   /** Everything a blast at `position` can see within `radiusM`: glass and paper break, the rest is thrown and set tumbling. */

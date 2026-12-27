@@ -10,12 +10,13 @@ export type PropKind = 'light' | 'glass' | 'paper' | 'fixed';
 /**
  * Each game model's reaction, mass and shape. A model not listed here is `fixed`, so a newly placed model never moves by
  * surprise. `round`: the body is an upright cylinder, so it rolls (bins, bottles, mugs); otherwise a box the model's size.
+ * `screen`: a bullet makes it spark and go dark (5.8).
  */
-export const propKinds: Record<string, { kind: PropKind; massKg: number; round?: boolean }> = {
-  'prop-computerscreen': { kind: 'light', massKg: 3 },
+export const propKinds: Record<string, { kind: PropKind; massKg: number; round?: boolean; screen?: boolean }> = {
+  'prop-computerscreen': { kind: 'light', massKg: 3, screen: true },
   'prop-computerkeyboard': { kind: 'light', massKg: 0.8 },
   'prop-computermouse': { kind: 'light', massKg: 0.2 },
-  'prop-laptop': { kind: 'light', massKg: 2 },
+  'prop-laptop': { kind: 'light', massKg: 2, screen: true },
   'prop-mesh-pc-tower-01': { kind: 'light', massKg: 8 },
   'prop-mesh-cups-01': { kind: 'light', massKg: 0.3, round: true },
   'prop-cardboardboxopen': { kind: 'light', massKg: 1.5 },

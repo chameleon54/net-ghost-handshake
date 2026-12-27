@@ -51,6 +51,8 @@ export interface LightPool {
   yawDeg: number;
   /** It goes dark when its strip does. */
   flickers: boolean;
+  /** The fitting's place in the dressing list: broken, it gives no pool (5.8). */
+  piece: number;
 }
 
 /**
@@ -58,20 +60,35 @@ export interface LightPool {
  * meets the ground floor. For a pool on the ring's floor that is a little to the side.
  */
 export function ceilingPools(dressing: readonly LevelDressing[]): LightPool[] {
-  return dressing.flatMap(({ model, xM, zM, yawDeg }) => {
+  return dressing.flatMap(({ model, xM, zM, yawDeg }, piece) => {
     const pool = config.ceiling.poolsM[model];
     if (!pool) return [];
     const { leanX, leanZ } = config.ceiling;
-    return [{ xM: xM - leanX * pool.floor, zM: zM - leanZ * pool.floor, alongM: pool.along, acrossM: pool.across, yawDeg, flickers: pool.flickers === true }];
+    return [{ xM: xM - leanX * pool.floor, zM: zM - leanZ * pool.floor, alongM: pool.along, acrossM: pool.across, yawDeg, flickers: pool.flickers === true, piece }];
   });
 }
 
-/** The mask the ceiling's light shines through, seen from above (x to the right, z down): dim everywhere, bright in the pools (a flickering strip's only if `flickersOn`). */
-function ceilingMask(pools: readonly LightPool[], flickersOn: boolean): THREE.CanvasTexture {
-  const { maskPx, reachM, betweenPools, poolMiddle } = config.ceiling;
+/** A mask the ceiling's light shines through. `stale`: a fitting broke or was mended since it was drawn (5.8). */
+interface CeilingMask {
+  texture: THREE.CanvasTexture;
+  flickersOn: boolean;
+  stale: boolean;
+}
+
+function ceilingMask(pools: readonly LightPool[], flickersOn: boolean): CeilingMask {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = maskPx;
+  canvas.width = canvas.height = config.ceiling.maskPx;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  drawMask(canvas, pools, flickersOn);
+  return { texture, flickersOn, stale: false };
+}
+
+/** Draws a mask, seen from above (x to the right, z down): dim everywhere, bright in the pools (a flickering strip's only if `flickersOn`). */
+function drawMask(canvas: HTMLCanvasElement, pools: readonly LightPool[], flickersOn: boolean): void {
+  const { maskPx, reachM, betweenPools, poolMiddle } = config.ceiling;
   const g = canvas.getContext('2d')!;
+  g.globalCompositeOperation = 'source-over';
   const grey = Math.round(betweenPools * 255);
   g.fillStyle = `rgb(${grey}, ${grey}, ${grey})`;
   g.fillRect(0, 0, maskPx, maskPx);
@@ -89,9 +106,6 @@ function ceilingMask(pools: readonly LightPool[], flickersOn: boolean): THREE.Ca
     g.fillRect(-1, -1, 2, 2);
     g.restore();
   }
-  const mask = new THREE.CanvasTexture(canvas);
-  mask.colorSpace = THREE.SRGBColorSpace;
-  return mask;
 }
 
 /** Whether a level mesh casts shadows: not see-through glass, a glow, a lamp or a ceiling fitting (they are the light). */
@@ -105,8 +119,13 @@ export class Lighting {
   private readonly shadowLights: THREE.SpotLight[] = [];
   /** The ceiling strips' glowing material, brighter while the room's picture is taken. */
   private readonly strips = new Set<THREE.MeshBasicMaterial>();
-  /** The ceiling's light and its two masks, with the flickering strips' pools lit and dark: swapped, never redrawn. */
-  private ceiling: { light: THREE.SpotLight; lit: THREE.Texture; dark: THREE.Texture } | null = null;
+  /** The ceiling's light and its two masks, with the flickering strips' pools lit and dark: swapped, and redrawn only when a fitting breaks. */
+  private ceiling: { light: THREE.SpotLight; lit: CeilingMask; dark: CeilingMask } | null = null;
+  private readonly pools: readonly LightPool[];
+  /** The work lamps' real lights, by the lamp's place in the dressing list. */
+  private readonly workLights = new Map<number, THREE.SpotLight>();
+  /** The fittings and lamps that are broken (5.8). */
+  private broken: ReadonlySet<number> = new Set();
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -114,13 +133,20 @@ export class Lighting {
     dressing: readonly LevelDressing[],
     models: ReadonlyMap<string, LoadedModel>,
   ) {
-    for (const at of placedLights(dressing, models)) this.add(this.workLamp(at));
-    const pools = ceilingPools(dressing);
+    dressing.forEach((item, piece) => {
+      for (const at of placedLights([item], models)) {
+        const light = this.workLamp(at);
+        this.workLights.set(piece, light);
+        this.add(light);
+      }
+    });
+    this.pools = ceilingPools(dressing);
+    const { pools } = this;
     const { sky, ground, strength, strengthNoCeiling } = config.ambient;
     scene.add(new THREE.HemisphereLight(sky, ground, pools.length > 0 ? strength : strengthNoCeiling));
     if (pools.length > 0 && typeof document !== 'undefined') {
       this.ceiling = { light: this.ceilingLight(), lit: ceilingMask(pools, true), dark: ceilingMask(pools, false) };
-      this.ceiling.light.map = this.ceiling.lit;
+      this.ceiling.light.map = this.ceiling.lit.texture;
       this.add(this.ceiling.light);
     }
     level.traverse((object) => {
@@ -143,7 +169,7 @@ export class Lighting {
     this.scene.traverse((object) => {
       if ((object as THREE.Mesh).isMesh) object.receiveShadow = true;
     });
-    if (this.ceiling) for (const mask of [this.ceiling.lit, this.ceiling.dark]) renderer.initTexture(mask); // no hitch at the first flicker
+    if (this.ceiling) for (const mask of [this.ceiling.lit, this.ceiling.dark]) renderer.initTexture(mask.texture); // no hitch at the first flicker
     this.redrawShadows();
     for (const strip of this.strips) strip.color.multiplyScalar(config.environmentStripBoost);
     const generator = new THREE.PMREMGenerator(renderer);
@@ -164,7 +190,24 @@ export class Lighting {
     if (!this.ceiling) return;
     const flickering = [...this.strips].find((strip) => strip.userData.blink === 'faulty'); // they all blink together
     const lit = !flickering || flickering.color.r > (flickering.userData.colour as THREE.Color).r / 2;
-    this.ceiling.light.map = lit ? this.ceiling.lit : this.ceiling.dark;
+    const [shown, other] = lit ? [this.ceiling.lit, this.ceiling.dark] : [this.ceiling.dark, this.ceiling.lit];
+    this.ceiling.light.map = shown.texture;
+    const stale = shown.stale ? shown : other.stale ? other : null; // one an update, the one in use first
+    if (!stale) return;
+    drawMask(stale.texture.image as HTMLCanvasElement, this.pools.filter(({ piece }) => !this.broken.has(piece)), stale.flickersOn);
+    stale.texture.needsUpdate = true;
+    stale.stale = false;
+  }
+
+  /**
+   * The light the `broken` pieces gave is gone, all others' is there (5.8; an empty set after a restart). A work lamp's
+   * light goes to nothing but stays in the scene: a light less would make three rebuild every material.
+   */
+  showBroken(broken: ReadonlySet<number>): void {
+    const changed = this.pools.some(({ piece }) => broken.has(piece) !== this.broken.has(piece));
+    this.broken = new Set(broken);
+    for (const [piece, light] of this.workLights) light.intensity = broken.has(piece) ? 0 : config.work.candela;
+    if (this.ceiling && changed) this.ceiling.lit.stale = this.ceiling.dark.stale = true;
   }
 
   /** Something that casts a shadow moved, at `at`: the lamps that reach it draw their shadows again in the next frame. */

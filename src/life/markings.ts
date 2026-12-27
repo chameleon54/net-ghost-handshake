@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lightingConfig } from '../config/lighting';
+import { fixtureConfig, poolLamps } from '../config/fixtures';
 import type { MarkingKind } from '../data/codeModels';
 import { palette } from '../data/materials';
-import type { LevelMarking } from '../level/levelData';
+import { nextBuffer } from '../fx/spareBuffers';
+import { overFootprint } from '../level/boxShape';
+import type { LevelDressing, LevelMarking } from '../level/levelData';
 
 // Markings (5.5d, decision 299): flat painted rectangles from the level's `markings` list, drawn just above the floor they
 // lie on, or just off the wall they are painted on (5.5f, decision 300). All markings of one kind are merged into one
@@ -251,7 +254,7 @@ function material(kind: MarkingKind): THREE.Material {
     known =
       light === undefined
         ? new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9, transparent: see, depthWrite: !see, polygonOffset: true, polygonOffsetFactor: -2 })
-        : new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color(kinds[kind].colour ?? lightingConfig.work.colour).multiplyScalar(light), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2 });
+        : new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color(kinds[kind].colour ?? lightingConfig.work.colour).multiplyScalar(light), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2 });
     materials.set(kind, known);
   }
   return known;
@@ -286,9 +289,49 @@ export function drawMarkings(markings: readonly LevelMarking[]): THREE.Mesh[] {
     if (pieces.length === 0) continue;
     const merged = mergeGeometries(pieces, false);
     if (!merged) continue;
+    if (kinds[kind].light !== undefined) merged.setAttribute('color', new THREE.BufferAttribute(new Float32Array(merged.getAttribute('position').count * 3).fill(1), 3)); // how bright each pool is
     const mesh = new THREE.Mesh(merged, material(kind));
+    mesh.userData.marking = kind;
     mesh.receiveShadow = true;
     meshes.push(mesh);
   }
   return meshes;
+}
+
+const verticesPerPool = 4;
+
+/** The lamps (places in the dressing list) that feed a pool of light: its kind of lamp, over it or just past its edge. */
+export function lampsOver(pool: LevelMarking, dressing: readonly LevelDressing[]): number[] {
+  const lamp = poolLamps[pool.kind];
+  const area = { ...pool, depthM: pool.onWall ? 0 : pool.depthM, heightM: 0 };
+  return dressing.flatMap(({ model, xM, zM }, piece) => (model === lamp && overFootprint(area, xM, zM, fixtureConfig.poolReachM) ? [piece] : []));
+}
+
+/** The painted pools of light, which dim as the lamps over them break (5.8). */
+export class LightPools {
+  private readonly pools: { mesh: THREE.Mesh; vertex: number; lamps: number[]; share: number }[] = [];
+
+  constructor(markings: readonly LevelMarking[], dressing: readonly LevelDressing[], meshes: readonly THREE.Mesh[]) {
+    for (const mesh of meshes) {
+      if (!mesh.geometry.hasAttribute('color')) continue;
+      markings
+        .filter(({ kind }) => kind === mesh.userData.marking) // in the order they were merged
+        .forEach((pool, i) => {
+          const lamps = lampsOver(pool, dressing);
+          if (lamps.length > 0) this.pools.push({ mesh, vertex: i * verticesPerPool, lamps, share: 1 });
+        });
+    }
+  }
+
+  /** Each pool as bright as the share of its lamps that still work. */
+  showBroken(broken: ReadonlySet<number>): void {
+    for (const pool of this.pools) {
+      const share = pool.lamps.filter((piece) => !broken.has(piece)).length / pool.lamps.length;
+      if (share === pool.share) continue;
+      pool.share = share;
+      const colour = nextBuffer(pool.mesh.geometry.getAttribute('color') as THREE.BufferAttribute);
+      pool.mesh.geometry.setAttribute('color', colour);
+      for (let i = pool.vertex; i < pool.vertex + verticesPerPool; i++) colour.setXYZ(i, share, share, share);
+    }
+  }
 }

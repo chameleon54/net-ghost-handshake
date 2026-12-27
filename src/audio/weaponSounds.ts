@@ -28,6 +28,7 @@ const crackVolume = { first: 0.6, last: 1 }; // each hole sounds louder...
 const crackRate = { first: 1.15, last: 0.75 }; // ...and deeper, the less of the sheet still stands
 const propShatterVolume = 0.5; // a flask is smaller than a window: quieter...
 const propShatterRate = 1.4; // ...and higher
+const sparkAgainVolume = 0.4; // broken electrics sparking on
 
 interface Scheduled {
   inSec: number;
@@ -148,6 +149,13 @@ export class WeaponSounds {
     events.on('prop:broken', ({ position, kind }) => {
       if (kind === 'glass') this.player.play('glass-break', { position, volume: propShatterVolume, rate: this.rate() * propShatterRate, note: 'glassware shatters' });
     });
+    // Broken lamps and electrics (5.8): the pop or the crackle, and a softer crackle each time they spark again.
+    events.on('fixture:broken', ({ position, kind }) => {
+      const lamp = kind === 'lamp';
+      this.player.play(lamp ? 'lamp-pop' : 'electric-crackle', { position, rate: this.rate(), note: lamp ? 'a lamp pops' : 'electrics crackle' });
+    });
+    events.on('electrics:hit', ({ position }) => this.player.play('electric-crackle', { position, rate: this.rate(), note: 'electrics crackle' }));
+    events.on('electrics:sparked', ({ position }) => this.player.play('electric-crackle', { position, volume: sparkAgainVolume, rate: this.rate(), note: 'electrics spark' }));
     events.on('grenade:pin', () => this.later(pinPulledSec, 'leftHand', () => this.play('grenade-pin')));
     events.on('grenade:lever', () => this.play('grenade-lever'));
     events.on('grenade:tick', () => this.play('grenade-tick'));

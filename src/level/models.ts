@@ -163,7 +163,20 @@ export async function loadModelOnce(name: string): Promise<LoadedModel> {
   const root = /\.obj$/i.test(url) ? await loadObj(url) : /\.fbx$/i.test(url) ? await loadFbx(url) : (await new GLTFLoader().loadAsync(url)).scene;
   if (!isKitModel(name)) attachSharedTextures(root); // a copied .gltf's pictures (5.5f)
   quietSeats(root);
-  return flatOnFloor(name, livenCamera(name, livenScreen(name, flattenModel(root)))); // a screen's display gets its moving picture (5.5d); a camera sweeps (5.5g)
+  return flatOnFloor(name, livenLamp(livenCamera(name, livenScreen(name, flattenModel(root))))); // a screen's display gets its moving picture (5.5d); a camera sweeps (5.5g)
+}
+
+/**
+ * The MegaKit's lamps glow through a black material that gives off light, which a colour per copy cannot darken: their
+ * glowing part gets a plain, unlit white of the same brightness instead (5.8).
+ */
+function livenLamp(model: LoadedModel): LoadedModel {
+  for (const part of model.parts) {
+    if (Array.isArray(part.material) || part.material.name !== 'M_Light') continue;
+    part.material = new THREE.MeshBasicMaterial({ name: 'M_Light', color: 0xffffff });
+    part.material.userData.lamp = true;
+  }
+  return model;
 }
 
 /** The kit's floor decals (MegaKit's floor numbers): stickers lying on the floor. */
@@ -303,6 +316,9 @@ export function modelledBoxes(boxes: readonly LevelBox[], models: ReadonlyMap<st
 
 const lit = new THREE.Color(1, 1, 1);
 
+/** Whether a material is one that can go dark copy by copy: a screen's picture, a light that blinks, or another lamp's glow. */
+const goesDark = ({ userData }: THREE.Material): boolean => Boolean(userData.screen || userData.blink || userData.lamp);
+
 /** Instanced meshes, one per part of each model, each part drawn at every matrix its model has; by model name. */
 function instanced(placed: Map<string, THREE.Matrix4[]>, models: ReadonlyMap<string, LoadedModel>): Map<string, THREE.InstancedMesh[]> {
   const meshes = new Map<string, THREE.InstancedMesh[]>();
@@ -313,8 +329,8 @@ function instanced(placed: Map<string, THREE.Matrix4[]>, models: ReadonlyMap<str
         const mesh = new THREE.InstancedMesh(part.geometry, part.material, matrices.length);
         mesh.userData.model = name; // which model it draws, so the lighting knows what may cast a shadow (5.6)
         matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
-        // A screen's display (5.5d) has a colour per copy: white shows its picture, black is a knocked-off screen gone dark.
-        if (!Array.isArray(part.material) && part.material.userData.screen) matrices.forEach((_, i) => mesh.setColorAt(i, lit));
+        // A screen's display (5.5d) and a light (5.8) have a colour per copy: white is as made, black is one gone dark.
+        if (!Array.isArray(part.material) && goesDark(part.material)) matrices.forEach((_, i) => mesh.setColorAt(i, lit));
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere(); // over all the instances, so the whole set is culled correctly
         return mesh;

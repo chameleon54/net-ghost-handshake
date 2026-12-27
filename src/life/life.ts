@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fixtureConfig } from '../config/fixtures';
 import { lifeConfig } from '../config/life';
 import type { LevelDressing } from '../level/levelData';
 import { palette } from '../data/materials';
@@ -12,10 +13,12 @@ import { draw, drawPictures } from './screens';
 // Signs of life (5.5d, decision 299): plays what makes the chamber look switched on. Each frame fan blades and the beacon's
 // beam turn (their copies in the instanced meshes are rewritten), and status lights blink; ten times a second the screens'
 // pictures are redrawn; a few times a second the server racks' painted lights change. Its clock stops with the game
-// (paused, dead). Nothing here touches the game's rules.
+// (paused, dead). A broken fixture (5.8) has its own copy darkened and its turning parts run down. Nothing here touches the game's rules.
 
 /** A turning part's copy: where it is drawn, and how it turns. */
 interface Spinner {
+  /** Which piece of decoration it is part of. */
+  piece: number;
   mesh: THREE.InstancedMesh;
   index: number;
   base: THREE.Matrix4;
@@ -26,6 +29,8 @@ interface Spinner {
   sweepDeg?: number;
   /** Where in its turn it starts, so two fans side by side are out of step. */
   startTurn: number;
+  /** When its fixture broke (5.8), or null while it runs. */
+  brokenAtSec: number | null;
 }
 
 /** A number that looks random but is the same for the same input. */
@@ -52,10 +57,18 @@ export function blinkLevel(blink: Blink, timeSec: number, phase: number): number
   }
 }
 
+/** For how long something has turned at full speed by `timeSec`, if it broke at `brokenAtSec`: from then on it slows to a stop. */
+export function turningSec(timeSec: number, brokenAtSec: number | null): number {
+  if (brokenAtSec === null) return timeSec;
+  return brokenAtSec + fixtureConfig.runDownSec * (1 - Math.exp(-(timeSec - brokenAtSec) / fixtureConfig.runDownSec));
+}
+
 export class Life {
   private timeSec = 0;
   private nextPictureSec = 0;
   private nextRackSec = 0;
+  private readonly dead = new THREE.Color().setScalar(fixtureConfig.deadBrightness);
+  private readonly whole = new THREE.Color(1, 1, 1);
   private readonly spinners: Spinner[] = [];
   private readonly lights: THREE.MeshBasicMaterial[] = [];
   private readonly spinnerMeshes: ReadonlySet<THREE.InstancedMesh>;
@@ -67,14 +80,14 @@ export class Life {
   /** The console faces' material (code-drawn `screen`), if some box uses it. */
   private readonly consoleScreen: THREE.MeshStandardMaterial | undefined;
 
-  constructor(dressing: readonly LevelDressing[], drawing: DressingDrawing, models: ReadonlyMap<string, LoadedModel>) {
+  constructor(dressing: readonly LevelDressing[], private readonly drawing: DressingDrawing, models: ReadonlyMap<string, LoadedModel>) {
     dressing.forEach((item, i) => {
       const slot = drawing.slots[i];
       const model = models.get(item.model);
       if (!slot || !model) return;
       const base = dressingMatrix(item, model.bounds);
       model.parts.forEach((part, k) => {
-        if (part.spin) this.spinners.push({ mesh: slot.meshes[k], index: slot.index, base, ...part.spin, startTurn: noise(i) });
+        if (part.spin) this.spinners.push({ piece: i, mesh: slot.meshes[k], index: slot.index, base, ...part.spin, startTurn: noise(i), brokenAtSec: null });
       });
     });
     this.spinnerMeshes = new Set(this.spinners.map((spinner) => spinner.mesh));
@@ -96,7 +109,7 @@ export class Life {
     const t = this.timeSec;
     for (const mesh of this.spinnerMeshes) mesh.instanceMatrix = nextBuffer(mesh.instanceMatrix);
     for (const spinner of this.spinners) {
-      const turn = (spinner.startTurn + t * spinner.turnsPerSec) * Math.PI * 2;
+      const turn = (spinner.startTurn + turningSec(t, spinner.brokenAtSec) * spinner.turnsPerSec) * Math.PI * 2;
       const angle = spinner.sweepDeg === undefined ? turn : THREE.MathUtils.degToRad(spinner.sweepDeg) * Math.sin(turn);
       // Turned round its centre: move the centre to the origin, turn, move back; then placed as the piece is.
       this.turn.makeTranslation(spinner.centre.x, spinner.centre.y, spinner.centre.z);
@@ -120,6 +133,28 @@ export class Life {
     if (this.rack && t >= this.nextRackSec) {
       this.nextRackSec = t + 1 / lifeConfig.rackLightRateHz;
       this.drawRackLights(t);
+    }
+  }
+
+  /** A fixture broke (5.8): its lights go dark and what turns on it runs down. `piece` is its place in the dressing list. */
+  break(piece: number): void {
+    this.shade(piece, this.dead);
+    for (const spinner of this.spinners) if (spinner.piece === piece) spinner.brokenAtSec = this.timeSec;
+  }
+
+  /** The broken `pieces` light and turn again (a restart). */
+  mend(pieces: Iterable<number>): void {
+    for (const piece of pieces) this.shade(piece, this.whole);
+    for (const spinner of this.spinners) spinner.brokenAtSec = null;
+  }
+
+  /** Gives one piece's lights their colour (screens belong to the props, src/props/propsView.ts). */
+  private shade(piece: number, colour: THREE.Color): void {
+    const slot = this.drawing.slots[piece];
+    for (const mesh of slot?.meshes ?? []) {
+      if (!mesh.instanceColor || (mesh.material as THREE.Material).userData.screen) continue;
+      mesh.instanceColor = nextBuffer(mesh.instanceColor);
+      mesh.setColorAt(slot!.index, colour);
     }
   }
 

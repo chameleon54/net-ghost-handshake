@@ -1,4 +1,5 @@
 import type { Vector3 } from 'three';
+import type { FixtureKind } from '../config/fixtures';
 import type { Role } from '../config/roles';
 import type { EnemyGun } from '../config/enemyGuns';
 import type { HitZone } from '../enemies/dummy';
@@ -138,6 +139,15 @@ export type WeaponEvents = {
    * is the ground under it, where its pieces come to rest. The piece is gone until a restart.
    */
   'prop:broken': { position: Vector3; direction: Vector3; floorY: number; kind: 'glass' | 'paper'; by: 'player' | 'enemy' | 'blast' | 'world' };
+  /**
+   * A lamp or another electric fixture broke (5.8), at `position`, its sparks flying along `normal` (reused vectors).
+   * `index` is its place in the level's `dressing` list. It stays broken until a restart.
+   */
+  'fixture:broken': { index: number; kind: FixtureKind | 'screen'; position: Vector3; normal: Vector3; by: 'player' | 'enemy' | 'blast' };
+  /** A server rack or a computer cabinet was hit at `position`, on a side facing `normal` (reused vectors): it burns there (5.8). */
+  'electrics:hit': { position: Vector3; normal: Vector3 };
+  /** Broken electrics sparked again, a while after the hit (5.8). */
+  'electrics:sparked': { position: Vector3 };
   /** A blast hurt the player by `damage` (the health system has already taken it). */
   'player:blast': { damage: number; distanceM: number };
   /** The player took damage; `health` is what is left. The screen effects (3.3) and PP's lines (phase 6) listen. */

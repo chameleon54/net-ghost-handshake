@@ -57,6 +57,8 @@ export const soundNames = [
   'enemy-mg-fire',
   'glass-crack',
   'glass-break',
+  'lamp-pop',
+  'electric-crackle',
 ] as const;
 
 export type SoundName = (typeof soundNames)[number];
@@ -81,6 +83,13 @@ const metalClick = (samples: Float32Array, sr: number, rng: Rng, start: number, 
 
 const thunk = (samples: Float32Array, sr: number, start: number, gain: number, from: number, to: number): void => {
   addTone(samples, sr, { start, duration: 0.15, freq: from, freqEnd: to, decay: 0.045, gain });
+};
+
+/** `count` tiny electric snaps at random moments from `start` for `lengthSec`, each at up to `gain`. */
+const crackle = (samples: Float32Array, sr: number, rng: Rng, count: number, start: number, lengthSec: number, gain: number): void => {
+  for (let i = 0; i < count; i++) {
+    addNoise(samples, sr, { start: start + rng() * lengthSec, duration: 0.012, decay: 0.002 + rng() * 0.003, gain: gain * (0.3 + rng() * 0.7), highpass: between(rng, 1200, 4500), attack: 0.0002, rng });
+  }
 };
 
 export const recipes: Record<SoundName, Recipe> = {
@@ -383,6 +392,31 @@ export const recipes: Record<SoundName, Recipe> = {
         addTone(s, sr, { start, duration: 0.14, freq: between(rng, 3000, 7500), decay: 0.03, gain: 0.18 + rng() * 0.15 });
       }
       return finish(s, sr, { peak: 0.9, drive: 1.6 });
+    },
+  },
+  // A lamp shot out (5.8): the bulb's hollow pop, thin glass, and a short buzz as the current dies.
+  'lamp-pop': {
+    group: 'impact',
+    variants: 2,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 0.45);
+      addNoise(s, sr, { duration: 0.03, decay: 0.006, gain: 1.0, highpass: 1500, attack: 0.0002, rng });
+      thunk(s, sr, 0, 0.6, between(rng, 320, 420), 150);
+      for (let i = 0; i < 5; i++) addTone(s, sr, { start: 0.02 + rng() * 0.2, duration: 0.1, freq: between(rng, 4500, 8000), decay: 0.02, gain: 0.15 });
+      crackle(s, sr, rng, 6, 0.05, 0.3, 0.3);
+      return finish(s, sr, { peak: 0.75, drive: 1.3 });
+    },
+  },
+  // Broken electrics sparking (5.8): sharp little snaps, unevenly spaced, over a faint mains buzz.
+  'electric-crackle': {
+    group: 'impact',
+    variants: 3,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 0.4);
+      crackle(s, sr, rng, 12, 0, 0.3, 0.9);
+      addTone(s, sr, { duration: 0.3, freq: 100, decay: 0.12, gain: 0.12 });
+      addTone(s, sr, { duration: 0.25, freq: between(rng, 1150, 1250), decay: 0.08, gain: 0.06 });
+      return finish(s, sr, { peak: 0.6, drive: 1.4 });
     },
   },
   // Brass bouncing on a hard floor: a small, high ring.

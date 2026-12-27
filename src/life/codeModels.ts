@@ -139,6 +139,7 @@ function beacon(): LoadedModel['parts'] {
   // The beam: two wedges of light on opposite sides of the lamp, bright at the lamp and fading to nothing, drawn added on top
   // (light, not paint, so where it fades to black it adds nothing), turning together.
   const beamMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  beamMaterial.userData.lamp = true; // it goes dark with its lamp (5.8)
   const beams = [1, -1].flatMap((side) => [beamWedge(side, false), beamWedge(side, true)]);
   const beam = { ...part(beamMaterial, ...beams), spin: { centre: new THREE.Vector3(0, beamHeightM, 0), axis: new THREE.Vector3(0, 1, 0), turnsPerSec: lifeConfig.beaconTurnsPerSec } };
   return [base, lamp, beam];
