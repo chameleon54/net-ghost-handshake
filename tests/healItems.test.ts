@@ -186,16 +186,19 @@ describe('heal items', () => {
 });
 
 describe('heal sounds', () => {
-  it('plays a sound when the use starts and another when it lands', () => {
+  it('is heard: the cap, the jab, and the health landing', () => {
     const events = new EventBus<WeaponEvents>();
     const names: SoundName[] = [];
     const player: SoundPlayer = { play: (name) => void names.push(name) };
-    new WeaponSounds(events, player, () => 0.5);
+    const sounds = new WeaponSounds(events, player, () => 0.5);
     const health = new PlayerHealth(events);
     const heals = new HealItems(events, health);
     health.damage(50, 'debug');
     heals.update(dt, press);
-    for (let i = 0; i < 70; i++) heals.update(dt, idle);
-    expect(names).toEqual(['heal-use', 'heal-done']);
+    for (let i = 0; i < 70; i++) {
+      heals.update(dt, idle);
+      sounds.update(dt);
+    }
+    expect(names).toEqual(['heal-cap', 'heal-use', 'heal-done']);
   });
 });

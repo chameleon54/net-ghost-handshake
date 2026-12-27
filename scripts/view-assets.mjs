@@ -1,7 +1,8 @@
 // Makes the files of Rook's arms and the guns in his hands (7c.1b and 7c.4, decisions 315 and 319) from the Retro Weapon Pack by
 // Kuptchi: src/assets/viewmodel/view-arms.glb, view-rifle.glb and view-pistol.glb, and their pictures in src/assets/textures/. The knife (7c.5, decision 322),
-// view-knife.glb, is "Kabar Knife" by movahed, moved by the path of the hands in the PSX First Person Arms by Drillimpact. The packs stay outside the
-// repo (WORK/game kits: RetroWeaponPack_V1, kabar_knife, PSX First Person Arms). Needs the dev server (`npm run dev`) and Google Chrome.
+// view-knife.glb, is "Kabar Knife" by movahed, moved by the path of the hands in the PSX First Person Arms by Drillimpact. The grenade (7c.6, decision
+// 325), view-grenade.glb, is the frag of "Guns & Explosives" by 3dmodelscc0; view-injector.glb is the game's own prop-syringe.glb in two parts. The packs
+// stay outside the repo (WORK/game kits: RetroWeaponPack_V1, kabar_knife, PSX First Person Arms, Guns&Explosives). Needs the dev server (`npm run dev`) and Google Chrome.
 // Run with `node scripts/view-assets.mjs`. To use another clip, add it to `clipsOf` or to the gun's `clips` in `guns`.
 //
 // What it does: metres instead of centimetres; forward is -z; clips thinned out to `clipFps`; the gun's parts as plain
@@ -402,6 +403,69 @@ async function convert() {
   knifeRoot.add(knife);
   for (const { side } of palms) knifeRoot.add(Object.assign(new T.Object3D(), { name: side }));
   await exportGlb('view-knife', knifeRoot, knifeAnimations);
+
+  // ---- The grenade and the injector: one mesh each, taken apart into the pieces that move ----
+  /** The loose parts of a mesh, in the model's space: triangles that share no corner with the others. */
+  const loosePartsOf = (mesh) => {
+    const shape = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    for (const name of Object.keys(shape.attributes)) if (!['position', 'normal', 'uv'].includes(name)) shape.deleteAttribute(name);
+    shape.applyMatrix4(mesh.matrixWorld);
+    const { position: corners } = shape.attributes;
+    const corner = (i) => [corners.getX(i), corners.getY(i), corners.getZ(i)].map((v) => v.toFixed(4)).join();
+    const parent = new Map();
+    const partOfCorner = (key) => {
+      while (parent.has(key) && parent.get(key) !== key) key = parent.get(key);
+      return key;
+    };
+    for (let i = 0; i < corners.count; i += 3) for (const j of [1, 2]) parent.set(partOfCorner(corner(i + j)), partOfCorner(corner(i)));
+    const triangles = new Map();
+    for (let i = 0; i < corners.count; i += 3) {
+      const key = partOfCorner(corner(i));
+      triangles.set(key, [...(triangles.get(key) ?? []), i]);
+    }
+    return [...triangles.values()].map((starts) => {
+      const piece = new T.BufferGeometry();
+      for (const [name, { array, itemSize }] of Object.entries(shape.attributes)) {
+        piece.setAttribute(name, new T.Float32BufferAttribute(starts.flatMap((i) => [...array.slice(i * itemSize, (i + 3) * itemSize)]), itemSize));
+      }
+      piece.computeBoundingBox();
+      return piece;
+    });
+  };
+  /** A model of named meshes, each joined from the pieces that `partOf` gives that name. */
+  const inParts = (root, partOf, change, made) => {
+    root.updateMatrixWorld(true);
+    const pieces = {};
+    root.traverse((mesh) => mesh.isMesh && loosePartsOf(mesh).forEach((piece) => (pieces[partOf(piece.boundingBox, mesh.name)] ??= []).push(piece)));
+    const model = new T.Group();
+    for (const [name, all] of Object.entries(pieces)) {
+      const joined = mergeVertices(mergeGeometries(all), 1e-6);
+      change(joined);
+      model.add(Object.assign(new T.Mesh(joined, made), { name }));
+    }
+    return model;
+  };
+  const fragAt = `/__kits/file/${['Guns&Explosives', 'Guns&Explosives', 'FragGrenade'].map(encodeURIComponent).join('/')}/`;
+  const leverReachCm = -3; // only the lever stands out this far
+  const middleCm = 4.5;
+  const frag = inParts(
+    await load(`${fragAt}FragGrenadeModel.fbx`),
+    (box, mesh) => (mesh === 'Pin' ? 'pin' : box.min.z < leverReachCm ? 'lever' : 'body'),
+    (shape) => {
+      shape.translate(0, -middleCm, 0).scale(metres, metres, metres);
+      flipV(shape);
+    },
+    material('Grenade', 'tex-view-grenade-color', 0.55, 0.3),
+  );
+  await exportGlb('view-grenade', frag, []);
+  await exportPicture('tex-view-grenade-color', await picture(`${fragAt}FragGrenade_Base_Color.png`, 512));
+
+  const { scene: syringe } = await new GLTFLoader().loadAsync('/src/assets/models/prop-syringe.glb');
+  let syringeMaterial;
+  syringe.traverse((mesh) => mesh.isMesh && (syringeMaterial = mesh.material));
+  const injectorShare = 0.2; // the kit's is 65 cm long
+  const capFrom = 0.385;
+  await exportGlb('view-injector', inParts(syringe, (box) => (box.min.y > capFrom ? 'cap' : 'body'), (shape) => shape.scale(injectorShare, injectorShare, injectorShare), syringeMaterial), []);
 
   await exportPicture('tex-view-rounds-color', await picture(`${pack}Guns/AdditionalMeshes/Projectiles/Texture/Projectiles_Albedo.png`));
   return files;

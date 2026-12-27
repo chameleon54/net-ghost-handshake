@@ -1,6 +1,8 @@
 import { reloadMoments } from '../weapons/reloadTiming';
 import { audioConfig } from '../config/audio';
 import { exposureConfig } from '../config/exposure';
+import { healthConfig } from '../config/health';
+import { capFlickedSec, healAction, healJabSec, pinPulledSec } from '../config/leftHand';
 import type { EventBus } from '../core/events';
 import { knifeInspect, knifeInspectCatchSec } from '../config/hands';
 import { checkMoments, inspectChamber } from '../weapons/checkTiming';
@@ -29,7 +31,7 @@ const propShatterRate = 1.4; // ...and higher
 
 interface Scheduled {
   inSec: number;
-  group: 'reload' | 'check' | 'inspect';
+  group: 'reload' | 'check' | 'inspect' | 'leftHand';
   play: () => void;
 }
 
@@ -146,7 +148,9 @@ export class WeaponSounds {
     events.on('prop:broken', ({ position, kind }) => {
       if (kind === 'glass') this.player.play('glass-break', { position, volume: propShatterVolume, rate: this.rate() * propShatterRate, note: 'glassware shatters' });
     });
-    events.on('grenade:pin', () => this.play('grenade-pin'));
+    events.on('grenade:pin', () => this.later(pinPulledSec, 'leftHand', () => this.play('grenade-pin')));
+    events.on('grenade:lever', () => this.play('grenade-lever'));
+    events.on('grenade:tick', () => this.play('grenade-tick'));
     events.on('grenade:thrown', () => this.play('grenade-throw'));
     events.on('grenade:bounced', ({ position, speedMps }) => {
       if (this.clockSec - this.lastBounceSec < grenadeBounceMinGapSec) return;
@@ -164,7 +168,12 @@ export class WeaponSounds {
       if (audioConfig.earRingingVolume > 0) this.play('ear-ringing', intensity * audioConfig.earRingingVolume);
       if (audioConfig.earRingingDuckShare > 0) this.player.duck?.(audioConfig.earRingingDuckShare * intensity, durationSec);
     });
-    events.on('heal:started', () => this.play('heal-use'));
+    events.on('heal:started', () => {
+      const stretched = healthConfig.healUseSec / healAction.lengthSec;
+      this.later(capFlickedSec * stretched, 'leftHand', () => this.play('heal-cap'));
+      this.later(healJabSec * stretched, 'leftHand', () => this.play('heal-use'));
+    });
+    events.on('player:died', () => this.cancelAll());
     events.on('player:healed', () => this.play('heal-done'));
     events.on('casing:bounced', ({ position, speedMps }) => {
       if (this.clockSec - this.lastClinkSec < audioConfig.casingClinkMinGapSec) return; // not a wall of clinks in a spray

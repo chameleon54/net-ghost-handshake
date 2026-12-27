@@ -35,12 +35,12 @@ export class Grenade {
   private readonly direction = new Vector3();
   private readonly hit = createRayHit();
 
-  /** Starts a grenade at `position` moving at `velocity`, with a full fuse. `enemy`: an enemy threw it (4.12). */
-  launch(position: Vector3, velocity: Vector3, enemy = false): void {
+  /** Starts a grenade at `position` moving at `velocity`. `enemy`: an enemy threw it (4.12). Its fuse is full unless Rook cooked it. */
+  launch(position: Vector3, velocity: Vector3, enemy = false, fuseLeftSec: number = enemy ? enemyGrenadeConfig.fuseSec : grenadeConfig.fuseSec): void {
     this.position.copy(position);
     this.velocity.copy(velocity);
     this.enemy = enemy;
-    this.fuseLeftSec = enemy ? enemyGrenadeConfig.fuseSec : grenadeConfig.fuseSec;
+    this.fuseLeftSec = fuseLeftSec;
     this.active = true;
     this.resting = false;
     this.landed = false;

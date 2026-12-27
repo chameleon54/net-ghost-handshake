@@ -95,8 +95,8 @@ describe('SoundTap', () => {
     new MovementSounds(events, tap, () => 0.5);
     events.emit('weapon:empty-click', undefined);
     events.emit('player:step', { kind: 'walk', surface: 'tile', foot: 0, position: new Vector3() });
-    events.emit('heal:started', undefined);
-    expect(heard).toEqual(['dry-click', 'step-tile', 'heal-use']);
+    events.emit('player:healed', { amount: 1, health: 2 });
+    expect(heard).toEqual(['dry-click', 'step-tile', 'heal-done']);
   });
 });
 

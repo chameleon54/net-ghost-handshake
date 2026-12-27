@@ -112,8 +112,12 @@ export type WeaponEvents = {
   'noise:made': Noise;
   /** G was pressed with a grenade and the pin is out. */
   'grenade:pin': undefined;
-  /** The grenade leaves the hand. The grenade system then flies it and says `grenade:thrown`. */
-  'grenade:release': undefined;
+  /** G is still held with the arm back: the lever flies off and the fuse burns in his hand (cooking). */
+  'grenade:lever': undefined;
+  /** A tick while cooking, faster as the fuse burns down. */
+  'grenade:tick': undefined;
+  /** The grenade leaves the hand (or goes off in it: nothing left). The grenade system then flies it and says `grenade:thrown`. */
+  'grenade:release': { fuseLeftSec: number };
   'grenade:thrown': { position: Vector3; velocity: Vector3 };
   /** A grenade bounced off a surface at `speedMps` into it. The position vector is reused. */
   'grenade:bounced': { position: Vector3; speedMps: number };

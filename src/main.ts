@@ -69,6 +69,7 @@ import { Exposure, type Glimpse } from './player/exposure';
 import { pistolConfig } from './config/pistol';
 import { viewConfig } from './config/view';
 import { grenadeConfig } from './config/grenade';
+import { healAction } from './config/leftHand';
 import { editorLookButton, inputConfig } from './config/input';
 import { BarrelSmoke } from './fx/barrelSmoke';
 import { AudioSystem } from './audio/audioSystem';
@@ -89,7 +90,7 @@ import type { WeaponEvents, WeaponId } from './weapons/events';
 import { Gun } from './weapons/gun';
 import { Knife } from './weapons/knife';
 import { KnifeStrike } from './weapons/knifeStrike';
-import { loadViewFiles } from './weapons/viewmodel/models';
+import { grenadeLook, loadViewFiles } from './weapons/viewmodel/models';
 import { Viewmodel } from './weapons/viewmodel/viewmodel';
 import { Shooter } from './weapons/shooter';
 import { WeaponSet } from './weapons/weaponSet';
@@ -162,6 +163,7 @@ const player = new Player(level.collision, spotRad(levelData.start));
 const weaponEvents = new EventBus<WeaponEvents>();
 const guns = { rifle: new Gun(weaponEvents, 'rifle', rifleConfig, true), pistol: new Gun(weaponEvents, 'pistol', pistolConfig, false) };
 const weapons = new WeaponSet(weaponEvents, guns.rifle, guns.pistol, new Knife(weaponEvents));
+const grenadeFile = (await viewFiles).grenade;
 const viewmodel = new Viewmodel(weaponEvents, await viewFiles); // the weapon in hand, drawn in its own pass after the world
 viewmodel.setAspect(window.innerWidth / window.innerHeight);
 const aim = new Aim();
@@ -440,7 +442,7 @@ const pickups = new Pickups(weaponEvents, (kind) => {
   guns[kind].magazines.addFull();
   return true;
 });
-const pickupsView = new PickupsView(scene, pickups);
+const pickupsView = new PickupsView(scene, pickups, () => grenadeLook(grenadeFile, true));
 const blastTargets: ReturnType<typeof dummyBlastTarget>[] = [];
 
 /**
@@ -473,7 +475,7 @@ const playerBlastTarget = {
   vulnerable: () => !playerHealth.dead,
   hurt: (damage: number) => playerHealth.damage(damage, 'blast'),
 };
-const grenades = new GrenadeSystem(scene, weaponEvents, level.collision, camera, blastTargets, playerBlastTarget);
+const grenades = new GrenadeSystem(scene, weaponEvents, level.collision, camera, blastTargets, playerBlastTarget, () => grenadeLook(grenadeFile, false));
 const explosions = new Explosions(scene, weaponEvents, level.collision);
 const cameraShake = new CameraShake(weaponEvents, () => camera.position);
 // The HUD, and health shown through the screen. Made before the overlays so they cover them.
@@ -584,7 +586,7 @@ if (import.meta.env.DEV) {
 // An inspect only starts when nothing else is going on (the animator drops it otherwise), so its sounds match.
 function canInspect(): boolean {
   const gun = weapons.gun;
-  const busy = viewmodel.inspecting || thrower.busy || (carrier?.holding ?? false) || weapons.drawing || player.isSprinting || aim.eased > 0.05 || (gun !== null && (gun.reloading || gun.checking || gun.jammed));
+  const busy = viewmodel.inspecting || thrower.busy || heals.busy || (carrier?.holding ?? false) || weapons.drawing || player.isSprinting || aim.eased > 0.05 || (gun !== null && (gun.reloading || gun.checking || gun.jammed));
   return !busy;
 }
 
@@ -615,7 +617,7 @@ const loop = new Loop(
     player.speedScale = aim.moveSpeedScale;
     shooter.aimBlend = aim.eased;
 
-    player.handsBusy = heals.busy;
+    player.handsBusy = heals.busy || thrower.busy;
     player.fixedUpdate(stepSec, input);
     movement.update();
     pickups.update(player.position);
@@ -628,13 +630,13 @@ const loop = new Loop(
     // Every press is consumed each update, so a click that could not be used is not remembered for later.
     let select: WeaponId | null = null;
     for (const [code, weapon] of Object.entries(weaponKeys)) if (input.consumePress(code)) select = weapon;
-    // G: throw a grenade. Not while sprinting, climbing, vaulting, drawing, reloading or checking the magazine.
+    // G: throw a grenade; held, it cooks (7c.6). Not while sprinting, climbing, vaulting, drawing, reloading or checking the magazine.
     const gunBusy = weapons.drawing || (gunInHand !== null && (gunInHand.reloading || gunInHand.checking));
     thrower.update(stepSec, {
       pressed: input.consumePress('KeyG'),
+      held: input.isKeyDown('KeyG'),
       canThrow: !player.isSprinting && !player.mantle.active && !gunBusy && !heals.busy && !carrying,
     });
-    if (thrower.justFinished) weapons.redraw(); // the weapon comes back up after the throw
     // While the hands are busy with the grenade nothing else can be done with the weapons.
     // H: use a heal item. Same hands rules as a throw; the health lands when the use ends.
     heals.update(stepSec, { pressed: input.consumePress('KeyH'), canUse: !player.mantle.active && !thrower.busy && !gunBusy && !carrying });
@@ -862,9 +864,10 @@ const loop = new Loop(
     lastFrameMs = nowMs;
     const gun = weapons.gun;
     // One input object reused every frame, so nothing is allocated here.
-    animatorInput.weapon = thrower.busy ? 'grenade' : weapons.current;
-    animatorInput.throwProgress = thrower.progress;
-    animatorInput.throwReleaseShare = thrower.releaseShare;
+    animatorInput.weapon = weapons.current;
+    animatorInput.throwSec = thrower.throwSec;
+    animatorInput.cookShare = thrower.cookShare;
+    animatorInput.healSec = heals.progress === null ? null : heals.progress * healAction.lengthSec;
     animatorInput.drawProgress = weapons.drawProgress;
     animatorInput.hideProgress = weapons.hideProgress;
     animatorInput.reloadProgress = gun?.reloading ? gun.reloadProgress : null;
@@ -894,4 +897,5 @@ const loop = new Loop(
   () => game.isPlaying,
 );
 lighting.capture(renderer, viewmodel.scene);
+viewmodel.warmUp(() => picture.render(true));
 loop.start();

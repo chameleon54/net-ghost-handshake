@@ -28,6 +28,8 @@ const arcSizePx = 180; // the damage direction arc is a quarter of a ring this w
 const arcWidthPx = 4;
 const arcColour = '#ff4444';
 const grenadeMarkColour = '#ffb040'; // the enemy grenade's trail colour, so the two read as one warning
+const tickPulse = 4; // how much the crosshair dot swells with a tick of a cooking grenade
+const tickPulseMs = 160;
 const grenadeMarkSizePx = 140; // inside the damage arc, so both can show at once
 
 /** Where the magazine in the gun is on screen, as a point from -1 to 1 on each axis. The viewmodel knows. */
@@ -81,6 +83,8 @@ export function createHud(events: EventBus<WeaponEvents>, locator: MagazineLocat
     `position:fixed;left:50%;top:50%;width:${crosshairSizePx}px;height:${crosshairSizePx}px;` +
     'margin:-2px 0 0 -2px;border-radius:50%;background:#fff;box-shadow:0 0 2px #000;pointer-events:none';
   document.body.appendChild(dot);
+  // Cooking a grenade: it swells with every tick, and there is no number.
+  events.on('grenade:tick', () => dot.animate([{ transform: `scale(${tickPulse})`, background: grenadeMarkColour }, { transform: 'scale(1)' }], { duration: tickPulseMs }));
 
   // The hit marker: an X around the crosshair that fades fast. White for a hit, red for a kill.
   const marker = document.createElement('div');

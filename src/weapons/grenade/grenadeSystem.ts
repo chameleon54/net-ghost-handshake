@@ -11,8 +11,7 @@ import { resolveBlast, type BlastTarget } from './blast';
 import { Grenade, type GrenadeHooks } from './grenade';
 
 const poolSize = 6; // the carry limit is 2, so this is more than enough, even with one exploding as another flies
-const grenadeRadiusM = 0.04;
-const grenadeColour = 0x3d4a2c;
+const tumbleRadps = 11; // in the air it spins; it stays lying on its side, so it does not jump when it comes to rest
 const handForwardM = 0.4; // where the grenade leaves the hand: this far in front of the eyes
 const wallGapM = 0.1; // against a wall it starts this far from it
 const trailColour = 0xffb040; // warm and bright, so an enemy grenade's flight is easy to follow
@@ -32,10 +31,10 @@ export function dummyBlastTarget(dummy: Target, events: EventBus<WeaponEvents>):
   };
 }
 
-/** One grenade of the pool: its rules, its mesh, and the trail drawn behind an enemy's grenade in flight (4.12). */
+/** One grenade of the pool: its rules, its model, and the trail drawn behind an enemy's grenade in flight (4.12). */
 interface Slot {
   grenade: Grenade;
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
   /** Its points are newest first. */
   trail: THREE.Line;
 }
@@ -68,12 +67,12 @@ export class GrenadeSystem implements GrenadeHooks {
     private readonly targets: readonly BlastTarget[],
     /** The player: the damage he would take is published (`player:blast`) for the health system to use. */
     private readonly player: BlastTarget,
+    /** Makes one grenade to look at, lying on its side. */
+    makeLook: () => THREE.Object3D,
   ) {
-    const geometry = new THREE.SphereGeometry(grenadeRadiusM, 12, 8);
-    const material = new THREE.MeshStandardMaterial({ color: grenadeColour, roughness: 0.6, metalness: 0.3 });
     const trailMaterial = new THREE.LineBasicMaterial({ color: trailColour, transparent: true, opacity: trailOpacity });
     for (let i = 0; i < poolSize; i++) {
-      const mesh = new THREE.Mesh(geometry, material);
+      const mesh = new THREE.Group().add(makeLook());
       mesh.visible = false;
       scene.add(mesh);
       const trailGeometry = new THREE.BufferGeometry();
@@ -84,7 +83,7 @@ export class GrenadeSystem implements GrenadeHooks {
       scene.add(trail);
       this.pool.push({ grenade: new Grenade(), mesh, trail });
     }
-    events.on('grenade:release', () => this.throwGrenade());
+    events.on('grenade:release', ({ fuseLeftSec }) => this.throwGrenade(fuseLeftSec));
   }
 
   /** How many grenades are in the air or waiting to go off. */
@@ -146,6 +145,7 @@ export class GrenadeSystem implements GrenadeHooks {
       this.current = null;
       mesh.visible = grenade.active;
       mesh.position.copy(grenade.position);
+      if (!grenade.resting) mesh.rotation.y += tumbleRadps * dtSec;
       if (grenade.enemy) this.updateTrail(slot, dtSec);
     }
   }
@@ -188,7 +188,7 @@ export class GrenadeSystem implements GrenadeHooks {
     }
   }
 
-  private throwGrenade(): void {
+  private throwGrenade(fuseLeftSec: number): void {
     const slot = this.pool.find((p) => !p.grenade.active);
     if (!slot) return; // never happens with a carry limit of 2
     this.camera.updateMatrixWorld();
@@ -207,7 +207,7 @@ export class GrenadeSystem implements GrenadeHooks {
     this.tilt.setFromAxisAngle(this.right, grenadeConfig.throwUpRad);
     this.velocity.copy(this.direction).applyQuaternion(this.tilt).multiplyScalar(grenadeConfig.throwSpeedMps);
 
-    slot.grenade.launch(this.spawn, this.velocity);
+    slot.grenade.launch(this.spawn, this.velocity, false, fuseLeftSec);
     slot.mesh.position.copy(this.spawn);
     slot.mesh.visible = true;
     this.events.emit('grenade:thrown', { position: this.spawn, velocity: this.velocity });

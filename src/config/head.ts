@@ -1,7 +1,8 @@
 import type { Jolt } from '../weapons/viewmodel/turn';
 import type { Transform } from '../weapons/viewmodel/timeline';
 import type { GunId } from '../weapons/events';
-import { checkClips, handlingClips, knifeClips, pistolCheckClip, pistolReloadClip, reloadClips, rifleReloadClip } from './hands';
+import { capFlickedSec, healJabSec, injectorDroppedSec, pinPulledSec } from './leftHand';
+import { checkClips, grenadeThrow, handlingClips, knifeClips, pistolCheckClip, pistolReloadClip, reloadClips, rifleReloadClip } from './hands';
 
 // How the player's view moves with what the hands do (decision 324). The turns are written as large as a gun's own (rad); the view
 // takes only a small share of them (`headFollowShare` and `headShakeShare` in viewmodel.ts), so 0.3 here is about half a degree.
@@ -74,6 +75,21 @@ const slashCuesOf = (side: 1 | -1): readonly HeadCue[] => [
   { atSec: knifeClips.windUpSec + 0.2, turn: null },
 ];
 export const slashCues = [slashCuesOf(1), slashCuesOf(-1)] as const;
+
+/** By the seconds of the throw: down to the pin, back with the arm, and through with it. */
+export const throwCues: readonly HeadCue[] = [
+  { atSec: 0, turn: look(-0.2, 0.05, 0.12) },
+  { atSec: pinPulledSec, turn: look(0.15, 0.3, 0.3), hit: felt(0.05, 0.09) },
+  { atSec: grenadeThrow.windupSec + 0.001, turn: look(-0.35, -0.4, -0.4) }, // it waits before this while cooking
+  { atSec: 0.62, turn: null },
+];
+/** And of a heal: down to the arm, and the jab. */
+export const healCues: readonly HeadCue[] = [
+  { atSec: 0, turn: look(-0.12, 0.1, 0.12) },
+  { atSec: capFlickedSec, turn: look(-0.1, -0.1, -0.1), hit: felt(0.03, 0.03) },
+  { atSec: healJabSec, turn: look(-0.3, -0.2, -0.22), hit: felt(-0.12, 0.08) },
+  { atSec: injectorDroppedSec - 0.06, turn: null },
+];
 
 /** Small hits: the gun coming to the eye or leaving it, and picking something up. */
 export const aimFelt = felt(0.025, 0.03);

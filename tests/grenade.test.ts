@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { PerspectiveCamera, Scene, Vector3 } from 'three';
+import { Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { audioConfig, audioConfigDefaults } from '../src/config/audio';
 import { grenadeConfig, grenadeConfigDefaults } from '../src/config/grenade';
-import { pistolConfig } from '../src/config/pistol';
-import { rifleConfig } from '../src/config/rifle';
-import { viewmodelConfigDefaults } from '../src/config/viewmodel';
+import { grenadeThrow } from '../src/config/hands';
+import { healthConfigDefaults } from '../src/config/health';
 import { WeaponSounds } from '../src/audio/weaponSounds';
 import type { SoundName } from '../src/audio/recipes';
 import type { PlayOptions, SoundPlayer } from '../src/audio/soundPlayer';
@@ -15,14 +14,10 @@ import { Explosions } from '../src/fx/explosions';
 import type { RoomBox } from '../src/data/greyboxRoom';
 import { buildGreybox } from '../src/level/greybox';
 import type { WeaponEvents } from '../src/weapons/events';
-import { Gun } from '../src/weapons/gun';
 import { blastDamageAt, isShielded, resolveBlast, type BlastTarget } from '../src/weapons/grenade/blast';
 import { Grenade, type GrenadeHooks } from '../src/weapons/grenade/grenade';
 import { dummyBlastTarget, GrenadeSystem } from '../src/weapons/grenade/grenadeSystem';
 import { GrenadeThrower } from '../src/weapons/grenade/thrower';
-import { Knife } from '../src/weapons/knife';
-import { ViewmodelAnimator, type AnimatorInput } from '../src/weapons/viewmodel/animator';
-import { WeaponSet } from '../src/weapons/weaponSet';
 
 const dtSec = 1 / 60;
 const farCrate: RoomBox = { kind: 'prop', xM: 80, zM: 80, widthM: 1, depthM: 1, heightM: 1 };
@@ -159,13 +154,19 @@ describe('cover against a blast', () => {
 describe('GrenadeThrower', () => {
   const setup = (start = 2) => {
     const events = new EventBus<WeaponEvents>();
-    const seen = { pin: 0, release: 0 };
+    const seen = { pin: 0, release: 0, lever: 0, ticks: [] as number[], fuseLeftSec: -1, clockSec: 0 };
     events.on('grenade:pin', () => seen.pin++);
-    events.on('grenade:release', () => seen.release++);
+    events.on('grenade:release', ({ fuseLeftSec }) => {
+      seen.release++;
+      seen.fuseLeftSec = fuseLeftSec;
+    });
+    events.on('grenade:lever', () => seen.lever++);
+    events.on('grenade:tick', () => seen.ticks.push(seen.clockSec));
     return { thrower: new GrenadeThrower(events, start), seen };
   };
-  const press = { pressed: true, canThrow: true };
-  const none = { pressed: false, canThrow: true };
+  const press = { pressed: true, held: true, canThrow: true };
+  const none = { pressed: false, held: false, canThrow: true };
+  const holding = { ...none, held: true };
   const run = (thrower: GrenadeThrower, seconds: number) => {
     for (let i = 0; i < Math.round(seconds / dtSec); i++) thrower.update(dtSec, none);
   };
@@ -181,39 +182,50 @@ describe('GrenadeThrower', () => {
     expect(seen.pin).toBe(1);
     expect(thrower.count).toBe(1);
     expect(thrower.busy).toBe(true);
-    run(thrower, grenadeConfig.windupSec - 0.1);
+    run(thrower, 0.45);
     expect(seen.release).toBe(0);
-    run(thrower, 0.15);
+    run(thrower, 0.1);
     expect(seen.release).toBe(1);
+    expect([seen.lever, seen.ticks.length, seen.fuseLeftSec]).toEqual([0, 0, grenadeConfig.fuseSec]); // a tap: nothing burned in his hand
     expect(thrower.busy).toBe(true);
-    run(thrower, grenadeConfig.followThroughSec);
+    run(thrower, grenadeThrow.followThroughSec);
     expect(thrower.busy).toBe(false);
     expect(seen.release).toBe(1); // only once
   });
 
-  it('reports progress, and the share at which the grenade leaves the hand', () => {
-    const { thrower } = setup();
-    expect(thrower.progress).toBe(0);
+  it('held, it cooks: the arm waits, the lever flies, the ticks speed up, and it is thrown with the fuse that is left', () => {
+    const { thrower, seen } = setup();
     thrower.update(dtSec, press);
-    run(thrower, grenadeConfig.windupSec);
-    expect(thrower.progress).toBeCloseTo(thrower.releaseShare, 1);
-    expect(thrower.releaseShare).toBeCloseTo(grenadeConfig.windupSec / (grenadeConfig.windupSec + grenadeConfig.followThroughSec));
+    for (let i = 0; i < 120; i++) {
+      seen.clockSec += dtSec;
+      thrower.update(dtSec, holding);
+    }
+    expect([seen.lever, seen.release, thrower.throwSec]).toEqual([1, 0, grenadeThrow.windupSec]);
+    const burnedSec = 2 - grenadeThrow.windupSec;
+    expect(thrower.cookShare).toBeCloseTo(burnedSec / grenadeConfig.fuseSec, 1);
+    const gaps = seen.ticks.slice(1).map((sec, i) => sec - seen.ticks[i]);
+    expect(gaps.length).toBeGreaterThan(1);
+    expect(gaps[gaps.length - 1]).toBeLessThan(gaps[0]);
+    run(thrower, grenadeThrow.throwSec + 0.05);
+    expect(seen.release).toBe(1);
+    expect(seen.fuseLeftSec).toBeCloseTo(grenadeConfig.fuseSec - burnedSec - grenadeThrow.throwSec, 1);
+    expect(thrower.cookShare).toBe(0);
+    run(thrower, grenadeThrow.followThroughSec);
+    expect([thrower.busy, seen.lever, seen.release]).toEqual([false, 1, 1]);
   });
 
-  it('says once when the throw has ended and the hands are free', () => {
-    const { thrower } = setup();
+  it('held until the fuse is out, it goes off in his hand', () => {
+    const { thrower, seen } = setup();
     thrower.update(dtSec, press);
-    let finished = 0;
-    for (let i = 0; i < 120; i++) {
-      thrower.update(dtSec, none);
-      if (thrower.justFinished) finished++;
-    }
-    expect(finished).toBe(1);
+    for (let i = 0; i < 60 * (grenadeThrow.windupSec + grenadeConfig.fuseSec) + 3; i++) thrower.update(dtSec, holding);
+    expect([seen.release, seen.fuseLeftSec]).toEqual([1, 0]);
+    // At arm's length from his chest that is more than all his health.
+    expect(blastDamageAt(0.7)).toBeGreaterThan(healthConfigDefaults.maxHealth);
   });
 
   it('does nothing with none left, when it may not throw, or while already throwing', () => {
     const { thrower, seen } = setup(1);
-    thrower.update(dtSec, { pressed: true, canThrow: false });
+    thrower.update(dtSec, { ...press, canThrow: false });
     expect(seen.pin).toBe(0);
     thrower.update(dtSec, press);
     thrower.update(dtSec, press); // pressed again mid-throw
@@ -247,7 +259,7 @@ describe('GrenadeSystem', () => {
       hurt: () => {},
     };
     const targets = dummies.map((d) => dummyBlastTarget(d, events));
-    const system = new GrenadeSystem(new Scene(), events, collision, camera, targets, playerTarget);
+    const system = new GrenadeSystem(new Scene(), events, collision, camera, targets, playerTarget, () => new Object3D());
     const seen = { thrown: 0, bounced: 0, exploded: [] as Vector3[], blasts: [] as { damage: number; distanceM: number }[], deafened: [] as number[], hits: 0 };
     events.on('grenade:thrown', () => seen.thrown++);
     events.on('grenade:bounced', () => seen.bounced++);
@@ -255,7 +267,7 @@ describe('GrenadeSystem', () => {
     events.on('player:blast', (b) => seen.blasts.push(b));
     events.on('player:deafened', ({ intensity }) => seen.deafened.push(intensity));
     events.on('target:hit', () => seen.hits++);
-    const throwNow = () => events.emit('grenade:release', undefined);
+    const throwNow = () => events.emit('grenade:release', { fuseLeftSec: grenadeConfig.fuseSec });
     const run = (seconds: number) => {
       for (let i = 0; i < Math.round(seconds / dtSec); i++) system.update(dtSec);
     };
@@ -390,8 +402,9 @@ describe('grenade sounds and the ringing-ears hook', () => {
   };
 
   it('the pin, the throw, the bounces and the blast each have a sound; the blast and bounces come from where they are', () => {
-    const { events, player } = setup();
+    const { events, player, sounds } = setup();
     events.emit('grenade:pin', undefined);
+    sounds.update(0.3); // when the finger pulls it
     events.emit('grenade:thrown', { position: new Vector3(), velocity: new Vector3() });
     events.emit('grenade:bounced', { position: new Vector3(2, 0, -3), speedMps: 5 });
     events.emit('grenade:exploded', { position: new Vector3(4, 0, -9), radiusM: 5 });
@@ -429,46 +442,6 @@ describe('grenade sounds and the ringing-ears hook', () => {
   });
 });
 
-describe('the grenade in the viewmodel and the weapon after a throw', () => {
-  const idle: AnimatorInput = { weapon: 'grenade', drawProgress: 1, reloadProgress: null, sprinting: false, throwReleaseShare: 0.58 };
-
-  it('the throw raises the hand, swings it forward through the release, and drops it away, smoothly', () => {
-    const animator = new ViewmodelAnimator();
-    let previousZ = 0;
-    let highest = -Infinity;
-    let forwardmost = Infinity;
-    for (let i = 0; i <= 200; i++) {
-      animator.update(dtSec, { ...idle, throwProgress: i / 200 });
-      if (i > 0) expect(Math.abs(animator.pose.z - previousZ)).toBeLessThan(0.05);
-      previousZ = animator.pose.z;
-      highest = Math.max(highest, animator.pose.y);
-      forwardmost = Math.min(forwardmost, animator.pose.z);
-    }
-    expect(highest).toBeGreaterThan(0.03);
-    expect(forwardmost).toBeLessThan(-0.15);
-    expect(animator.pose.y).toBeLessThan(-0.15); // the hand is down and away at the end
-  });
-
-  it('after a throw the weapon is drawn again, with no switch event', () => {
-    const events = new EventBus<WeaponEvents>();
-    let switched = 0;
-    events.on('weapon:switched', () => switched++);
-    const set = new WeaponSet(events, new Gun(events, 'rifle', rifleConfig, true, () => 0.999), new Gun(events, 'pistol', pistolConfig, false, () => 0.999), new Knife(events));
-    expect(set.drawProgress).toBe(1);
-    set.redraw();
-    expect(set.drawing).toBe(true);
-    expect(set.drawProgress).toBe(0);
-    const none = { select: null, wheelSteps: 0, triggerHeld: false, triggerPressed: false, reloadPressed: false, checkRequested: false, canFire: true };
-    for (let i = 0; i < 60; i++) set.update(dtSec, none);
-    expect(set.drawProgress).toBe(1);
-    expect(switched).toBe(0);
-  });
-
-  it('keeps the animation numbers in range', () => {
-    expect(viewmodelConfigDefaults.drawLowerM).toBeGreaterThan(0);
-  });
-});
-
 // Random play: presses of G mixed with everything else. Grenades are never more than were thrown, the count stays in range,
 // and every blast comes from a throw.
 describe('grenade random play', () => {
@@ -482,7 +455,7 @@ describe('grenade random play', () => {
       camera.position.set(0, 1.6, 0);
       camera.rotation.y = (random() - 0.5) * 3;
       const target: BlastTarget = { chest: (out) => out.set(0, 1, 0), vulnerable: () => true, hurt: () => {} };
-      const system = new GrenadeSystem(new Scene(), events, collision, camera, [], target);
+      const system = new GrenadeSystem(new Scene(), events, collision, camera, [], target, () => new Object3D());
       const thrower = new GrenadeThrower(events, 2);
       let thrown = 0;
       let exploded = 0;
@@ -490,7 +463,7 @@ describe('grenade random play', () => {
       events.on('grenade:exploded', () => exploded++);
       for (let tick = 0; tick < 6000; tick++) {
         if (random() < 0.01) thrower.give(1);
-        thrower.update(dtSec, { pressed: random() < 0.03, canThrow: random() < 0.9 });
+        thrower.update(dtSec, { pressed: random() < 0.03, held: random() < 0.95, canThrow: random() < 0.9 });
         system.update(dtSec);
         if (thrower.count < 0 || thrower.count > grenadeConfig.carryLimit) throw new Error('count out of range');
         if (exploded > thrown) throw new Error('a blast without a throw');

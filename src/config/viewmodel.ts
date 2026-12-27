@@ -15,20 +15,8 @@ export const viewmodelConfigDefaults = {
   pistolSlideBackM: 0.04,
   slideBackSec: 0.04,
 
-  // Draw of the grenade hand (the weapons have clips): it rises from below and tilts into place, with a little overshoot.
-  drawLowerM: 0.28,
-  drawTiltRad: 0.7,
-  drawOvershoot: 1.6,
-
-  // Sprint pose: the grenade hand is lowered and angled across.
+  // Sprint pose: lowered and across, but in the picture.
   sprintPoseTimeSec: 0.18,
-  sprintOffsetXM: -0.03,
-  sprintOffsetYM: -0.12,
-  sprintOffsetZM: 0.03,
-  sprintPitchRad: -0.25,
-  sprintYawRad: 0.6,
-  sprintRollRad: -0.3,
-  // The guns' and the knife's own, since they are held in real hands (7c.2): lowered and across, but in the picture.
   gunSprintOffsetXM: -0.02,
   gunSprintOffsetYM: -0.045,
   gunSprintOffsetZM: 0,

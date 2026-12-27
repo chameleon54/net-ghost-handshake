@@ -3,12 +3,13 @@ import { aimUpDeg, breakOffSec, checkHeld, knifeClips, knifeGrip, knifeInspect, 
 import { viewConfig } from '../../config/view';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { EventBus } from '../../core/events';
-import type { GunId, WeaponEvents } from '../events';
+import type { GunId, WeaponEvents, WeaponId } from '../events';
 import { ViewmodelAnimator, type AnimatorInput, type Pose, type PreviewKind } from './animator';
-import { handTurn } from './arms';
+import { type Arms, handTurn } from './arms';
 import type { ClipPlayer } from './clips';
+import { LeftHand } from './leftHand';
 import type { LoopName } from './movementClips';
-import { buildModels, type KnifeHands, type RealHands, type ViewFiles, type ViewWeapon, type WeaponModel } from './models';
+import { buildModels, type KnifeHands, type RealHands, type ViewFiles, type WeaponModel } from './models';
 import { segment, slashShare, smooth } from './timeline';
 import type { HeadTurn } from './turn';
 
@@ -47,8 +48,8 @@ export class Viewmodel {
   /** Each gun's ejection port in camera space, kept up to date every frame, for the casings. */
   readonly ejectionPorts: Record<GunId, THREE.Vector3> = { rifle: new THREE.Vector3(), pistol: new THREE.Vector3() };
 
-  private readonly models: Record<ViewWeapon, WeaponModel>;
-  private currentWeapon: ViewWeapon = 'rifle';
+  private readonly models: Record<WeaponId, WeaponModel>;
+  private currentWeapon: WeaponId = 'rifle';
   private readonly magazinePoint = new THREE.Vector3();
   private readonly inHand = new THREE.Matrix4();
   private readonly held = new THREE.Matrix4();
@@ -56,12 +57,14 @@ export class Viewmodel {
   private readonly heldTurn = new THREE.Quaternion();
   private readonly heldScale = new THREE.Vector3();
   private readonly animator = new ViewmodelAnimator();
+  private readonly leftHand: LeftHand;
 
   private wasInspecting = false;
   private readonly knifeRest = new THREE.Quaternion();
 
   constructor(private readonly events: EventBus<WeaponEvents>, files: ViewFiles) {
     this.models = buildModels(files);
+    this.leftHand = new LeftHand(this.scene, files);
     this.knifeRest.copy(this.models.knife.knifeHands!.knife.quaternion);
     this.scene.add(new THREE.HemisphereLight(lightColours.sky, lightColours.ground, lightStrength.sky));
     const sun = new THREE.DirectionalLight(0xffffff, lightStrength.sun);
@@ -80,6 +83,19 @@ export class Viewmodel {
     events.on('pickup:taken', () => this.pickedUp());
   }
 
+  /** Draws everything Rook can ever hold once, before the game starts: the first knife or heal must not stop the game for a moment. */
+  warmUp(draw: () => void): void {
+    const changed: { object: THREE.Object3D; visible: boolean; frustumCulled: boolean }[] = [];
+    this.scene.traverse((object) => {
+      const { visible, frustumCulled } = object;
+      changed.push({ object, visible, frustumCulled });
+      object.visible = true;
+      object.frustumCulled = false;
+    });
+    draw();
+    for (const { object, ...was } of changed) Object.assign(object, was);
+  }
+
   setAspect(aspect: number): void {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
@@ -87,7 +103,7 @@ export class Viewmodel {
 
   /**
    * Where the HUD's floating magazine picture goes while checking, as a point from -1 to 1 on each axis (y up): beside the
-   * magazine as it is lifted and tipped toward the camera. False for the knife and the grenade, which have no magazine.
+   * magazine as it is lifted and tipped toward the camera. False for the knife, which has none.
    */
   magazineScreen(out: { x: number; y: number }): boolean {
     const mag = this.models[this.currentWeapon].mag;
@@ -135,7 +151,7 @@ export class Viewmodel {
     this.wasInspecting = this.animator.inspecting;
     const pose = this.animator.pose;
 
-    for (const [id, model] of Object.entries(this.models) as [ViewWeapon, WeaponModel][]) {
+    for (const [id, model] of Object.entries(this.models) as [WeaponId, WeaponModel][]) {
       model.root.visible = id === input.weapon;
     }
     this.currentWeapon = input.weapon;
@@ -156,17 +172,24 @@ export class Viewmodel {
     if (model.slide) model.slide.position.z = base.slideZ + pose.slideZ;
     if (model.stuckCasing) model.stuckCasing.visible = pose.stuckCasing;
     if (model.round) model.round.visible = (input.chambered ?? false) && !pose.stuckCasing;
-    // The grenade leaves the hand at the release; the empty hand follows through.
-    if (model.held) model.held.visible = (input.throwProgress ?? 0) < (input.throwReleaseShare ?? 1);
 
-    if (model.knifeHands) this.placeKnifeHands(model, model.knifeHands, pose);
+    if (model.knifeHands) {
+      this.placeKnifeHands(model, model.knifeHands, pose);
+      this.takeLeftHand(dtSec, model.knifeHands.arms, model, input);
+    }
     // Tracers start where the muzzle really is this frame, and casings where the ejection port is.
     if (model.real && model.muzzle && model.ejection && (input.weapon === 'rifle' || input.weapon === 'pistol')) {
       this.placeRealHands(input.weapon, model, model.real, pose, input);
+      this.takeLeftHand(dtSec, model.real.arms, model, input);
       this.scene.updateMatrixWorld();
       model.muzzle.getWorldPosition(this.muzzles[input.weapon]);
       model.ejection.getWorldPosition(this.ejectionPorts[input.weapon]);
     }
+  }
+
+  /** Throwing a grenade or using a heal, the left hand leaves the weapon (7c.6). */
+  private takeLeftHand(dtSec: number, arms: Arms, { root }: WeaponModel, { throwSec = null, healSec = null, cookShare = 0 }: AnimatorInput): void {
+    this.leftHand.update(dtSec, arms, root, { throwSec, healSec, cookShare }, this.animator.movement);
   }
 
   /** The knife (7c.5): the clips move the palms, the knife goes with the right one, and Rook's arms follow them. */

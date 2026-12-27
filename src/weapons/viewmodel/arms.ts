@@ -49,6 +49,8 @@ export class Arms {
   /** Where the gun is held: a point on a bone of the right hand. */
   readonly gunHand: THREE.Object3D;
   private readonly sides: Record<Side, OneArm>;
+  /** The tip of the right index finger: it pulls a grenade's pin. */
+  private readonly indexTip: THREE.Object3D;
 
   /** `root` in the open pose its file has. */
   constructor(readonly root: THREE.Object3D, animations: readonly THREE.AnimationClip[]) {
@@ -84,13 +86,15 @@ export class Arms {
       };
     };
     this.sides = { left: oneArm('l'), right: oneArm('r') };
+    this.indexTip = bone('index_03_r');
   }
 
   /**
    * Moves a hand from where the clip has it to `grip`; its fingers stay as they are. Call after the clips and the gun
-   * have been placed and their world matrices updated.
+   * have been placed and their world matrices updated. `body`: where the shoulder is and to which side the elbow points when the
+   * arm does not go along with the weapon, and how much of that (0 to 1).
    */
-  reach(grip: THREE.Object3D, side: Side = 'left'): void {
+  reach(grip: THREE.Object3D, side: Side = 'left', body?: { shoulder: THREE.Vector3; elbow: THREE.Vector3; share: number }): void {
     const { upper, forearm, hand, handToBone, palmToWrist, upperM, lowerM } = this.sides[side];
     upper.getWorldPosition(shoulder);
     forearm.getWorldPosition(elbow);
@@ -101,6 +105,10 @@ export class Arms {
     handToForearm.copy(handWas).invert().multiply(forearmTurn);
     upperWas.subVectors(elbow, shoulder).normalize();
     toward.copy(elbow).addScaledVector(shoulder, -0.5).addScaledVector(wrist, -0.5); // the elbow stays on its side
+    if (body) {
+      shoulder.lerp(body.shoulder, body.share);
+      toward.normalize().lerp(body.elbow, body.share);
+    }
 
     // The palm goes to the grip.
     grip.getWorldQuaternion(turn);
@@ -125,6 +133,17 @@ export class Arms {
     grip.position.copy(part.worldToLocal(this.palmAt()));
     turn.copy(hand.getWorldQuaternion(handWas)).multiply(boneToHand.copy(handToBone).invert());
     grip.quaternion.copy(part.getWorldQuaternion(targetTurn).invert()).multiply(turn);
+  }
+
+  /** The tip of the right index finger, in the scene's space. */
+  fingertip(out: THREE.Vector3): THREE.Vector3 {
+    return this.indexTip.getWorldPosition(out);
+  }
+
+  /** A place on the right forearm, `share` of the way from the elbow to the wrist, in the scene's space. */
+  forearmAt(share: number, out: THREE.Vector3): THREE.Vector3 {
+    const { forearm, hand } = this.sides.right;
+    return forearm.getWorldPosition(out).lerp(hand.getWorldPosition(wrist), share);
   }
 
   /** Where a palm is now, in the scene's space. */

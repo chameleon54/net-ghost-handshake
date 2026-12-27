@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { PerspectiveCamera, Scene, Vector3 } from 'three';
+import { Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { aggressionConfig, aggressionSetting } from '../src/config/aggression';
 import { enemyGrenadeConfig } from '../src/config/enemyGrenades';
 import { grenadeConfig } from '../src/config/grenade';
@@ -266,7 +266,7 @@ describe('the grenade system with enemy grenades (4.12)', () => {
     events.on('grenade:exploded', () => seen.exploded++);
     const dummy = new Dummy(0, 1.5, 0);
     const player: BlastTarget = { chest: (out) => out.set(50, 1, 50), vulnerable: () => true, hurt: () => {} };
-    const system = new GrenadeSystem(new Scene(), events, collisionWith(), new PerspectiveCamera(), [dummyBlastTarget(dummy, events)], player);
+    const system = new GrenadeSystem(new Scene(), events, collisionWith(), new PerspectiveCamera(), [dummyBlastTarget(dummy, events)], player, () => new Object3D());
     return { system, seen, dummy };
   }
 

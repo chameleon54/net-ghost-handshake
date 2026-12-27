@@ -166,6 +166,20 @@ export const pistolPullTurn = { x: -0.09, y: 0.065, z: -0.04, pitchRad: 0.1, yaw
 
 /** The pistol's inspect: code turns the gun (`pistolInspectSteps` in viewmodel/timeline.ts), then the hand pulls the slide and waits. */
 export const pistolInspect = { handFromSec: 1.3, lookSec: 0.5 } as const;
+/**
+ * The grenade throw (7c.6, decision 325), made in code (its path is in config/leftHand.ts). The left hand throws, the right one keeps
+ * the weapon. The rules take their times from here.
+ */
+export const grenadeThrow = {
+  /** From pressing G to the arm being back, the pin out. Here it waits while G is held. */
+  windupSec: 0.4,
+  /** From letting go to the grenade leaving the hand. */
+  throwSec: 0.1,
+  /** The arm swings through, and the hand is back on the weapon. */
+  followThroughSec: 0.45,
+} as const;
+export const grenadeThrowSec = grenadeThrow.windupSec + grenadeThrow.throwSec + grenadeThrow.followThroughSec;
+
 /** Hits that shake either gun: how far they knock it back (m), up and over (rad). */
 export const gunJolts = {
   /** The hand slaps onto the slide or the handle. */

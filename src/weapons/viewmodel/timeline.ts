@@ -23,13 +23,6 @@ export const easeIn = (t: number): number => t * t;
 /** Slows down as it arrives. */
 export const easeOut = (t: number): number => 1 - (1 - t) * (1 - t);
 
-/** Goes past 1 and settles back to 1: the overshoot of a snappy draw. `overshoot` of 1.7 is the classic amount. */
-export function easeOutBack(t: number, overshoot: number): number {
-  const c = overshoot + 1;
-  const u = t - 1;
-  return 1 + c * u * u * u + overshoot * u * u;
-}
-
 // ---- Reload ----
 
 /** Where the gun's reload clip is: its own clock, and how much of the clip shows over the usual hold (0 to 1). */
@@ -177,7 +170,7 @@ export function inspectSlidePose(sec: number, out: SlideHandPose): SlideHandPose
   return slidePullPose({ sec: Math.max(sec - pistolInspect.handFromSec, 0), reachSec: pistolSlidePull.reachSec, fromShare: 0, last: true }, pistolInspect.lookSec, out);
 }
 
-// ---- Keyframed poses (inspect, grenade throw) ----
+// ---- Steps (the inspects) ----
 
 /** Where the whole weapon is, as offsets from its rest. */
 export interface Transform {
@@ -190,28 +183,8 @@ export interface Transform {
 }
 
 export interface Key extends Transform {
-  /** When this key is reached: a share of the whole animation (0 to 1), or seconds for the steps of the guns' inspects. */
+  /** From this second on. */
   t: number;
-}
-
-/** Moves smoothly from key to key. Before the first key and after the last it holds still. Keys must be in time order. */
-export function sampleKeys(keys: readonly Key[], t: number, out: Transform): void {
-  let from = keys[0];
-  let to = keys[keys.length - 1];
-  for (let i = 0; i < keys.length - 1; i++) {
-    if (t <= keys[i + 1].t) {
-      from = keys[i];
-      to = keys[i + 1];
-      break;
-    }
-  }
-  const u = t <= keys[0].t ? 0 : t >= keys[keys.length - 1].t ? 1 : smooth(segment(t, from.t, to.t));
-  out.x = from.x + (to.x - from.x) * u;
-  out.y = from.y + (to.y - from.y) * u;
-  out.z = from.z + (to.z - from.z) * u;
-  out.pitchRad = from.pitchRad + (to.pitchRad - from.pitchRad) * u;
-  out.yawRad = from.yawRad + (to.yawRad - from.yawRad) * u;
-  out.rollRad = from.rollRad + (to.rollRad - from.rollRad) * u;
 }
 
 const at = (t: number, x: number, y: number, z: number, pitchRad: number, yawRad: number, rollRad: number): Key => ({ t, x, y, z, pitchRad, yawRad, rollRad });
@@ -280,18 +253,3 @@ export const rifleInspectSteps: readonly Key[] = [
   at(rifleInspectLetGoSec - inspectClip.lookSec, -0.06, 0.09, -0.09, 0.09, -0.07, 0.62),
   at(rifleInspectLetGoSec + 0.08, 0, 0, 0, 0, 0, 0),
 ];
-
-/**
- * The grenade throw: the hand comes up with the pin pulled, goes back, swings forward through the release, and drops
- * away. `releaseShare` is the share of the throw at which the grenade leaves the hand, so the swing meets it.
- */
-export function grenadeThrowKeys(releaseShare: number): readonly Key[] {
-  const r = Math.min(Math.max(releaseShare, 0.1), 0.9);
-  return [
-    at(0, 0, -0.2, 0.05, 0.6, 0, 0),
-    at(r * 0.3, 0, 0, 0, 0.2, 0, 0),
-    at(r * 0.9, 0.04, 0.06, 0.1, 0.7, 0, 0.2),
-    at(r + (1 - r) * 0.35, -0.03, -0.02, -0.3, -0.5, 0, -0.1),
-    at(1, 0, -0.22, -0.05, -0.2, 0, 0),
-  ];
-}

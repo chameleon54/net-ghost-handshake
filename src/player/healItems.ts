@@ -33,6 +33,11 @@ export class HealItems {
     return this.sinceStartSec !== null;
   }
 
+  /** How far through using one, 0 to 1, or null. */
+  get progress(): number | null {
+    return this.sinceStartSec === null ? null : Math.min(this.sinceStartSec / Math.max(healthConfig.healUseSec, 0.01), 1);
+  }
+
   /** Picks up heals (from a drop, later), up to the carry limit. Returns how many were taken. */
   give(count: number): number {
     const taken = Math.max(Math.min(count, healthConfig.healCarryLimit - this.carried), 0);

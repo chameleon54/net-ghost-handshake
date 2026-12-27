@@ -8,8 +8,9 @@ import { Gun } from '../src/weapons/gun';
 import { Knife } from '../src/weapons/knife';
 import { ViewmodelAnimator, type AnimatorInput } from '../src/weapons/viewmodel/animator';
 import { Spring } from '../src/weapons/viewmodel/spring';
-import { easeOutBack, reloadClipPose, restingClip, segment, slashShare, smooth } from '../src/weapons/viewmodel/timeline';
-import { handlingClips, reloadClips, rifleHandlingClips, rifleReloadClip } from '../src/config/hands';
+import { reloadClipPose, restingClip, segment, slashShare, smooth } from '../src/weapons/viewmodel/timeline';
+import { healAction } from '../src/config/leftHand';
+import { grenadeThrowSec, handlingClips, reloadClips, rifleHandlingClips, rifleReloadClip } from '../src/config/hands';
 import { WeaponSet } from '../src/weapons/weaponSet';
 
 const dtSec = 1 / 60;
@@ -60,13 +61,6 @@ describe('timeline curves', () => {
     expect(segment(0.1, 0.2, 0.4)).toBe(0);
     expect(smooth(0)).toBe(0);
     expect(smooth(1)).toBe(1);
-  });
-
-  it('easeOutBack starts at 0, ends at 1 and goes past 1 on the way', () => {
-    expect(easeOutBack(0, 1.6)).toBeCloseTo(0);
-    expect(easeOutBack(1, 1.6)).toBeCloseTo(1);
-    const peak = Math.max(...Array.from({ length: 100 }, (_, i) => easeOutBack(i / 99, 1.6)));
-    expect(peak).toBeGreaterThan(1.05);
   });
 });
 
@@ -124,16 +118,6 @@ describe('ViewmodelAnimator', () => {
     rifle.update(dtSec, idle);
     pistol.update(dtSec, pistolIdle);
     expect(pistol.pose.pitchRad).toBeGreaterThan(rifle.pose.pitchRad);
-  });
-
-  it('the grenade hand comes up by code: it starts lowered and tilted and ends at rest', () => {
-    const animator = new ViewmodelAnimator();
-    const hand: AnimatorInput = { ...idle, weapon: 'grenade' };
-    animator.update(dtSec, { ...hand, drawProgress: 0 });
-    const loweredTo = animator.pose.y;
-    expect(animator.pose.pitchRad).toBeGreaterThan(0.3);
-    animator.update(dtSec, { ...hand, drawProgress: 1 });
-    expect(animator.pose.y - loweredTo).toBeCloseTo(viewmodelConfigDefaults.drawLowerM);
   });
 
   it.each(['rifle', 'pistol'] as const)('the %s comes up and goes away with its clips, not with the move made in code', (weapon) => {
@@ -237,7 +221,10 @@ describe('ViewmodelAnimator', () => {
       ['knife: slash', 'knife', during(0, () => ({})), (a) => a.swung(0)],
       ['knife: slash back', 'knife', during(0, () => ({})), (a) => a.swung(1)],
       ['knife: inspect', 'knife', during(0, () => ({})), (a) => a.inspect()],
-      ['grenade: throw', 'grenade', during(0.8, (throwProgress) => ({ throwProgress }))],
+      ...(['rifle', 'pistol', 'knife'] as const).flatMap((weapon): [string, AnimatorInput['weapon'], ReturnType<typeof during>][] => [
+        [`${weapon}: throw a grenade`, weapon, during(grenadeThrowSec, (progress) => ({ throwSec: progress * grenadeThrowSec }))],
+        [`${weapon}: heal`, weapon, during(healAction.lengthSec, (progress) => ({ healSec: progress * healAction.lengthSec }))],
+      ]),
     ];
     it.each(actions)('%s', (_name, weapon, input, start) => {
       const animator = new ViewmodelAnimator();
@@ -246,7 +233,7 @@ describe('ViewmodelAnimator', () => {
       const rad = most(animator, 5, input(weapon));
       expect(rad).toBeGreaterThan(0.004);
       expect(rad).toBeLessThan(0.05); // under 3 degrees
-      if (weapon !== 'grenade') for (const value of Object.values(animator.headTurn)) expect(Math.abs(value)).toBeLessThan(1e-4);
+      for (const value of Object.values(animator.headTurn)) expect(Math.abs(value)).toBeLessThan(1e-4);
     });
 
     it('walking moves it less than any of those', () => {

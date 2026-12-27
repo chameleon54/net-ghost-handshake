@@ -1,31 +1,27 @@
-import { aimFelt, checkCues, drawCues, hideCues, pickUpFelt, pistolSlideHomeSec, reloadCues, rifleJamCues, slashCues } from '../../config/head';
+import { aimFelt, checkCues, drawCues, healCues, hideCues, pickUpFelt, pistolSlideHomeSec, reloadCues, rifleJamCues, slashCues, throwCues } from '../../config/head';
 import { breakOffSec, checkBreakOffSec, checkLengthsSec, gunJolts, handlingClips, knifeClips, knifeCatchJolt, knifeHitJolt, pistolPullTurn, reloadClips, rifleJamClip, shortClips } from '../../config/hands';
+import { healAction, healJabSec, jabJolt, pinJolt, pinPulledSec, throwAction } from '../../config/leftHand';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import { inspectLengthSec } from '../checkTiming';
-import type { GunId } from '../events';
+import type { GunId, WeaponId } from '../events';
 import { Head } from './head';
-import type { ViewWeapon } from './models';
 import { MovementClips } from './movementClips';
 import { Spring } from './spring';
 import { type HeadTurn, type Jolt, Turn } from './turn';
 import {
   type JamTap,
   clamp01,
-  easeOutBack,
-  grenadeThrowKeys,
   inspectClipPose,
   inspectSlidePose,
   knifeInspectSteps,
   knifeTossPose,
   pistolInspectSteps,
   rifleInspectSteps,
-  type Key,
   type ReloadClipPose,
   checkClipPose,
   jamClipPose,
   reloadClipPose,
   restingClip,
-  sampleKeys,
   segment,
   slidePullPose,
   type Slash,
@@ -85,8 +81,7 @@ export interface Pose {
 
 /** What the game tells the animator each frame. The optional ones default to "nothing is happening". */
 export interface AnimatorInput {
-  /** What is in hand: a weapon, or 'grenade' while one is being thrown. */
-  weapon: ViewWeapon;
+  weapon: WeaponId;
   /** 0 just after switching to the weapon, 1 when the draw is done. */
   drawProgress: number;
   /** 0 to 1 while the weapon is put away for another, or null. */
@@ -97,9 +92,11 @@ export interface AnimatorInput {
   reloadRackShare?: number;
   /** 0 to 1 through checking the magazine, or null. */
   checkProgress?: number | null;
-  /** 0 to 1 through a grenade throw (while `weapon` is 'grenade'), and the share of it at which the grenade leaves the hand. */
-  throwProgress?: number | null;
-  throwReleaseShare?: number;
+  /** Where a grenade throw or the use of a heal is, in the seconds of its action (config/leftHand.ts), or null. */
+  throwSec?: number | null;
+  healSec?: number | null;
+  /** How much of the fuse has burned in the hand, 0 to 1. */
+  cookShare?: number;
   /** True when the gun is empty: the slide or bolt stays locked back. */
   lockedOpen?: boolean;
   /** True while the gun is jammed: the slide or bolt sits part way back with a casing stuck in the port. */
@@ -152,7 +149,8 @@ export class ViewmodelAnimator {
   private readonly kickUp = new Spring(config.kickFrequencyHz, config.kickDampingRatio);
   private readonly swayYaw = new Spring(config.swayFrequencyHz, config.swayDampingRatio);
   private readonly swayPitch = new Spring(config.swayFrequencyHz, config.swayDampingRatio);
-  private readonly keyed: Transform = { x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0 };
+  /** Where the last throw or heal was. */
+  private leftHandSec = 0;
   private sinceShotSec = notStarted;
   /** The last tap on a jam, until the hand is back on the hold. */
   private jamTap: JamTap | null = null;
@@ -169,8 +167,7 @@ export class ViewmodelAnimator {
   private sprintBlend = 0;
   private bobPhase = 0;
   private bobAmount = 0;
-  private weapon: ViewWeapon = 'rifle';
-  private throwKeys: { releaseShare: number; keys: readonly Key[] } = { releaseShare: -1, keys: [] };
+  private weapon: WeaponId = 'rifle';
   private preview: { kind: PreviewKind; timeSec: number; durationSec: number } | null = null;
 
   /** A round left a gun: kick it back and cycle the slide or bolt. */
@@ -237,7 +234,7 @@ export class ViewmodelAnimator {
   playPreview(kind: PreviewKind, durationSec: number): void {
     if (kind === 'fire') {
       if (this.weapon === 'knife') this.swung((this.pose.slashes[1].index + 1) % knifeClips.slashes.length);
-      else if (this.weapon !== 'grenade') this.fired(this.weapon);
+      else this.fired(this.weapon);
     } else if (kind === 'inspect') {
       this.inspect();
     } else {
@@ -251,7 +248,7 @@ export class ViewmodelAnimator {
     // Slow motion slows the motion we drive ourselves (kicks, previews, inspect); the real timers cannot be slowed.
     const motionDtSec = dtSec * config.slowMotionScale;
     const isKnife = input.weapon === 'knife';
-    const gun: GunId | null = input.weapon === 'knife' || input.weapon === 'grenade' ? null : input.weapon;
+    const gun: GunId | null = input.weapon === 'knife' ? null : input.weapon;
 
     this.kickBack.frequencyHz = this.kickUp.frequencyHz = config.kickFrequencyHz;
     this.kickBack.dampingRatio = this.kickUp.dampingRatio = config.kickDampingRatio;
@@ -286,26 +283,26 @@ export class ViewmodelAnimator {
 
     // An inspect gives way to anything else going on, and plays once.
     const hideProgress = input.hideProgress ?? null;
+    const leftHand = this.leftHandAction(input);
     const busy =
-      hideProgress !== null || reloadProgress !== null || checkProgress !== null || drawProgress < 1 || input.sprinting || (input.aimBlend ?? 0) > inspectBusyAim;
+      leftHand !== null || hideProgress !== null || reloadProgress !== null || checkProgress !== null || drawProgress < 1 || input.sprinting || (input.aimBlend ?? 0) > inspectBusyAim;
     if (this.inspectSec !== null) {
       this.inspectSec += motionDtSec;
-      if (busy || input.weapon === 'grenade' || this.inspectSec >= inspectLengthSec(input.weapon)) this.inspectSec = null;
+      if (busy || this.inspectSec >= inspectLengthSec(input.weapon)) this.inspectSec = null;
     }
 
     const pose = this.pose;
-    const draw = gun || isKnife ? 1 : easeOutBack(clamp01(drawProgress), config.drawOvershoot); // the weapons come up with their clips
 
-    // Base pose: draw, kick, sprint.
-    pose.x = sprint * (gun || isKnife ? config.gunSprintOffsetXM : config.sprintOffsetXM);
-    pose.y = sprint * (gun || isKnife ? config.gunSprintOffsetYM : config.sprintOffsetYM) - config.drawLowerM * (1 - draw);
-    pose.z = this.kickBack.value + sprint * (gun || isKnife ? config.gunSprintOffsetZM : config.sprintOffsetZM);
-    pose.pitchRad = this.kickUp.value + sprint * (gun || isKnife ? config.gunSprintPitchRad : config.sprintPitchRad) + config.drawTiltRad * (1 - draw);
-    pose.yawRad = sprint * (gun || isKnife ? config.gunSprintYawRad : config.sprintYawRad);
-    pose.rollRad = sprint * (gun || isKnife ? config.gunSprintRollRad : config.sprintRollRad);
+    // Base pose: kick, sprint.
+    pose.x = sprint * config.gunSprintOffsetXM;
+    pose.y = sprint * config.gunSprintOffsetYM;
+    pose.z = this.kickBack.value + sprint * config.gunSprintOffsetZM;
+    pose.pitchRad = this.kickUp.value + sprint * config.gunSprintPitchRad;
+    pose.yawRad = sprint * config.gunSprintYawRad;
+    pose.rollRad = sprint * config.gunSprintRollRad;
     const breakOff = dtSec / breakOffSec;
     if (gun) this.handleGun(gun, pose, input, drawProgress, hideProgress, breakOff);
-    if (reloadProgress !== null || checkProgress !== null) this.jamTap = null;
+    if (reloadProgress !== null || checkProgress !== null || leftHand) this.jamTap = null;
     this.followReloadClip(pose, gun, input, reloadProgress, rackShare, checkProgress, dtSec);
 
     this.addBobAndSway(dtSec, input, pose);
@@ -346,31 +343,37 @@ export class ViewmodelAnimator {
         toss.outM *= left;
         toss.turnRad = toss.turnRad > Math.PI ? 2 * Math.PI - (2 * Math.PI - toss.turnRad) * left : toss.turnRad * left;
       }
-      const cut = hideProgress !== null ? null : cutSec < 0 ? windUp : cutSec < knifeClips.thrownSec ? thrown : null;
+      const cut = leftHand ? leftHand.turn : hideProgress !== null ? null : cutSec < 0 ? windUp : cutSec < knifeClips.thrownSec ? thrown : null;
       this.turn.update(motionDtSec, this.inspectSec !== null ? stepAt(knifeInspectSteps, this.inspectSec) : cut, pose.knifeThrown);
     }
     else if (gun !== null) {
-      const target = this.inspectSec !== null ? stepAt(gun === 'rifle' ? rifleInspectSteps : pistolInspectSteps, this.inspectSec) : this.jamTap && slideHand.busy ? pistolPullTurn : null;
+      const target = leftHand ? leftHand.turn : this.inspectSec !== null ? stepAt(gun === 'rifle' ? rifleInspectSteps : pistolInspectSteps, this.inspectSec) : this.jamTap && slideHand.busy ? pistolPullTurn : null;
       this.turn.update(motionDtSec, target, pose);
-    }
-
-    // The grenade throw: up with the pin pulled, back, forward through the release, away.
-    if (input.weapon === 'grenade') {
-      const releaseShare = input.throwReleaseShare ?? 0.5;
-      if (this.throwKeys.releaseShare !== releaseShare) this.throwKeys = { releaseShare, keys: grenadeThrowKeys(releaseShare) };
-      sampleKeys(this.throwKeys.keys, clamp01(input.throwProgress ?? 0), this.keyed);
-      this.addTransform(pose, this.keyed);
     }
 
     this.moveHead(input, pose, drawProgress, hideProgress, reloadProgress, checkProgress);
     this.head.update(motionDtSec, this.movement);
   }
 
+  /** The left hand throws a grenade or uses a heal (7c.6): where the weapon goes meanwhile. The hits shake it. */
+  private leftHandAction({ weapon, throwSec = null, healSec = null }: AnimatorInput): { turn: Transform } | null {
+    const sec = throwSec ?? healSec;
+    if (sec === null) {
+      this.leftHandSec = 0;
+      return null;
+    }
+    const hitSec = throwSec !== null ? pinPulledSec : healJabSec;
+    if (this.leftHandSec < hitSec && sec >= hitSec) this.turn.jolt(throwSec !== null ? pinJolt : jabJolt);
+    this.leftHandSec = sec;
+    return { turn: stepAt((throwSec !== null ? throwAction : healAction).weapon[weapon], sec) };
+  }
+
   /** The view goes along with whatever the hands are doing. */
-  private moveHead({ weapon }: AnimatorInput, pose: Pose, drawProgress: number, hideProgress: number | null, reloadProgress: number | null, checkProgress: number | null): void {
+  private moveHead({ weapon, throwSec, healSec }: AnimatorInput, pose: Pose, drawProgress: number, hideProgress: number | null, reloadProgress: number | null, checkProgress: number | null): void {
     const { head } = this;
     const slash = pose.slashes[1];
-    if (weapon === 'grenade') head.follow(this.keyed);
+    if ((throwSec ?? null) !== null) head.play(throwCues, throwSec!);
+    else if ((healSec ?? null) !== null) head.play(healCues, healSec!);
     else if (hideProgress !== null) head.play(hideCues, hideProgress);
     else if (drawProgress < 1) head.play(drawCues[weapon], drawProgress * (weapon === 'knife' ? knifeClips : handlingClips[weapon]).drawLengthSec);
     else if (weapon === 'knife') {
@@ -478,7 +481,7 @@ export class ViewmodelAnimator {
     this.bobAmount += (bobTarget - this.bobAmount) * (1 - Math.exp(-bobSmoothingPerSec * dtSec));
     this.bobPhase += (speedMps / Math.max(config.bobStrideM, 0.1)) * 2 * Math.PI * dtSec;
     const bobScale = this.bobAmount * (input.crouching ? config.bobCrouchScale : 1) * (1 - aim * (1 - config.bobAimScale));
-    if (input.weapon === 'knife' || input.weapon === 'grenade') {
+    if (input.weapon === 'knife') {
       // A gun walks with its clips.
       pose.x += Math.sin(this.bobPhase) * config.bobSideM * bobScale;
       pose.y += Math.sin(2 * this.bobPhase) * config.bobUpM * bobScale;
@@ -495,15 +498,6 @@ export class ViewmodelAnimator {
     // A soft limit: the lag eases toward its largest instead of stopping dead against it, so a long turn does not end abruptly.
     pose.yawRad += softLimit(this.swayYaw.value, config.swayMaxRad);
     pose.pitchRad += softLimit(this.swayPitch.value, config.swayMaxRad);
-  }
-
-  private addTransform(pose: Pose, transform: Readonly<Transform>): void {
-    pose.x += transform.x;
-    pose.y += transform.y;
-    pose.z += transform.z;
-    pose.pitchRad += transform.pitchRad;
-    pose.yawRad += transform.yawRad;
-    pose.rollRad += transform.rollRad;
   }
 
   /** The slide or bolt goes back with the last shot and stays there. */

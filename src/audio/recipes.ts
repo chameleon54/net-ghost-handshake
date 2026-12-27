@@ -30,10 +30,13 @@ export const soundNames = [
   'impact',
   'casing-clink',
   'grenade-pin',
+  'grenade-lever',
+  'grenade-tick',
   'grenade-throw',
   'grenade-bounce',
   'grenade-explosion',
   'ear-ringing',
+  'heal-cap',
   'heal-use',
   'heal-done',
   'heartbeat',
@@ -406,6 +409,29 @@ export const recipes: Record<SoundName, Recipe> = {
       return finish(s, sr, { peak: 0.6 });
     },
   },
+  // The lever of a cooking grenade flies off: a bright spring ping that rings on, so he knows the fuse burns.
+  'grenade-lever': {
+    group: 'handling',
+    variants: 1,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 0.45);
+      metalClick(s, sr, rng, 0, 0.8, 3000);
+      addTone(s, sr, { duration: 0.42, freq: 4150, decay: 0.13, gain: 0.5 });
+      addTone(s, sr, { duration: 0.35, freq: 6240, decay: 0.07, gain: 0.25 });
+      return finish(s, sr, { peak: 0.6 });
+    },
+  },
+  // The fuse burning in his hand: a small dry tick, much softer than the enemies' beep. Repeated, faster as the fuse runs out.
+  'grenade-tick': {
+    group: 'handling',
+    variants: 1,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 0.05);
+      metalClick(s, sr, rng, 0, 0.6, 1900);
+      addTone(s, sr, { duration: 0.04, freq: 1450, decay: 0.012, gain: 0.5 });
+      return finish(s, sr, { peak: 0.45 });
+    },
+  },
   // A throw: a whoosh with a little grunt of air.
   'grenade-throw': {
     group: 'handling',
@@ -500,15 +526,24 @@ export const recipes: Record<SoundName, Recipe> = {
       return finish(s, sr, { peak: 0.45 });
     },
   },
-  // A heal item opened: a snap of the cap, then a soft hiss of the dose going in.
+  // The cap of a heal item snaps off.
+  'heal-cap': {
+    group: 'handling',
+    variants: 1,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 0.12);
+      metalClick(s, sr, rng, 0, 0.8, 2100);
+      return finish(s, sr, { peak: 0.5 });
+    },
+  },
+  // The heal item pressed into the arm: a dull knock, then a soft hiss of the dose going in.
   'heal-use': {
     group: 'handling',
     variants: 1,
     make: (sr, rng) => {
-      const s = createSamples(sr, 0.9);
-      metalClick(s, sr, rng, 0, 0.8, 2100);
-      addNoise(s, sr, { start: 0.05, duration: 0.7, decay: 0.3, gain: 0.45, highpass: 3500, lowpass: 9000, attack: 0.04, rng });
-      thunk(s, sr, 0.04, 0.25, 180, 110);
+      const s = createSamples(sr, 0.45);
+      thunk(s, sr, 0, 0.3, 180, 110);
+      addNoise(s, sr, { start: 0.02, duration: 0.4, decay: 0.14, gain: 0.45, highpass: 3500, lowpass: 9000, attack: 0.03, rng });
       return finish(s, sr, { peak: 0.55 });
     },
   },

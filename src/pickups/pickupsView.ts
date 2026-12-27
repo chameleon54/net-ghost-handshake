@@ -3,10 +3,9 @@ import { pickupConfig } from '../config/pickups';
 import type { PickupKind } from '../weapons/events';
 import type { Pickups } from './pickups';
 
-// Placeholder look for dropped items (4.12): a grenade or a magazine lying on the floor, with a pulsing ring under it so
+// The look of dropped items (4.12; the magazines are placeholders): a grenade or a magazine lying on the floor, with a pulsing ring under it so
 // it can be found in a fight. Meshes are made as needed and reused.
-const grenadeRadiusM = 0.06;
-const grenadeColour = 0x3d4a2c;
+const grenadeLiftM = 0.028; // lying on its side
 const magazineSizeM = { width: 0.04, height: 0.05, length: 0.16 } as const;
 const pistolMagazineShare = 0.6; // a pistol magazine is shorter than a rifle's
 const magazineColours: Record<Exclude<PickupKind, 'grenade'>, number> = { rifle: 0x2a2d31, pistol: 0x3a3f45 };
@@ -19,7 +18,7 @@ const ringOpacityMax = 0.8;
 
 interface Look {
   group: THREE.Group;
-  items: Record<PickupKind, THREE.Mesh>;
+  items: Record<PickupKind, THREE.Object3D>;
 }
 
 export class PickupsView {
@@ -30,6 +29,7 @@ export class PickupsView {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly pickups: Pickups,
+    private readonly makeGrenade: () => THREE.Object3D,
   ) {}
 
   /** Once per game update. */
@@ -50,8 +50,8 @@ export class PickupsView {
 
   private makeLook(): Look {
     const group = new THREE.Group();
-    const grenade = new THREE.Mesh(new THREE.SphereGeometry(grenadeRadiusM, 12, 8), new THREE.MeshStandardMaterial({ color: grenadeColour }));
-    grenade.position.y = grenadeRadiusM;
+    const grenade = this.makeGrenade();
+    grenade.position.y = grenadeLiftM;
     const magazine = (kind: 'rifle' | 'pistol') => {
       const mesh = new THREE.Mesh(
         new THREE.BoxGeometry(magazineSizeM.width, magazineSizeM.height, kind === 'rifle' ? magazineSizeM.length : magazineSizeM.length * pistolMagazineShare),

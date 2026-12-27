@@ -1,16 +1,16 @@
-// Player grenades (milestone 2.9). All starting values, to be readjusted by feel. Units are in the names. Enemy grenades
+// Player grenades (milestone 2.9). All starting values, to be readjusted by feel. Units are in the names. The throw's
+// own times belong to its animation (`grenadeThrow` in hands.ts). Enemy grenades
 // fly and blast the same way; their own values (fuse from landing, warnings) are in enemyGrenades.ts (4.12).
 export const grenadeConfigDefaults = {
   /** Grenades carried at the start. Read once at start. Rook starts with none (weapons.md, decision 171): he loots them (4.12). */
   startingGrenades: 0,
   /** The most that can be carried. Read once at start. */
   carryLimit: 2,
-  /** From release to the blast. */
+  /** From the lever flying off to the blast: when it is thrown, or with G held as soon as the arm is back (cooking). */
   fuseSec: 3,
-  /** From pressing G to letting go. */
-  windupSec: 0.35,
-  /** After letting go, how long the hands stay busy before the weapon is drawn again. */
-  followThroughSec: 0.25,
+  /** Cooking: the ticks come this far apart at first, and this far when the fuse is nearly out. */
+  tickSlowSec: 0.5,
+  tickFastSec: 0.1,
   /** How fast it leaves the hand, and how far above the view direction it is aimed. */
   throwSpeedMps: 14,
   throwUpRad: 0.15,
