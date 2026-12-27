@@ -54,6 +54,7 @@ export const signDefs: readonly SignDef[] = [
   { name: 'sign-gas', style: 'hazard', lines: ['Caution', 'Gas under', 'pressure'] },
   { name: 'sign-ppe', style: 'notice', lines: ['Lab coat and', 'eye protection', 'must be worn'] },
   { name: 'sign-authorised', style: 'notice', lines: ['Authorised', 'personnel only'] },
+  { name: 'sign-deliveries', style: 'notice', lines: ['All deliveries', 'check in here'] },
   { name: 'sign-no-food', style: 'notice', lines: ['No food or drink', 'in this area'] },
   { name: 'sign-exit', style: 'exit', lines: ['Exit'], arrow: true },
   { name: 'label-do-not-switch-off', style: 'label', lines: ['Do not', 'switch off'] },
@@ -92,6 +93,7 @@ export const shapeDefs: readonly { name: string; label: string }[] = [
   { name: 'coolant-tank', label: 'coolant tank in a steel cage (1.4 m by 2.4 m high)' },
   { name: 'cable-riser', label: 'cable riser, rig top to the ceiling (4.12 m)' },
   { name: 'cable-drop', label: 'cable riser, rack top to the ceiling (1.42 m)' },
+  { name: 'server-riser', label: 'cables, plant room cabinet up through the floor to the server racks' },
   { name: 'cable-cover', label: 'floor cable cover, 1 m' },
   { name: 'coolant-hose', label: 'coolant hose, tank to the test rig (2.95 m)' },
   // 5.5g follow-up 2: the test rig's enclosure as a sealed containment test chamber.
@@ -152,6 +154,12 @@ export const equipmentSizeM = {
   riserM: 4.12,
   /** From the server racks' top (6.7 m) up to the same trays. */
   dropM: 1.42,
+  /** From a plant room cabinet's top (2.4 m) to the top of the server racks above it (6.7 m), and how far forward (z) those stand. */
+  serverRiserM: 4.3,
+  serverRiserForwardM: 0.75,
+  /** The server core's floor, measured from the cabinet's top: its underside and its top. */
+  serverFloorFromM: 1.9,
+  serverFloorToM: 2.1,
   /** A floor cable cover's length and width. */
   coverLengthM: 1,
   coverWidthM: 0.3,

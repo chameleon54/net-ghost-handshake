@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
+import { Box3, Vector3, type BufferAttribute } from 'three';
 import { chamberLevel } from '../src/data/chamber';
-import { signDefs } from '../src/data/codeModels';
+import { equipmentSizeM, signDefs } from '../src/data/codeModels';
+import { propKinds } from '../src/config/props';
+import { equipmentParts } from '../src/life/equipment';
 import { levelLayout, spotRad } from '../src/level/levelData';
 import { buildGreybox } from '../src/level/greybox';
 import { Navigation } from '../src/level/navigation';
@@ -474,6 +476,58 @@ describe('fewer things, and places you recognise (5.7 part D)', () => {
   it('the footsteps follow the new floors: concrete in goods in, metal in the plant room, tiles in the wet lab', () => {
     const at = (xM: number, zM: number) => chamberLevel.floor.surfaces.find((f) => Math.abs(xM - f.xM) <= f.widthM / 2 && Math.abs(zM - f.zM) <= f.depthM / 2)?.surface;
     expect([at(-12, 5), at(4, -9), at(9, 2)]).toEqual(['concrete', 'metal', 'tile']);
+  });
+});
+
+describe('the follow-up to 5.7 part D', () => {
+  it('anything loose reacts: only what is fastened to a wall, a floor or the ceiling is fixed', () => {
+    const fastened = /^(code:.*|prop-decal-\d|prop-pipes|prop-light-(small|wide)|prop-topcables-straight|prop-vent-big|prop-securitycamera|prop-mesh-cable-02|prop-ppe-lab-gown|prop-ppe-fire-extinguisher-clamp)$/;
+    const stuck = chamberLevel.dressing.filter(({ model }) => !fastened.test(model) && (propKinds[model]?.kind ?? 'fixed') === 'fixed');
+    expect(stuck.map(({ id }) => id)).toEqual([]);
+  });
+
+  it('no two walls of different materials show a face in the same plane (it flickers)', () => {
+    const walls = chamberLevel.boxes.filter((box) => box.kind === 'wall' && box.solid !== false && !box.yawDeg && !box.id.includes('ramp'));
+    const span = (box: (typeof walls)[number], axis: number) => {
+      const [middle, size] = [[box.xM, box.widthM], [(box.yM ?? 0) + box.heightM / 2, box.heightM], [box.zM, box.depthM]][axis];
+      return [middle - size / 2, middle + size / 2];
+    };
+    const clashes: string[] = [];
+    walls.forEach((a, i) => {
+      for (const b of walls.slice(i + 1)) {
+        if (a.material === b.material) continue;
+        const overlap = [0, 1, 2].map((axis) => Math.min(span(a, axis)[1], span(b, axis)[1]) - Math.max(span(a, axis)[0], span(b, axis)[0]));
+        for (const axis of [0, 1, 2]) {
+          const samePlane = [0, 1].some((end) => Math.abs(span(a, axis)[end] - span(b, axis)[end]) < 0.002);
+          if (samePlane && overlap.every((m) => m > 0.02)) clashes.push(`${a.id} and ${b.id}`);
+        }
+      }
+    });
+    expect(clashes).toEqual([]);
+  });
+
+  it('cables join each plant room cabinet to the racks in the server core above it', () => {
+    const risers = chamberLevel.dressing.filter(({ model }) => model === 'code:server-riser');
+    expect(risers).toHaveLength(2);
+    const box = (id: string) => chamberLevel.boxes.find((b) => b.id === id)!;
+    const pairs = [
+      ['power-cabinets', 'server-racks-front-row-w'],
+      ['power-cabinets-n-door', 'server-racks-front-row-e'],
+    ];
+    risers.forEach((riser, i) => {
+      const [below, above] = pairs[i].map(box);
+      const bounds = new Box3();
+      for (const { geometry } of equipmentParts('server-riser')!) bounds.union(new Box3().setFromBufferAttribute(geometry.getAttribute('position') as BufferAttribute));
+      // Decoration is placed by the middle of its base: back to the model's own zero, the racks' end and the cabinet's middle.
+      const middle = bounds.getCenter(new Vector3());
+      const [endX, cabinetZ] = [riser.xM - middle.x, riser.zM - middle.z];
+      expect(riser.yM).toBeCloseTo(below.heightM, 2);
+      expect(riser.yM + equipmentSizeM.serverRiserM).toBeCloseTo(above.yM! + above.heightM, 2);
+      expect(endX).toBeCloseTo(above.xM - above.widthM / 2, 2); // against the racks' end
+      expect(Math.abs(cabinetZ - below.zM)).toBeLessThan(0.1); // on the cabinet
+      expect(Math.abs(endX - below.xM)).toBeLessThan(below.widthM / 2);
+      expect(cabinetZ + equipmentSizeM.serverRiserForwardM).toBeCloseTo(above.zM, 2);
+    });
   });
 });
 

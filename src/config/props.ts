@@ -91,6 +91,18 @@ export const propKinds: Record<string, { kind: PropKind; massKg: number; round?:
   'prop-syringe': { kind: 'light', massKg: 0.05 },
   'prop-syringe-needle': { kind: 'light', massKg: 0.05 },
   'prop-walkietalkie': { kind: 'light', massKg: 0.3 },
+  // 5.7 follow-up: loose things that had been missed, so they stood as if glued down. A test now lists what stays fixed.
+  'prop-mesh-pc-tower-02': { kind: 'light', massKg: 8 },
+  'prop-kitchencoffeemachine': { kind: 'light', massKg: 5 },
+  'prop-coatrackstanding': { kind: 'light', massKg: 6 },
+  'prop-bench': { kind: 'light', massKg: 12 },
+  'prop-mesh-trolley-013': { kind: 'light', massKg: 25 },
+  'prop-bottle-glassware-beaker-small': { kind: 'glass', massKg: 0.15, round: true },
+  'prop-bottle-glassware-erlenmeyer-flask-small': { kind: 'glass', massKg: 0.15, round: true },
+  'prop-heating-equipment-electronic-thermometer': { kind: 'light', massKg: 0.2 },
+  'prop-heating-equipment-forceps': { kind: 'light', massKg: 0.05 },
+  'prop-bottle-micropipet': { kind: 'light', massKg: 0.1 },
+  'prop-misc-spatula': { kind: 'light', massKg: 0.05 },
 };
 
 export const propConfigDefaults = {

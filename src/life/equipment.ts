@@ -112,6 +112,50 @@ function cableRiser(height: number): Part[] {
   return [rack, cables];
 }
 
+/** A cable `r` thick through `points`: straight lengths with a short round bend at each corner. */
+function bentCable(points: THREE.Vector3[], r: number): THREE.BufferGeometry[] {
+  const bend = 0.09;
+  const pieces: THREE.BufferGeometry[] = [];
+  let from = points[0];
+  for (let i = 1; i < points.length - 1; i++) {
+    const corner = points[i];
+    const before = corner.clone().add(points[i - 1].clone().sub(corner).setLength(bend));
+    const after = corner.clone().add(points[i + 1].clone().sub(corner).setLength(bend));
+    pieces.push(new THREE.TubeGeometry(new THREE.LineCurve3(from, before), 1, r, 6));
+    pieces.push(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(before, corner, after), 4, r, 6));
+    from = after;
+  }
+  pieces.push(new THREE.TubeGeometry(new THREE.LineCurve3(from, points[points.length - 1]), 1, r, 6));
+  return pieces;
+}
+
+/**
+ * What ties the two server floors together: six cables from a plant room cabinet's top, up a ladder rack, forward under
+ * the server core's floor, through it in a steel collar, up the end of the racks above and over onto their top. The racks'
+ * end is the plane x 0 (the cables run on its -x side), the cabinet's middle is z 0.
+ */
+function serverRiser(): Part[] {
+  const { serverRiserM: height, serverRiserForwardM: forward, serverFloorFromM: under, serverFloorToM: floor } = equipmentSizeM;
+  const x = -0.06;
+  const runAt = under - 0.25; // the middle of the level run under the floor
+  const colours = ['#1b1e21', '#2f6ea8', '#1b1e21', '#c9772b', '#2f6ea8', '#1b1e21'];
+  const cables = colours.map((colour, i) => {
+    const across = (i - 2.5) * 0.06;
+    // The cable nearest the front turns forward lowest, so none crosses another.
+    const points = [[x, 0, across], [x, runAt - across, across], [x, runAt - across, forward + across], [x, height + 0.05, forward + across], [0.3, height + 0.05, forward + across]];
+    return part(solid(colour, 0.05, 0.7), ...bentCable(points.map(([px, py, pz]) => new THREE.Vector3(px, py, pz)), 0.024));
+  });
+  // Two lengths of ladder rack behind the cables: cabinet to the run, and the core's floor to the racks' top.
+  const ladder = (from: number, to: number, z: number) => [
+    ...[-0.19, 0.19].map((side) => box(0.05, to - from, 0.03, -0.025, (from + to) / 2, z + side)),
+    ...Array.from({ length: Math.floor((to - from) / 0.3) }, (_, i) => box(0.02, 0.03, 0.38, -0.015, from + 0.15 + i * 0.3, z)),
+  ];
+  const rack = part(solid('#b4babe', 0.55, 0.5), ...ladder(0, runAt - 0.2, 0), ...ladder(floor, height, forward));
+  const collar = (y: number) => box(0.2, 0.05, 0.46, x, y, forward);
+  const boots = part(solid(palette.darkMetal, 0.5, 0.6), collar(under - 0.025), collar(floor + 0.025), box(0.2, 0.08, 0.46, x, 0.04, 0), box(0.16, 0.12, 0.46, 0.3, height + 0.06, forward));
+  return [...cables, rack, boots];
+}
+
 /** A rubber cable cover lying on the floor along x: a low ramp with a yellow stripe on top, so feet and trolleys go over the cables. */
 function cableCover(): Part[] {
   const { coverLengthM: length, coverWidthM: width } = equipmentSizeM;
@@ -305,6 +349,8 @@ export function equipmentParts(name: string): Part[] | null {
       return cableRiser(equipmentSizeM.riserM);
     case 'cable-drop':
       return cableRiser(equipmentSizeM.dropM);
+    case 'server-riser':
+      return serverRiser();
     case 'cable-cover':
       return cableCover();
     case 'coolant-hose':
