@@ -269,10 +269,10 @@ describe('ViewmodelAnimator, stage B', () => {
     let turned = 0;
     for (let i = 0; i < Math.round((viewmodelConfigDefaults.inspectKnifeSec + 0.2) / dtSec); i++) {
       animator.update(dtSec, knife);
-      turned = Math.max(turned, animator.pose.pitchRad);
+      turned = Math.max(turned, animator.pose.tossRad);
     }
     expect(turned).toBeGreaterThan(Math.PI);
-    expect(Math.abs(animator.pose.pitchRad % (2 * Math.PI))).toBeLessThan(1e-6);
+    expect([animator.pose.tossRad, animator.pose.tossM]).toEqual([0, 0]);
   });
 
   it('walking bobs the weapon; standing still, crouching and aiming bob less or not at all', () => {
@@ -352,7 +352,7 @@ describe('gun and animator random play', () => {
         });
         const p = animator.pose;
         for (const v of [p.x, p.y, p.z, p.pitchRad, p.yawRad, p.rollRad, p.slideZ]) {
-          if (!Number.isFinite(v) || Math.abs(v) >= 15) badPoses++; // an inspect flip of the knife is the largest: 4 pi
+          if (!Number.isFinite(v) || Math.abs(v) >= 15) badPoses++;
         }
         // The gun is never reloading and checking at once.
         if (gun.reloading && gun.checking) overlaps++;

@@ -19,10 +19,18 @@ export interface Jolt {
   rollRad: number;
 }
 
+/** An offset of the view, on top of where the player looks. */
+export interface HeadTurn {
+  pitchRad: number;
+  yawRad: number;
+  rollRad: number;
+}
+
 export class Turn {
   private readonly turn = Object.fromEntries(parts.map((part) => [part, new Spring(1, 1)])) as Record<(typeof parts)[number], Spring>;
   private readonly shake = { z: new Spring(1, 1), pitchRad: new Spring(1, 1), rollRad: new Spring(1, 1) };
   private sec = 0;
+  private readonly tremor = { pitchRad: 0, yawRad: 0, rollRad: 0 };
 
   /** Something hits the gun. */
   jolt({ backM, pitchRad, rollRad }: Jolt): void {
@@ -56,8 +64,18 @@ export class Turn {
     // The further it is held from the usual hold, the less steady it is.
     const tremorRad = config.tremorRad * Math.min(farthest, 1);
     for (const part of ['pitchRad', 'yawRad', 'rollRad'] as const) {
-      out[part] += (tremorRad / 2) * (Math.sin(this.sec * waves[part][0]) + Math.sin(this.sec * waves[part][1]));
+      this.tremor[part] = (tremorRad / 2) * (Math.sin(this.sec * waves[part][0]) + Math.sin(this.sec * waves[part][1]));
+      out[part] += this.tremor[part];
     }
+  }
+
+  /** What the head does with it, `share` strong: it goes a little way along with the gun, and feels its hits and the tremor. */
+  headTurn(share: number, out: HeadTurn): void {
+    const follow = share * config.headFollowShare;
+    const feel = share * config.headShakeShare;
+    out.pitchRad = follow * this.turn.pitchRad.value + feel * (this.shake.pitchRad.value + this.tremor.pitchRad);
+    out.yawRad = follow * this.turn.yawRad.value + feel * this.tremor.yawRad;
+    out.rollRad = follow * this.turn.rollRad.value + feel * (this.shake.rollRad.value + this.tremor.rollRad);
   }
 
   reset(): void {

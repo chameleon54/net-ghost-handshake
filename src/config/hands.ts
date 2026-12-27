@@ -177,3 +177,36 @@ export const gunJolts = {
 } as const;
 export const pistolInspectLetGoSec = pistolInspect.handFromSec + pistolSlidePull.reachSec + pistolSlidePull.pullSec + pistolInspect.lookSec;
 export const pistolInspectLengthSec = pistolInspectLetGoSec + pistolSlidePull.leaveSec;
+
+/**
+ * The knife (7c.5, decision 322): the path of both hands comes from finished clips made for other arms; code bends Rook's arms after
+ * them. The slashes take turns: the first cuts to the left, the second back to the right.
+ */
+export const knifeClips = {
+  drawLengthSec: 0.43,
+  /** A new slash takes over from the pose before it in this time, and gives way to the hold at its end. */
+  slashInSec: 0.07,
+  slashOutSec: 0.12,
+  /** Where in the clip each starts, so that both blades get there `hitAfterSec` (config/knife.ts) after the click, and its end. */
+  slashes: [
+    {
+      fromSec: 0.03, lengthSec: 0.7,
+      windUp: { x: 0.06, y: 0.03, z: 0.03, pitchRad: 0, yawRad: -0.4, rollRad: -0.2 },
+      thrown: { x: -0.06, y: 0.05, z: -0.05, pitchRad: 0, yawRad: 0.3, rollRad: 0.1 },
+    },
+    {
+      fromSec: 0.1, lengthSec: 0.73,
+      windUp: { x: -0.42, y: 0.1, z: 0, pitchRad: 0, yawRad: 1.1, rollRad: 0.3 },
+      thrown: { x: 0.13, y: 0.05, z: 0, pitchRad: 0, yawRad: -0.1, rollRad: -0.1 },
+    },
+  ],
+  /** On top of the clip springs throw the hand: first the other way (`windUp`), then with the cut (`thrown`): the snap of decision 321. */
+  windUpSec: 0.09,
+  thrownSec: 0.19,
+} as const;
+/** Where the clips' hands are held, from where they were made: higher in the picture (x right, y up, z toward the player). */
+export const knifeHandsAtM = { left: [0, 0.01, 0], right: [-0.01, 0.045, -0.02] } as const;
+/** The knife in the right palm: where the middle of its grip is, and where its tip and its edge point (+x to the thumb, +y along the fingers, +z out of the palm). */
+export const knifeGrip = { atM: [0, 0, 0.02], tip: [1, 0.35, 0], edge: [-0.35, 1, 0] } as const;
+/** The blade hits somebody: how it knocks the hand. */
+export const knifeHitJolt = { backM: 0.02, pitchRad: 0.06, rollRad: -0.09 } as const;

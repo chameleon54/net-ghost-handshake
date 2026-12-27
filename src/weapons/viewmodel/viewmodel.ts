@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { aimUpDeg, checkHeld, pistolHandArcM, pistolSlideGrip } from '../../config/hands';
+import { aimUpDeg, breakOffSec, checkHeld, knifeClips, knifeGrip, pistolHandArcM, pistolSlideGrip } from '../../config/hands';
 import { viewConfig } from '../../config/view';
 import { viewmodelConfig as config } from '../../config/viewmodel';
 import type { EventBus } from '../../core/events';
@@ -8,7 +8,9 @@ import { ViewmodelAnimator, type AnimatorInput, type Pose, type PreviewKind } fr
 import { handTurn } from './arms';
 import type { ClipPlayer } from './clips';
 import type { LoopName } from './movementClips';
-import { buildModels, type RealHands, type ViewFiles, type ViewWeapon, type WeaponModel } from './models';
+import { buildModels, type KnifeHands, type RealHands, type ViewFiles, type ViewWeapon, type WeaponModel } from './models';
+import { segment, slashShare, smooth } from './timeline';
+import type { HeadTurn } from './turn';
 
 const nearM = 0.01;
 const farM = 5;
@@ -26,6 +28,11 @@ const heldPoseOf = ({ atM, pitchDeg, yawDeg, rollDeg }: (typeof checkHeld)[GunId
 const heldPoses: Record<GunId, THREE.Matrix4> = { rifle: heldPoseOf(checkHeld.rifle), pistol: heldPoseOf(checkHeld.pistol) };
 const handArc = new THREE.Vector3(...pistolHandArcM);
 const slideGripTurn = handTurn(new THREE.Vector3(...pistolSlideGrip.fingers), new THREE.Vector3(...pistolSlideGrip.palm));
+
+const thrownTurn = new THREE.Quaternion();
+const thrownEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const tossTurn = new THREE.Quaternion();
+const sideways = new THREE.Vector3(1, 0, 0);
 
 const loopNames: readonly LoopName[] = ['breathe', 'breatheCrouch', 'breatheAim', 'walk', 'walkCrouch', 'walkAim', 'run'];
 
@@ -51,9 +58,11 @@ export class Viewmodel {
   private readonly animator = new ViewmodelAnimator();
 
   private wasInspecting = false;
+  private readonly knifeRest = new THREE.Quaternion();
 
   constructor(private readonly events: EventBus<WeaponEvents>, files: ViewFiles) {
     this.models = buildModels(files);
+    this.knifeRest.copy(this.models.knife.knifeHands!.knife.quaternion);
     this.scene.add(new THREE.HemisphereLight(lightColours.sky, lightColours.ground, lightStrength.sky));
     const sun = new THREE.DirectionalLight(0xffffff, lightStrength.sun);
     sun.position.set(sunPositionM.x, sunPositionM.y, sunPositionM.z);
@@ -63,7 +72,8 @@ export class Viewmodel {
       this.scene.add(model.root);
     }
     events.on('weapon:fired', ({ weapon }) => this.animator.fired(weapon));
-    events.on('weapon:swing', () => this.animator.swung());
+    events.on('weapon:swing', ({ slash }) => this.animator.swung(slash));
+    events.on('target:hit', ({ weapon }) => weapon === 'knife' && this.animator.knifeHit());
     events.on('weapon:rack', ({ tap, taps, reachSec }) => this.animator.racked(reachSec, tap === taps));
     events.on('weapon:interrupted', () => this.animator.interrupted());
     events.on('player:step', () => this.animator.movement.stepped());
@@ -91,6 +101,11 @@ export class Viewmodel {
     out.x = this.magazinePoint.x;
     out.y = this.magazinePoint.y;
     return true;
+  }
+
+  /** How the view goes along with an inspect: added to the player's camera. */
+  get headTurn(): Readonly<HeadTurn> {
+    return this.animator.headTurn;
   }
 
   /** Rook picked up a prop, a grenade or a magazine. */
@@ -139,6 +154,7 @@ export class Viewmodel {
     // The grenade leaves the hand at the release; the empty hand follows through.
     if (model.held) model.held.visible = (input.throwProgress ?? 0) < (input.throwReleaseShare ?? 1);
 
+    if (model.knifeHands) this.placeKnifeHands(model, model.knifeHands, pose);
     // Tracers start where the muzzle really is this frame, and casings where the ejection port is.
     if (model.real && model.muzzle && model.ejection && (input.weapon === 'rifle' || input.weapon === 'pistol')) {
       this.placeRealHands(input.weapon, model, model.real, pose, input);
@@ -146,6 +162,24 @@ export class Viewmodel {
       model.muzzle.getWorldPosition(this.muzzles[input.weapon]);
       model.ejection.getWorldPosition(this.ejectionPorts[input.weapon]);
     }
+  }
+
+  /** The knife (7c.5): the clips move the palms, the knife goes with the right one, and Rook's arms follow them. */
+  private placeKnifeHands(model: WeaponModel, { arms, clips, left, right, knife }: KnifeHands, pose: Pose): void {
+    clips.mix('idle', this.animator.movement.breathSec % clips.lengthSec('idle'), 1);
+    clips.mix('draw', pose.knifeDrawSec, 1 - smooth(segment(pose.knifeDrawSec, knifeClips.drawLengthSec - breakOffSec, knifeClips.drawLengthSec)));
+    for (const slash of pose.slashes) if (Number.isFinite(slash.sec)) clips.mix(`slash${slash.index + 1}`, slash.sec, slashShare(slash));
+    const { x, y, z, pitchRad, yawRad, rollRad } = pose.knifeThrown;
+    right.position.add(this.heldAt.set(x, y, z));
+    right.quaternion.premultiply(thrownTurn.setFromEuler(thrownEuler.set(pitchRad, yawRad, rollRad)));
+    arms.clips.mix('hold', 0, 1);
+    arms.clips.mix('fist', 0, 1);
+    model.root.updateMatrixWorld(true);
+    arms.reach(left, 'left');
+    arms.reach(right, 'right');
+    knife.position.set(...knifeGrip.atM);
+    knife.position.y += pose.tossM;
+    knife.quaternion.copy(this.knifeRest).multiply(tossTurn.setFromAxisAngle(sideways, pose.tossRad));
   }
 
   /** One of the fire clips, going over from where the shot before left it. */

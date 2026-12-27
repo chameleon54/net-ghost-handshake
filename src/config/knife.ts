@@ -1,10 +1,15 @@
+import { knifeClips } from './hands';
+
 // Knife tuning. All starting values, to be readjusted by feel. Units are in the names.
 export const knifeConfigDefaults = {
   /** How far in front of the eyes a swing can hit. */
   reachM: 1.5,
   /** Time between swings. */
   swingCooldownSec: 0.5,
-  drawTimeSec: 0.2,
+  /** From the click to the blade being there: that is when it hits. */
+  hitAfterSec: 0.2,
+  /** The draw clip's own length (decision 316). */
+  drawTimeSec: knifeClips.drawLengthSec,
   /** Damage from the front. From behind the knife kills at once. */
   frontDamagePerHit: 50,
 } as const;

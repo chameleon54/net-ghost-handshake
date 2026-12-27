@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { aimLeftM } from '../../config/hands';
+import { aimLeftM, knifeGrip, knifeHandsAtM } from '../../config/hands';
 import { attachSharedTextures } from '../../level/models';
 import type { GunId, WeaponId } from '../events';
-import { Arms } from './arms';
+import { Arms, handTurn } from './arms';
 import { ClipPlayer } from './clips';
 
-// The weapons. The guns are models from files, held by Rook's real hands (7c.1, 7c.4); the others are still simple boxes and
-// cylinders made in code, held by plain gloved blocks, until their own milestones (7c.5 and 7c.6).
+// The weapons. The guns are models from files, held by Rook's real hands (7c.1, 7c.4), and so is the knife (7c.5); the grenade is still
+// simple shapes made in code, held by a plain gloved block, until its own milestone (7c.6).
 // Each gun is separate pieces so the animation can move them. Local space: forward is -z, up is +y, right is +x,
 // with the origin in the middle of the receiver (rifle), frame (pistol) or handle (knife). Sizes are in metres.
 
@@ -34,6 +34,18 @@ export interface RealHands {
   rounds: readonly THREE.Object3D[];
 }
 
+/** Rook's arms with the knife (7c.5): both hands go where the clips of its file have them. */
+export interface KnifeHands {
+  arms: Arms;
+  atEyes: THREE.Object3D;
+  clips: ClipPlayer;
+  /** The palms, moved by the clips. The knife hangs in the right one. */
+  left: THREE.Object3D;
+  right: THREE.Object3D;
+  /** In the middle of the grip: what a toss moves. */
+  knife: THREE.Object3D;
+}
+
 export interface WeaponModel {
   root: THREE.Group;
   /** Null for the knife. */
@@ -42,6 +54,7 @@ export interface WeaponModel {
   slide: THREE.Object3D | null;
   /** Real hands and a gun moved by clips. */
   real?: RealHands;
+  knifeHands?: KnifeHands;
   /** The part that leaves the hand when thrown (the grenade). Null for weapons. */
   held: THREE.Object3D | null;
   /** Where tracers start. Null for the knife. */
@@ -59,11 +72,8 @@ export interface WeaponModel {
 
 const colours = {
   metal: 0x2f343a,
-  dark: 0x23272b,
   suppressor: 0x15181b,
   glove: 0x14171a,
-  blade: 0xc5ced6,
-  handle: 0x2a2d31,
   brass: 0xc9a227,
   grenade: 0x3d4a2c,
 } as const;
@@ -106,7 +116,7 @@ function anchor(parent: THREE.Object3D, x: number, y: number, z: number): THREE.
 
 const noRotation = { pitchRad: 0, yawRad: 0, rollRad: 0 };
 
-/** The files of the hands and the guns (made by scripts/view-assets.mjs). */
+/** The files of the hands and the weapons (made by scripts/view-assets.mjs). */
 const viewUrls = import.meta.glob<string>('../../assets/viewmodel/*.glb', { query: '?url', import: 'default', eager: true });
 
 /** A loaded file: what it shows and its clips. */
@@ -119,17 +129,18 @@ export interface ViewFiles {
   arms: ViewFile;
   rifle: ViewFile;
   pistol: ViewFile;
+  knife: ViewFile;
 }
 
-/** Loads the arms and the guns; done before the first frame. */
+/** Loads the arms and the weapons; done before the first frame. */
 export async function loadViewFiles(): Promise<ViewFiles> {
   const load = async (name: string): Promise<ViewFile> => {
     const { scene, animations } = await new GLTFLoader().loadAsync(viewUrls[`../../assets/viewmodel/${name}.glb`]);
     attachSharedTextures(scene);
     return { scene, animations };
   };
-  const [arms, rifle, pistol] = await Promise.all([load('view-arms'), load('view-rifle'), load('view-pistol')]);
-  return { arms, rifle, pistol };
+  const [arms, rifle, pistol, knife] = await Promise.all([load('view-arms'), load('view-rifle'), load('view-pistol'), load('view-knife')]);
+  return { arms, rifle, pistol, knife };
 }
 
 /** Where things are on a gun that its file does not say. */
@@ -184,13 +195,15 @@ function buildGun(id: GunId, armsRoot: THREE.Object3D, armClips: readonly THREE.
 const pistolClipPrefix = 'pistol-';
 const suppressor = { radiusM: 0.0125, lengthM: 0.14, heightM: 0.123, fromM: -0.185 } as const;
 
+const isPistol = (clip: THREE.AnimationClip): boolean => clip.name.startsWith(pistolClipPrefix);
+const pistolClipsOf = (arms: ViewFile): THREE.AnimationClip[] =>
+  arms.animations.filter(isPistol).map((clip) => new THREE.AnimationClip(clip.name.slice(pistolClipPrefix.length), clip.duration, clip.tracks));
+
 function buildGuns({ arms, rifle, pistol }: ViewFiles): { rifle: WeaponModel; pistol: WeaponModel } {
-  const isPistol = (clip: THREE.AnimationClip) => clip.name.startsWith(pistolClipPrefix);
-  const pistolClips = arms.animations.filter(isPistol).map((clip) => new THREE.AnimationClip(clip.name.slice(pistolClipPrefix.length), clip.duration, clip.tracks));
   const pistolArms = cloneSkinned(arms.scene); // each gun has its own arms, in the open pose of the file
   const { radiusM, lengthM, heightM, fromM } = suppressor; // the P9 always has one
   barrel(pistol.scene, radiusM, lengthM, colours.suppressor, 0, heightM, fromM - lengthM / 2);
-  const pistolModel = buildGun('pistol', pistolArms, pistolClips, pistol, {
+  const pistolModel = buildGun('pistol', pistolArms, pistolClipsOf(arms), pistol, {
     slide: 'slide', muzzleM: [0, heightM, fromM - lengthM], ejectionM: [0.013, 0.128, -0.09], stuckCasingM: [0.004, 0.138, -0.077],
   });
   pistolModel.stuckCasing!.rotation.x = 1; // standing up in the port, and going along with the slide
@@ -204,18 +217,45 @@ function buildGuns({ arms, rifle, pistol }: ViewFiles): { rifle: WeaponModel; pi
   };
 }
 
-function buildKnife(): WeaponModel {
+/** The knife in Rook's hands. Must be built before the guns: they pose the arms this copies. */
+function buildKnife({ arms: armsFile, knife: file }: ViewFiles): WeaponModel {
+  const armsRoot = cloneSkinned(armsFile.scene);
+  const arms = new Arms(armsRoot, pistolClipsOf(armsFile)); // the pistol's hold has the shoulders and the fingers round a grip
+  const part = (name: string): THREE.Object3D => {
+    const found = file.scene.getObjectByName(name);
+    if (!found) throw new Error(`The knife's file has no part "${name}"`);
+    return found;
+  };
+  const [left, right, knife] = [part('left'), part('right'), part('knife')];
+  right.add(knife);
+  knife.position.set(...knifeGrip.atM);
+  // The file's knife points along -z with its edge down; `handTurn` gives the turn for +y and +z.
+  const pointsUp = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+  knife.quaternion.copy(handTurn(new THREE.Vector3(...knifeGrip.tip), new THREE.Vector3(...knifeGrip.edge))).multiply(pointsUp);
+
+  // The index finger is on the pistol's trigger; round the knife it closes like the middle one.
+  const curl = ['01', '02', '03'].map((joint) => ['index', 'middle'].map((finger) => armsRoot.getObjectByName(`${finger}_${joint}_r`)!));
+  const open = curl.map((pair) => pair.map((bone) => bone.quaternion.clone()));
+  arms.clips.mix('hold', 0, 1);
+  const closed = curl.map(([, middle], i) => open[i][0].clone().multiply(open[i][1].clone().invert()).multiply(middle.quaternion));
+  arms.clips.set('fist', curl.map(([index], i) => ({ target: index, turn: closed[i] })));
+
+  const clips = new ClipPlayer(file.scene, file.animations);
+  clips.mix('idle', 0, 1);
   const root = new THREE.Group();
-  box(root, 0.02, 0.022, 0.11, colours.handle, 0, 0, 0.04); // handle
-  box(root, 0.03, 0.035, 0.012, colours.dark, 0, 0, -0.015); // guard
-  box(root, 0.006, 0.032, 0.16, colours.blade, 0, 0, -0.1); // blade
-  const handStrong = anchor(root, 0, -0.012, 0.05);
-  box(handStrong, 0.04, 0.045, 0.06, colours.glove, 0, 0, 0);
+  const atEyes = anchor(root, 0, 0, 0);
+  const handsAt = (hand: THREE.Object3D, atM: readonly [number, number, number]) => anchor(atEyes, ...atM).add(hand);
+  handsAt(left, knifeHandsAtM.left);
+  handsAt(right, knifeHandsAtM.right);
+  atEyes.add(arms.root);
+  root.updateMatrixWorld(true);
+  const heldAt = right.getWorldPosition(new THREE.Vector3()); // kicks and sway turn it round here, like the guns
+  atEyes.position.copy(heldAt).negate();
   return {
     root, mag: null, slide: null, muzzle: null, ejection: null, stuckCasing: null, held: null,
-    // Held blade-up and angled across, ready to swing.
-    rest: { x: 0.14, y: -0.17, z: -0.36, pitchRad: 0.6, yawRad: 0.3, rollRad: -0.2 },
-    aimed: { x: 0.14, y: -0.17, z: -0.36 },
+    knifeHands: { arms, atEyes, clips, left, right, knife },
+    rest: { x: heldAt.x, y: heldAt.y, z: heldAt.z, ...noRotation },
+    aimed: { x: heldAt.x, y: heldAt.y, z: heldAt.z },
     base: { magX: 0, magY: 0, magZ: 0, slideZ: 0 },
   };
 }
@@ -238,5 +278,5 @@ function buildGrenade(): WeaponModel {
 }
 
 export function buildModels(files: ViewFiles): Record<ViewWeapon, WeaponModel> {
-  return { ...buildGuns(files), knife: buildKnife(), grenade: buildGrenade() };
+  return { knife: buildKnife(files), ...buildGuns(files), grenade: buildGrenade() };
 }

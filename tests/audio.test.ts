@@ -243,7 +243,7 @@ describe('WeaponSounds', () => {
   it('the knife has its own draw, swing and stab, and its inspect is a flip', () => {
     const { events, player, sounds } = setup();
     events.emit('weapon:switched', { weapon: 'knife' });
-    events.emit('weapon:swing', undefined);
+    events.emit('weapon:swing', { slash: 0 });
     events.emit('target:hit', { zone: 'body', killed: false, weapon: 'knife' });
     expect(player.names).toEqual(['draw-knife', 'knife-swing', 'knife-stab', 'hit-tick']);
     events.emit('weapon:inspect-started', { weapon: 'knife', durationSec: 1.6 });

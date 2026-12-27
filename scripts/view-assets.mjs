@@ -1,6 +1,7 @@
 // Makes the files of Rook's arms and the guns in his hands (7c.1b and 7c.4, decisions 315 and 319) from the Retro Weapon Pack by
-// Kuptchi: src/assets/viewmodel/view-arms.glb, view-rifle.glb and view-pistol.glb, and their pictures in src/assets/textures/. The pack itself stays
-// outside the repo (WORK/game kits/RetroWeaponPack_V1). Needs the dev server (`npm run dev`) and Google Chrome.
+// Kuptchi: src/assets/viewmodel/view-arms.glb, view-rifle.glb and view-pistol.glb, and their pictures in src/assets/textures/. The knife (7c.5, decision 322),
+// view-knife.glb, is "Kabar Knife" by movahed, moved by the path of the hands in the PSX First Person Arms by Drillimpact. The packs stay outside the
+// repo (WORK/game kits: RetroWeaponPack_V1, kabar_knife, PSX First Person Arms). Needs the dev server (`npm run dev`) and Google Chrome.
 // Run with `node scripts/view-assets.mjs`. To use another clip, add it to `clipsOf` or to the gun's `clips` in `guns`.
 //
 // What it does: metres instead of centimetres; forward is -z; clips thinned out to `clipFps`; the gun's parts as plain
@@ -20,6 +21,7 @@ async function convert() {
   const T = await import('/node_modules/three/build/three.module.js');
   const jsm = '/node_modules/three/examples/jsm/';
   const { FBXLoader } = await import(`${jsm}loaders/FBXLoader.js`);
+  const { GLTFLoader } = await import(`${jsm}loaders/GLTFLoader.js`);
   const { GLTFExporter } = await import(`${jsm}exporters/GLTFExporter.js`);
   const { mergeGeometries, mergeVertices } = await import(`${jsm}utils/BufferGeometryUtils.js`);
 
@@ -96,11 +98,11 @@ async function convert() {
   const exportGlb = async (name, root, animations) => {
     files[`viewmodel/${name}.glb`] = base64(await new GLTFExporter().parseAsync(root, { binary: true, trs: true, onlyVisible: false, animations }));
   };
-  const exportPicture = async (name, canvas) => {
-    files[`textures/${name}.webp`] = base64(await (await canvas.convertToBlob({ type: 'image/webp', quality: 0.95 })).arrayBuffer());
+  const exportPicture = async (name, canvas, quality = 0.95) => {
+    files[`textures/${name}.webp`] = base64(await (await canvas.convertToBlob({ type: 'image/webp', quality })).arrayBuffer());
   };
-  const picture = async (file) => {
-    const image = await createImageBitmap(await (await fetch(file)).blob());
+  const picture = async (file, px) => {
+    const image = await createImageBitmap(await (await fetch(file)).blob(), px ? { resizeWidth: px, resizeHeight: px, resizeQuality: 'high' } : {});
     const canvas = new OffscreenCanvas(image.width, image.height);
     canvas.getContext('2d').drawImage(image, 0, 0);
     return canvas;
@@ -325,6 +327,75 @@ async function convert() {
     await exportGlb(`view-${gunName}`, root, gunAnimations);
     await exportPicture(`tex-view-${gunName}-color`, await picture(gunPicture));
   }
+  // ---- The knife ----
+  const knifeAt = '/__kits/file/kabar_knife/';
+  const knifeM = 0.3 / 19.25; // the file's length is 19.25: a real one is 30 cm
+  const gripAt = -3.2; // the middle of its grip
+  const { scene: knifeScene } = await new GLTFLoader().loadAsync(`${knifeAt}scene.gltf`);
+  let blade;
+  knifeScene.traverse((object) => object.isMesh && (blade = object));
+  const shape = new T.BufferGeometry().setIndex(blade.geometry.index);
+  for (const name of ['position', 'normal', 'uv']) shape.setAttribute(name, blade.geometry.attributes[name]);
+  shape.translate(0, 0, -gripAt).rotateZ(Math.PI).scale(knifeM, knifeM, knifeM); // the tip already points along -z; the edge goes down
+  const steel = new T.MeshStandardMaterial({ name: 'Knife', roughness: 1, metalness: 1 });
+  steel.userData.sharedMaps = { map: 'tex-view-knife-color', roughnessMap: 'tex-view-knife-orm', metalnessMap: 'tex-view-knife-orm', normalMap: 'tex-view-knife-normal' };
+  const knife = new T.Mesh(shape, steel);
+  knife.name = 'knife';
+  for (const [kind, file] of [['color', 'baseColor.jpeg'], ['orm', 'metallicRoughness.png'], ['normal', 'normal.png']]) {
+    await exportPicture(`tex-view-knife-${kind}`, await picture(`${knifeAt}textures/Material_${file}`, 1024), 0.9);
+  }
+
+  // The path of both palms, seen from the eyes, as src/weapons/viewmodel/arms.ts has a palm: +y along the fingers, +z out of it.
+  const other = await new GLTFLoader().loadAsync('/__kits/file/PSX First Person Arms/arms_rig.glb');
+  const boneOfOther = (name) => other.scene.getObjectByName(name);
+  const placeOf = (object) => object.getWorldPosition(new T.Vector3());
+  other.scene.updateMatrixWorld(true);
+  const palms = ['left', 'right'].map((side) => {
+    const end = side === 'left' ? 'L' : 'R';
+    const [hand, middle, index, pinky] = ['hand', 'f_middle01', 'f_index01', 'f_pinky01'].map((name) => boneOfOther(name + end));
+    const along = placeOf(middle).sub(placeOf(hand)).normalize();
+    const palm = along.clone().cross(placeOf(index).sub(placeOf(pinky))).multiplyScalar(side === 'left' ? 1 : -1);
+    const x = along.clone().cross(palm).normalize();
+    const openTurn = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, along, x.clone().cross(along)));
+    const back = openTurn.clone().invert();
+    return { side, hand, toPalm: placeOf(hand).lerp(placeOf(middle), 0.7).sub(placeOf(hand)).applyQuaternion(back), boneToHand: back.multiply(hand.getWorldQuaternion(new T.Quaternion())).invert() };
+  });
+  const mixer = new T.AnimationMixer(other.scene);
+  const pose = (name, sec) => {
+    mixer.stopAllAction();
+    mixer.clipAction(other.animations.find((clip) => clip.name === name)).play();
+    mixer.setTime(sec);
+    other.scene.updateMatrixWorld(true);
+  };
+  pose('knife_idle', 0);
+  const eyes = placeOf(boneOfOther('camera'));
+  const faces = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), placeOf(palms[1].hand).z > eyes.z ? Math.PI : 0); // forward is -z
+  const knifeAnimations = [];
+  for (const [name, file, fps] of [['idle', 'knife_idle', slowFps], ['draw', 'knife_draw', clipFps], ['slash1', 'knife_hit_01', clipFps], ['slash2', 'knife_hit_02', clipFps]]) {
+    const { duration } = other.animations.find((clip) => clip.name === file);
+    const times = Array.from({ length: Math.round(duration * fps) + 1 }, (_, i) => Math.min(i / fps, duration - 1e-4));
+    const values = palms.map(() => ({ at: [], turn: [] }));
+    for (const sec of times) {
+      pose(file, sec);
+      palms.forEach(({ hand, toPalm, boneToHand }, i) => {
+        const turn = hand.getWorldQuaternion(new T.Quaternion()).multiply(boneToHand);
+        values[i].at.push(...toPalm.clone().applyQuaternion(turn).add(placeOf(hand)).sub(eyes).applyQuaternion(faces).toArray());
+        const last = values[i].turn.slice(-4);
+        const seen = faces.clone().multiply(turn);
+        if (last.length > 0 && seen.dot(new T.Quaternion().fromArray(last)) < 0) seen.set(-seen.x, -seen.y, -seen.z, -seen.w);
+        values[i].turn.push(...seen.toArray());
+      });
+    }
+    knifeAnimations.push(new T.AnimationClip(name, duration, palms.flatMap(({ side }, i) => [
+      new T.VectorKeyframeTrack(`${side}.position`, times, values[i].at),
+      new T.QuaternionKeyframeTrack(`${side}.quaternion`, times, values[i].turn),
+    ])));
+  }
+  const knifeRoot = new T.Group();
+  knifeRoot.add(knife);
+  for (const { side } of palms) knifeRoot.add(Object.assign(new T.Object3D(), { name: side }));
+  await exportGlb('view-knife', knifeRoot, knifeAnimations);
+
   await exportPicture('tex-view-rounds-color', await picture(`${pack}Guns/AdditionalMeshes/Projectiles/Texture/Projectiles_Albedo.png`));
   return files;
 }

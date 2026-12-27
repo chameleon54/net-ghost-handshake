@@ -154,6 +154,29 @@ describe('WeaponSet', () => {
     weapons.update(dtSec, { ...none, triggerPressed: true });
     expect(count.swings).toBe(2);
   });
+
+  it('the blade lands a moment after the click, the two slashes take turns, and one put away lands nowhere', () => {
+    const { weapons, events } = setup();
+    const log: (number | string)[] = [];
+    events.on('weapon:swing', ({ slash }) => log.push(slash));
+    events.on('weapon:slash-lands', () => log.push('lands'));
+    weapons.select('knife');
+    run(weapons, {}, rifleConfigDefaults.hideTimeSec + knifeConfigDefaults.drawTimeSec + 0.1);
+    const click = () => weapons.update(dtSec, { ...none, triggerPressed: true });
+    click();
+    run(weapons, {}, knifeConfigDefaults.hitAfterSec - 0.05);
+    expect(log).toEqual([0]);
+    run(weapons, {}, knifeConfigDefaults.swingCooldownSec);
+    click();
+    run(weapons, {}, knifeConfigDefaults.swingCooldownSec);
+    expect(log).toEqual([0, 'lands', 1, 'lands']);
+    click();
+    weapons.select('pistol');
+    run(weapons, {}, 1);
+    weapons.select('knife');
+    run(weapons, {}, 2);
+    expect(log).toEqual([0, 'lands', 1, 'lands', 0]);
+  });
 });
 
 // Random play: switching, firing, reloading and stabbing at random. Rounds are only ever used by shots.

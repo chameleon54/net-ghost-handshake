@@ -847,7 +847,14 @@ const loop = new Loop(
         camera.fov = fovDeg;
         camera.updateProjectionMatrix();
       }
-      player.applyToCamera(camera, alpha, shooter.recoil.pitchRad + cameraShake.pitchRad, shooter.recoil.yawRad + cameraShake.yawRad);
+      const { headTurn } = viewmodel;
+      player.applyToCamera(
+        camera,
+        alpha,
+        shooter.recoil.pitchRad + cameraShake.pitchRad + headTurn.pitchRad,
+        shooter.recoil.yawRad + cameraShake.yawRad + headTurn.yawRad,
+        headTurn.rollRad,
+      );
     }
     // The weapon animates with real time, every screen frame, so it stays smooth on fast screens.
     const nowMs = performance.now();

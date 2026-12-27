@@ -30,6 +30,14 @@ export class ClipPlayer {
     }
   }
 
+  /** Adds a pose made by code, played like a clip. */
+  set(name: string, pose: readonly { target: THREE.Object3D; turn: THREE.Quaternion }[]): void {
+    this.clips.set(name, pose.map(({ target, turn }) => {
+      const read = new THREE.QuaternionKeyframeTrack('', [0], turn.toArray());
+      return { target, turns: true, read: (read as unknown as { createInterpolant(): THREE.Interpolant }).createInterpolant(), first: Float32Array.from(turn.toArray()) };
+    }));
+  }
+
   lengthSec(name: string): number {
     return this.lengthsSec.get(name) ?? 0;
   }

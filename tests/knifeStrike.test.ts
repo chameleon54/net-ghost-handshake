@@ -19,7 +19,7 @@ function setup(dummy: Dummy, extraBoxes: RoomBox[] = []) {
   new KnifeStrike(events, collision, camera, [dummy]);
   const hits: { zone: string; killed: boolean; weapon: string }[] = [];
   events.on('target:hit', (hit) => hits.push(hit));
-  return { swing: () => events.emit('weapon:swing', undefined), hits };
+  return { swing: () => events.emit('weapon:slash-lands', undefined), hits };
 }
 
 describe('KnifeStrike', () => {

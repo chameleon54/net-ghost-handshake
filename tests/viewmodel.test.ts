@@ -8,7 +8,7 @@ import { Gun } from '../src/weapons/gun';
 import { Knife } from '../src/weapons/knife';
 import { ViewmodelAnimator, type AnimatorInput } from '../src/weapons/viewmodel/animator';
 import { Spring } from '../src/weapons/viewmodel/spring';
-import { easeOutBack, reloadClipPose, restingClip, segment, smooth } from '../src/weapons/viewmodel/timeline';
+import { easeOutBack, reloadClipPose, restingClip, segment, slashShare, smooth } from '../src/weapons/viewmodel/timeline';
 import { handlingClips, reloadClips, rifleHandlingClips, rifleReloadClip } from '../src/config/hands';
 import { WeaponSet } from '../src/weapons/weaponSet';
 
@@ -126,15 +126,14 @@ describe('ViewmodelAnimator', () => {
     expect(pistol.pose.pitchRad).toBeGreaterThan(rifle.pose.pitchRad);
   });
 
-  it('the knife is drawn by code: it starts lowered and tilted and ends at rest', () => {
+  it('the grenade hand comes up by code: it starts lowered and tilted and ends at rest', () => {
     const animator = new ViewmodelAnimator();
-    const knife: AnimatorInput = { ...idle, weapon: 'knife' };
-    animator.update(dtSec, { ...knife, drawProgress: 0 });
-    expect(animator.pose.y).toBeCloseTo(-viewmodelConfigDefaults.drawLowerM);
+    const hand: AnimatorInput = { ...idle, weapon: 'grenade' };
+    animator.update(dtSec, { ...hand, drawProgress: 0 });
+    const loweredTo = animator.pose.y;
     expect(animator.pose.pitchRad).toBeGreaterThan(0.3);
-    animator.update(dtSec, { ...knife, drawProgress: 1 });
-    expect(animator.pose.y).toBeCloseTo(0);
-    expect(animator.pose.pitchRad).toBeCloseTo(0);
+    animator.update(dtSec, { ...hand, drawProgress: 1 });
+    expect(animator.pose.y - loweredTo).toBeCloseTo(viewmodelConfigDefaults.drawLowerM);
   });
 
   it.each(['rifle', 'pistol'] as const)('the %s comes up and goes away with its clips, not with the move made in code', (weapon) => {
@@ -183,22 +182,47 @@ describe('ViewmodelAnimator', () => {
     expect(animator.pose.yawRad).toBeCloseTo(0);
   });
 
-  it('the knife slashes across and returns to rest', () => {
+  it('a knife slash winds up, is thrown with the cut, and ends at rest; the next one takes over from it', () => {
     const animator = new ViewmodelAnimator();
     const knife: AnimatorInput = { ...idle, weapon: 'knife' };
     animator.update(dtSec, knife);
-    animator.swung();
-    let sweptLeft = 0;
-    let sweptRight = 0;
-    for (let i = 0; i < 30; i++) {
-      animator.update(dtSec, knife);
-      sweptLeft = Math.min(sweptLeft, animator.pose.yawRad);
-      sweptRight = Math.max(sweptRight, animator.pose.yawRad);
-    }
-    expect(sweptRight).toBeGreaterThan(0.2); // winds back to one side
-    expect(sweptLeft).toBeLessThan(-0.5); // slashes across to the other
-    expect(animator.pose.yawRad).toBeCloseTo(0);
-    expect(animator.pose.z).toBeCloseTo(0);
+    animator.swung(0);
+    run(animator, knife, 0.08);
+    const { slashes, knifeThrown } = animator.pose;
+    expect(knifeThrown.x).toBeGreaterThan(0.005); // to the right first
+    run(animator, knife, 0.17);
+    expect(knifeThrown.x).toBeLessThan(-0.02); // then with the cut to the left
+    expect(slashShare(slashes[1])).toBe(1);
+    animator.swung(1);
+    animator.update(dtSec, knife);
+    expect([slashes[0].index, slashes[1].index]).toEqual([0, 1]);
+    expect(slashShare(slashes[0])).toBe(1); // still there under the new one, which has only begun
+    expect(slashShare(slashes[1])).toBeLessThan(0.3);
+    run(animator, knife, 2);
+    expect(slashes.map(slashShare)).toEqual([0, 0]);
+    expect(Object.values(knifeThrown)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it('the view goes along with an inspect, a little, and is still at its end; a jam does not move it', () => {
+    const animator = new ViewmodelAnimator();
+    const pistol: AnimatorInput = { ...idle, weapon: 'pistol' };
+    const most = (seconds: number) => {
+      let rad = 0;
+      for (let i = 0; i < seconds / dtSec; i++) {
+        animator.update(dtSec, pistol);
+        rad = Math.max(rad, ...Object.values(animator.headTurn).map(Math.abs));
+      }
+      return rad;
+    };
+    animator.update(dtSec, pistol);
+    animator.racked(0.1, true);
+    expect(most(1.5)).toBe(0);
+    animator.inspect();
+    const rad = most(2);
+    expect(rad).toBeGreaterThan(0.008);
+    expect(rad).toBeLessThan(0.05); // under 3 degrees
+    most(2);
+    for (const value of Object.values(animator.headTurn)) expect(Math.abs(value)).toBeLessThan(1e-4);
   });
 
   it('a preview plays a reload on its own and then stops', () => {

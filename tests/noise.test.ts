@@ -111,7 +111,7 @@ describe('NoiseReporter', () => {
 
   it('the knife is quiet: a short swing and a slightly louder stab, far less than a gun', () => {
     const { events, noises } = setup();
-    events.emit('weapon:swing', undefined);
+    events.emit('weapon:swing', { slash: 0 });
     events.emit('target:hit', { zone: 'body', killed: false, weapon: 'knife' });
     events.emit('target:hit', { zone: 'body', killed: false, weapon: 'rifle' }); // a bullet hit is not a stab
     expect(noises.map((n) => n.kind)).toEqual(['knife-swing', 'knife-stab']);

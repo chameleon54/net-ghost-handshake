@@ -15,12 +15,12 @@ export const viewmodelConfigDefaults = {
   pistolSlideBackM: 0.04,
   slideBackSec: 0.04,
 
-  // Draw: the gun rises from below and tilts into place, with a little overshoot.
+  // Draw of the grenade hand (the weapons have clips): it rises from below and tilts into place, with a little overshoot.
   drawLowerM: 0.28,
   drawTiltRad: 0.7,
   drawOvershoot: 1.6,
 
-  // Sprint pose: the gun is lowered and angled across.
+  // Sprint pose: the grenade hand is lowered and angled across.
   sprintPoseTimeSec: 0.18,
   sprintOffsetXM: -0.03,
   sprintOffsetYM: -0.12,
@@ -28,7 +28,7 @@ export const viewmodelConfigDefaults = {
   sprintPitchRad: -0.25,
   sprintYawRad: 0.6,
   sprintRollRad: -0.3,
-  // The guns' own, since they are held in real hands (7c.2): lowered and across, but in the picture.
+  // The guns' and the knife's own, since they are held in real hands (7c.2): lowered and across, but in the picture.
   gunSprintOffsetXM: -0.02,
   gunSprintOffsetYM: -0.045,
   gunSprintOffsetZM: 0,
@@ -55,6 +55,7 @@ export const viewmodelConfigDefaults = {
 
   // Inspecting the knife (hold F). The guns' times are in hands.ts.
   inspectKnifeSec: 1.6,
+  inspectKnifeTossM: 0.12,
 
   // A gun turned over by code (both inspects, and the pistol's jam): springs throw it from pose to pose, so it overshoots and settles.
   turnFrequencyHz: 3.2,
@@ -66,9 +67,11 @@ export const viewmodelConfigDefaults = {
   joltFrequencyHz: 11,
   joltDampingRatio: 0.28,
   tremorRad: 0.012,
-
-  // The knife swing.
-  knifeSlashSec: 0.22,
+  // The player's view goes along with an inspect: by this share of the gun's turn, and of its shakes. 0 keeps it still.
+  headFollowShare: 0.03,
+  headShakeShare: 0.12,
+  /** How fast that comes and goes. */
+  headChangePerSec: 8,
 
   // Walking: the weapon sways side to side and bobs up and down, less when crouched or aiming.
   bobStrideM: 4,

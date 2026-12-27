@@ -91,7 +91,7 @@ export class WeaponSet {
     const hiding = this.next !== null;
     this.next = weapon;
     if (hiding) return; // still putting the same one away, for another weapon
-    this.gun?.interrupt(); // weapons.md: reloads can be cancelled by switching, and so can a magazine check
+    (this.gun ?? this.knife).interrupt(); // weapons.md: reloads can be cancelled by switching, and so can a magazine check
     this.hideTotalSec = Math.max(hideTimeSec(this.current), 0.01);
     this.hideLeftSec = hideTimeSec(this.current) * this.drawProgress; // one that is only half out is away sooner
     if (this.hideLeftSec > 0) this.events.emit('weapon:hiding', { weapon: this.current });

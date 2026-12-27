@@ -1,4 +1,4 @@
-import { checkClips, checkLengthsSec, pistolCheckClip, pistolInspect, pistolInspectLetGoSec, pistolPullTurn, pistolSlidePull, rifleCheckClip, rifleInspectClip as inspectClip, rifleInspectLetGoSec, rifleJamClip as jamClip, reloadClips, rifleReloadClip as clip } from '../../config/hands';
+import { checkClips, checkLengthsSec, knifeClips, pistolCheckClip, pistolInspect, pistolInspectLetGoSec, pistolPullTurn, pistolSlidePull, rifleCheckClip, rifleInspectClip as inspectClip, rifleInspectLetGoSec, rifleJamClip as jamClip, reloadClips, rifleReloadClip as clip } from '../../config/hands';
 import type { GunId } from '../events';
 
 // Pure motion curves for the weapon animations. Each takes a progress number and gives positions; no drawing code,
@@ -157,12 +157,25 @@ export function slidePullPose({ sec, reachSec, fromShare, last }: JamTap, lookSe
   return out;
 }
 
+/** One of the knife's slashes: which, and where its clip is. */
+export interface Slash {
+  index: number;
+  sec: number;
+}
+
+/** How much of a slash's clip shows over the hold (0 to 1). */
+export function slashShare({ index, sec }: Slash): number {
+  const { slashInSec, slashOutSec, slashes } = knifeClips;
+  const { fromSec, lengthSec } = slashes[index];
+  return smooth(segment(sec, fromSec, fromSec + slashInSec)) * (1 - smooth(segment(sec, lengthSec - slashOutSec, lengthSec)));
+}
+
 /** The pistol's inspect: from `handFromSec` the hand pulls the slide, holds it back for a look, and lets go. */
 export function inspectSlidePose(sec: number, out: SlideHandPose): SlideHandPose {
   return slidePullPose({ sec: Math.max(sec - pistolInspect.handFromSec, 0), reachSec: pistolSlidePull.reachSec, fromShare: 0, last: true }, pistolInspect.lookSec, out);
 }
 
-// ---- Keyframed poses (inspect, knife slash) ----
+// ---- Keyframed poses (inspect, grenade throw) ----
 
 /** Where the whole weapon is, as offsets from its rest. */
 export interface Transform {
@@ -230,14 +243,6 @@ export const rifleInspectSteps: readonly Key[] = [
   at(inspectClip.handFromSec + 0.04, -0.04, 0.07, -0.1, 0, 0, 0.45),
   at(rifleInspectLetGoSec - inspectClip.lookSec, -0.06, 0.09, -0.09, 0.09, -0.07, 0.62),
   at(rifleInspectLetGoSec + 0.08, 0, 0, 0, 0, 0, 0),
-];
-
-/** The knife swing: wind back and up to the right, slash down across to the left, recover. */
-export const knifeSlashKeys: readonly Key[] = [
-  at(0, 0, 0, 0, 0, 0, 0),
-  at(0.25, 0.06, 0.05, 0.04, 0.3, 0.5, -0.9),
-  at(0.55, -0.14, -0.06, -0.14, -0.45, -0.9, 0.9),
-  at(1, 0, 0, 0, 0, 0, 0),
 ];
 
 /**

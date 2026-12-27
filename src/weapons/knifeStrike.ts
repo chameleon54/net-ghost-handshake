@@ -6,7 +6,7 @@ import type { Target } from '../enemies/target';
 import { createRayHit, type LevelCollision } from '../level/collision';
 import type { WeaponEvents } from './events';
 
-// Works out what a knife swing hits: the nearest standing target (dummy or enemy) within reach, in front of the camera, with no wall
+// Works out what a knife swing hits when the blade gets there: the nearest standing target (dummy or enemy) within reach, in front of the camera, with no wall
 // between. From behind it kills at once; from the front it does the knife's damage.
 export class KnifeStrike {
   private readonly ray = new THREE.Ray();
@@ -21,7 +21,7 @@ export class KnifeStrike {
     private readonly camera: THREE.PerspectiveCamera,
     private readonly targets: readonly Target[],
   ) {
-    events.on('weapon:swing', () => this.strike(events));
+    events.on('weapon:slash-lands', () => this.strike(events));
   }
 
   private strike(events: EventBus<WeaponEvents>): void {

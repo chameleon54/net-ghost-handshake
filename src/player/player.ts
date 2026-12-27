@@ -308,7 +308,7 @@ export class Player {
   }
 
   /** Place the camera. `alpha` blends between the last two updates so motion is smooth on fast screens. */
-  applyToCamera(camera: THREE.PerspectiveCamera, alpha: number, kickPitchRad = 0, kickYawRad = 0): void {
+  applyToCamera(camera: THREE.PerspectiveCamera, alpha: number, kickPitchRad = 0, kickYawRad = 0, kickRollRad = 0): void {
     const wantedLeanM = this.previousLeanOffsetM + (this.leanOffsetM - this.previousLeanOffsetM) * alpha;
     const feetY = this.previousPosition.y + (this.position.y - this.previousPosition.y) * alpha;
     // The head position is checked against walls every frame with this frame's facing, so turning cannot clip it into one.
@@ -325,7 +325,7 @@ export class Player {
     camera.rotation.set(
       this.pitchRad + kickPitchRad,
       this.yawRad + kickYawRad,
-      rollForLean(leanM, playerConfig.leanDistanceM, playerConfig.leanRollRad),
+      rollForLean(leanM, playerConfig.leanDistanceM, playerConfig.leanRollRad) + kickRollRad,
       'YXZ',
     );
   }

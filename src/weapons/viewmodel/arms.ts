@@ -3,7 +3,7 @@ import { longestReachShare } from '../../config/hands';
 import { ClipPlayer } from './clips';
 
 // Rook's arms (decisions 314 and 315): a model with a skeleton. Finished clips place all of it; then
-// the left hand can be sent on to a part that code moves (the magazine of a check). The elbow follows from the shoulder and the wrist.
+// a hand can be sent on to a place that code gives it (the magazine of a check, the knife's clips). The elbow follows from the shoulder and the wrist.
 
 /**
  * Where the elbow goes: `upperM` from the shoulder, `lowerM` from the wrist, on the `toward` side of the line between
@@ -31,18 +31,24 @@ export function handTurn(fingers: THREE.Vector3, palm: THREE.Vector3): THREE.Qua
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)));
 }
 
+export type Side = 'left' | 'right';
+
+interface OneArm {
+  upper: THREE.Object3D;
+  forearm: THREE.Object3D;
+  hand: THREE.Object3D;
+  /** From the turn asked of the hand to the turn of its bone, and from the palm's middle to the wrist (in the hand's +y/+z space). */
+  handToBone: THREE.Quaternion;
+  palmToWrist: THREE.Vector3;
+  upperM: number;
+  lowerM: number;
+}
+
 export class Arms {
   readonly clips: ClipPlayer;
   /** Where the gun is held: a point on a bone of the right hand. */
   readonly gunHand: THREE.Object3D;
-  private readonly upper: THREE.Object3D;
-  private readonly forearm: THREE.Object3D;
-  private readonly hand: THREE.Object3D;
-  /** From the turn asked of the hand to the turn of its bone, and from the palm's middle to the wrist (in the hand's +y/+z space). */
-  private readonly handToBone: THREE.Quaternion;
-  private readonly palmToWrist: THREE.Vector3;
-  private readonly upperM: number;
-  private readonly lowerM: number;
+  private readonly sides: Record<Side, OneArm>;
 
   /** `root` in the open pose its file has. */
   constructor(readonly root: THREE.Object3D, animations: readonly THREE.AnimationClip[]) {
@@ -60,66 +66,73 @@ export class Arms {
     this.gunHand = new THREE.Object3D();
     this.gunHand.quaternion.copy(bone('arms').quaternion).invert();
     bone('hand_item_r').add(this.gunHand);
-    this.upper = bone('upperArm_l');
-    this.forearm = bone('lowerArm_l');
-    this.hand = bone('hand_l');
+    const oneArm = (end: 'l' | 'r'): OneArm => {
+      const [upper, forearm, hand] = [bone(`upperArm_${end}`), bone(`lowerArm_${end}`), bone(`hand_${end}`)];
 
-    // The open hand's directions: along the fingers, toward the thumb's side, and out of the palm.
-    const along = place(bone('middle_01_l')).sub(place(this.hand)).normalize();
-    const thumbSide = place(bone('index_01_l')).sub(place(bone('pinky_01_l'))).normalize();
-    const palm = new THREE.Vector3().crossVectors(along, thumbSide);
-    const openTurn = handTurn(along, palm);
-    const palmMiddle = place(this.hand).lerp(place(bone('middle_01_l')), 0.7);
-    this.handToBone = openTurn.clone().invert().multiply(turnOf(this.hand));
-    this.palmToWrist = place(this.hand).sub(palmMiddle).applyQuaternion(openTurn.clone().invert());
-    this.upperM = place(this.upper).distanceTo(place(this.forearm));
-    this.lowerM = place(this.forearm).distanceTo(place(this.hand));
+      // The open hand's directions: along the fingers, toward the thumb's side, and out of the palm.
+      const along = place(bone(`middle_01_${end}`)).sub(place(hand)).normalize();
+      const thumbSide = place(bone(`index_01_${end}`)).sub(place(bone(`pinky_01_${end}`))).normalize();
+      const palm = new THREE.Vector3().crossVectors(along, thumbSide).multiplyScalar(end === 'l' ? 1 : -1);
+      const openTurn = handTurn(along, palm);
+      const palmMiddle = place(hand).lerp(place(bone(`middle_01_${end}`)), 0.7);
+      return {
+        upper, forearm, hand,
+        handToBone: openTurn.clone().invert().multiply(turnOf(hand)),
+        palmToWrist: place(hand).sub(palmMiddle).applyQuaternion(openTurn.clone().invert()),
+        upperM: place(upper).distanceTo(place(forearm)),
+        lowerM: place(forearm).distanceTo(place(hand)),
+      };
+    };
+    this.sides = { left: oneArm('l'), right: oneArm('r') };
   }
 
   /**
-   * Moves the left hand from where the clip has it to `grip`; its fingers stay as they are. Call after the clips and the gun
+   * Moves a hand from where the clip has it to `grip`; its fingers stay as they are. Call after the clips and the gun
    * have been placed and their world matrices updated.
    */
-  reach(grip: THREE.Object3D): void {
-    this.upper.getWorldPosition(shoulder);
-    this.forearm.getWorldPosition(elbow);
-    this.hand.getWorldPosition(wrist);
-    this.hand.getWorldQuaternion(handWas);
-    this.forearm.getWorldQuaternion(forearmTurn);
-    this.upper.getWorldQuaternion(upperTurn);
+  reach(grip: THREE.Object3D, side: Side = 'left'): void {
+    const { upper, forearm, hand, handToBone, palmToWrist, upperM, lowerM } = this.sides[side];
+    upper.getWorldPosition(shoulder);
+    forearm.getWorldPosition(elbow);
+    hand.getWorldPosition(wrist);
+    hand.getWorldQuaternion(handWas);
+    forearm.getWorldQuaternion(forearmTurn);
+    upper.getWorldQuaternion(upperTurn);
     handToForearm.copy(handWas).invert().multiply(forearmTurn);
     upperWas.subVectors(elbow, shoulder).normalize();
     toward.copy(elbow).addScaledVector(shoulder, -0.5).addScaledVector(wrist, -0.5); // the elbow stays on its side
 
     // The palm goes to the grip.
     grip.getWorldQuaternion(turn);
-    wrist.copy(this.palmToWrist).applyQuaternion(turn).add(grip.getWorldPosition(target));
-    placeElbow(shoulder, wrist, this.upperM, this.lowerM, toward, elbow);
+    wrist.copy(palmToWrist).applyQuaternion(turn).add(grip.getWorldPosition(target));
+    placeElbow(shoulder, wrist, upperM, lowerM, toward, elbow);
 
     // The upper arm swings along; the forearm turns with the hand, then swings to point from the elbow to the wrist.
-    handBone.copy(turn).multiply(this.handToBone);
+    handBone.copy(turn).multiply(handToBone);
     upperTurn.premultiply(swingTurn.setFromUnitVectors(upperWas, direction.subVectors(elbow, shoulder).normalize()));
     forearmTurn.copy(handBone).multiply(handToForearm);
-    pointing.copy(this.hand.position).normalize().applyQuaternion(forearmTurn);
+    pointing.copy(hand.position).normalize().applyQuaternion(forearmTurn);
     forearmTurn.premultiply(swingTurn.setFromUnitVectors(pointing, direction.subVectors(wrist, elbow).normalize()));
-    this.upper.parent!.worldToLocal(this.upper.position.copy(shoulder));
-    this.upper.quaternion.copy(this.upper.parent!.getWorldQuaternion(parentTurn).invert()).multiply(upperTurn);
-    this.forearm.quaternion.copy(upperTurn).invert().multiply(forearmTurn);
-    this.hand.quaternion.copy(forearmTurn).invert().multiply(handBone);
+    upper.parent!.worldToLocal(upper.position.copy(shoulder));
+    upper.quaternion.copy(upper.parent!.getWorldQuaternion(parentTurn).invert()).multiply(upperTurn);
+    forearm.quaternion.copy(upperTurn).invert().multiply(forearmTurn);
+    hand.quaternion.copy(forearmTurn).invert().multiply(handBone);
   }
 
   /** Makes `grip` (a child of the part) the way the left hand holds the part right now, so the hand can go along with it. */
   holdPart(part: THREE.Object3D, grip: THREE.Object3D): void {
+    const { hand, handToBone } = this.sides.left;
     grip.position.copy(part.worldToLocal(this.palmAt()));
-    turn.copy(this.hand.getWorldQuaternion(handWas)).multiply(boneToHand.copy(this.handToBone).invert());
+    turn.copy(hand.getWorldQuaternion(handWas)).multiply(boneToHand.copy(handToBone).invert());
     grip.quaternion.copy(part.getWorldQuaternion(targetTurn).invert()).multiply(turn);
   }
 
-  /** Where the left palm is now, in the scene's space. */
-  palmAt(): THREE.Vector3 {
+  /** Where a palm is now, in the scene's space. */
+  palmAt(side: Side = 'left'): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
-    const now = this.hand.getWorldQuaternion(new THREE.Quaternion()).multiply(this.handToBone.clone().invert());
-    return this.palmToWrist.clone().negate().applyQuaternion(now).add(this.hand.getWorldPosition(new THREE.Vector3()));
+    const { hand, handToBone, palmToWrist } = this.sides[side];
+    const now = hand.getWorldQuaternion(new THREE.Quaternion()).multiply(handToBone.clone().invert());
+    return palmToWrist.clone().negate().applyQuaternion(now).add(hand.getWorldPosition(new THREE.Vector3()));
   }
 }
 

@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import armsFile from '../src/assets/viewmodel/view-arms.glb?inline';
+import knifeFile from '../src/assets/viewmodel/view-knife.glb?inline';
 import pistolFile from '../src/assets/viewmodel/view-pistol.glb?inline';
 import rifleFile from '../src/assets/viewmodel/view-rifle.glb?inline';
-import { longestReachShare, pistolReloadClip, rifleReloadClip } from '../src/config/hands';
+import { knifeClips, longestReachShare, pistolReloadClip, rifleReloadClip } from '../src/config/hands';
 import { viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { Arms, handTurn, placeElbow } from '../src/weapons/viewmodel/arms';
 import { ClipPlayer } from '../src/weapons/viewmodel/clips';
@@ -79,6 +80,40 @@ describe('the arms model', async () => {
     arms.reach(grip);
     scene.updateMatrixWorld(true);
     arm.forEach((name, i) => expect(bone(name).distanceTo(before[i]), name).toBeLessThan(1e-3));
+  });
+});
+
+describe("the knife's clips", async () => {
+  const [armsModel, knife] = await Promise.all([load(armsFile), load(knifeFile)]);
+  const arms = new Arms(armsModel.scene, armsModel.animations);
+  const clips = new ClipPlayer(knife.scene, knife.animations);
+  const right = knife.scene.getObjectByName('right')!;
+  const xAt = (clip: string, sec: number) => {
+    clips.mix(clip, sec, 1);
+    return right.position.x;
+  };
+
+  it('are as long as the game says', () => {
+    expect(clips.lengthSec('draw')).toBeCloseTo(knifeClips.drawLengthSec, 2);
+    knifeClips.slashes.forEach(({ lengthSec }, i) => expect(clips.lengthSec(`slash${i + 1}`)).toBeCloseTo(lengthSec, 2));
+  });
+
+  it('the first slash goes to the left', () => {
+    const { fromSec } = knifeClips.slashes[0];
+    expect(xAt('slash1', fromSec + 0.25)).toBeLessThan(xAt('slash1', fromSec) - 0.1);
+  });
+
+  it('the right hand can follow all of them', () => {
+    for (const clip of ['idle', 'draw', 'slash1', 'slash2']) {
+      for (let sec = 0; sec < clips.lengthSec(clip); sec += 0.05) {
+        arms.clips.mix('pistol-hold', 0, 1);
+        clips.mix(clip, sec, 1);
+        knife.scene.updateMatrixWorld(true);
+        arms.root.updateMatrixWorld(true);
+        arms.reach(right, 'right');
+        expect(arms.palmAt('right').distanceTo(right.getWorldPosition(v(0, 0, 0))), `${clip} ${sec}`).toBeLessThan(1e-3);
+      }
+    }
   });
 });
 
