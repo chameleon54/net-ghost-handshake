@@ -5,6 +5,7 @@ import { smokeConfig as config } from '../config/smoke';
 import type { Clouds } from '../life/clouds';
 import { noise, noiseSize } from '../life/smokeGrid';
 
+const mostClouds = leakConfig.maxClouds + config.blastClouds;
 const vertexShader = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const vec3 = (v: { x: number; y: number; z: number } | readonly [number, number, number]) => `vec3(${('x' in v ? [v.x, v.y, v.z] : v).map((n) => n.toFixed(4)).join(', ')})`;
 
@@ -38,7 +39,7 @@ export class CloudPass extends Pass {
     const { size, corner } = clouds.grid;
     const cubes = size.x * size.y * size.z;
     this.copies = Array.from({ length: 3 }, () => {
-      const bytes = new Uint8Array(cubes * 2); // for each cube how thick, and how cold its colour is
+      const bytes = new Uint8Array(cubes * 2); // for each cube how thick, and that times its colour's tone: blended with an empty cube, the tone stays right
       const texture = new THREE.Data3DTexture(bytes, size.x, size.y, size.z);
       texture.format = THREE.RGFormat;
       texture.minFilter = texture.magFilter = THREE.LinearFilter;
@@ -59,8 +60,8 @@ export class CloudPass extends Pass {
       nearFar: { value: new THREE.Vector2(camera.near, camera.far) },
       timeSec: { value: 0 },
       count: { value: 0 },
-      least: { value: Array.from({ length: leakConfig.maxClouds }, () => new THREE.Vector3()) },
-      most: { value: Array.from({ length: leakConfig.maxClouds }, () => new THREE.Vector3()) },
+      least: { value: Array.from({ length: mostClouds }, () => new THREE.Vector3()) },
+      most: { value: Array.from({ length: mostClouds }, () => new THREE.Vector3()) },
     };
     const step = (fragmentShader: string) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false }));
     this.look = step(`
@@ -70,7 +71,7 @@ export class CloudPass extends Pass {
       uniform vec3 eye;
       uniform float timeSec;
       uniform int count;
-      uniform vec3 least[${leakConfig.maxClouds}], most[${leakConfig.maxClouds}]; // the space each cloud takes up
+      uniform vec3 least[${mostClouds}], most[${mostClouds}]; // the space each cloud takes up
       void main() {
         ivec2 full = textureSize(depth, 0);
         ivec2 pixel = min(ivec2(gl_FragCoord.xy) * ${config.drawnAtOneOver}, full - 1);
@@ -80,7 +81,7 @@ export class CloudPass extends Pass {
         way /= far;
         // Where the line is in each cloud's space, and how far apart to look: what lies between two clouds is left out.
         vec3 over = 1.0 / (way + vec3(1e-6));
-        float from[${leakConfig.maxClouds}], to[${leakConfig.maxClouds}];
+        float from[${mostClouds}], to[${mostClouds}];
         float start = 1e9, end = 0.0, inside = 0.0;
         for (int i = 0; i < count; i++) {
           vec3 a = (least[i] - eye) * over, b = (most[i] - eye) * over;
@@ -115,11 +116,14 @@ export class CloudPass extends Pass {
             at = next + stepM * 0.5;
           }
           vec3 spot = eye + way * at;
-          vec2 cube = textureLod(room, (spot - ${vec3(corner)}) / ${vec3([size.x * config.cubeM, size.y * config.cubeM, size.z * config.cubeM])}, 0.0).rg;
           float hole = textureLod(noise, spot * 0.3 - vec3(0.0, timeSec * 0.04, 0.0), 0.0).r;
+          vec3 aside = (hole - 0.5) * vec3(${config.wobbleM.toFixed(2)}, -${config.wobbleM.toFixed(2)}, ${config.wobbleM.toFixed(2)}); // or a bullet's tunnel shows the cubes' corners
+          vec2 cube = textureLod(room, (spot + aside - ${vec3(corner)}) / ${vec3([size.x * config.cubeM, size.y * config.cubeM, size.z * config.cubeM])}, 0.0).rg;
           float thick = max(cube.r * ${config.mostPerM.toFixed(1)} - hole * ${config.frayPerM.toFixed(2)}, 0.0);
           float past = exp(-thick * stepM * (0.7 + 0.6 * lumps));
-          light += through * (1.0 - past) * mix(${vec3(config.warmColour)}, ${vec3(config.coldColour)}, cube.g) * (0.8 + 0.4 * lumps);
+          float tone = cube.g / max(cube.r, 0.001) * 2.0 - 1.0;
+          vec3 colour = mix(${vec3(config.powderColour)}, tone < 0.0 ? ${vec3(config.sootColour)} : ${vec3(config.coldColour)}, abs(tone));
+          light += through * (1.0 - past) * colour * (0.8 + 0.4 * lumps);
           through *= past;
           if (through < 0.03) break;
           at += stepM;
@@ -197,28 +201,34 @@ export class CloudPass extends Pass {
     const copy = this.copies.shift()!;
     this.copies.push(copy);
     const { bytes, written } = copy;
+    const { tunnels, wakes } = this.clouds;
     const { solid, shut, step } = this.clouds.grid;
     for (let n = 0; n < copy.count; n++) bytes[written[n] * 2] = bytes[written[n] * 2 + 1] = 0;
     copy.count = 0;
-    const write = (cube: number, value: number, cold: number): void => {
+    const write = (cube: number, value: number, tone: number): void => {
       const had = bytes[cube * 2];
       if (had === 0) written[copy.count++] = cube;
-      bytes[cube * 2] = value;
-      bytes[cube * 2 + 1] = had === 0 ? cold : (bytes[cube * 2 + 1] * had + cold * value) / (had + value);
+      const adds = value < 255 - had ? value : 255 - had; // a full cube takes no more, of its colour neither
+      bytes[cube * 2] = had + adds;
+      bytes[cube * 2 + 1] += adds * tone;
     };
     for (const { thickness, cubes, count, share, look } of this.clouds.list) {
       const toByte = (share * 255) / config.mostPerM;
-      const cold = look.cold * 255;
+      const tone = (look.tone + 1) / 2;
       for (let n = 0; n < count; n++) {
         const cube = cubes[n];
-        const own = Math.round(Math.min(thickness[cube] * toByte, 255));
+        let own = thickness[cube] * toByte;
+        if (own < 1) continue; // a good part of a cloud's cubes: too thin to show
+        own = Math.min(Math.round(own * tunnels.leaves(cube) * wakes.leaves(cube)), 255);
         if (own === 0) continue;
-        write(cube, Math.min(bytes[cube * 2] + own, 255), cold);
+        write(cube, own, tone);
         // The picture blends neighbouring cubes, so smoke would turn pale in front of a wall: the cube in the wall gets it too.
-        if (shut[cube] === 0) continue;
+        const walls = shut[cube];
+        if (walls === 0) continue;
         for (let side = 0; side < 6; side++) {
+          if (!(walls & (1 << side))) continue;
           const next = cube + step[side];
-          if (shut[cube] & (1 << side) && solid[next] === 1 && bytes[next * 2] < own) write(next, own, cold);
+          if (solid[next] === 1 && bytes[next * 2] < own) write(next, own - bytes[next * 2], tone);
         }
       }
     }

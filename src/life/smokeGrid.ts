@@ -179,14 +179,15 @@ export class SmokeGrid {
     if (next < this.shut.length) this.shut[next] = (this.shut[next] & ~back) | (this.shutByBoxes[next] & back);
   }
 
-  private middle(x: number, y: number, z: number, out: Point): void {
+  /** The middle of a cube, by its place. */
+  middle(x: number, y: number, z: number, out: Point): void {
     out.x = this.corner.x + (x + 0.5) * config.cubeM;
     out.y = this.corner.y + (y + 0.5) * config.cubeM;
     out.z = this.corner.z + (z + 0.5) * config.cubeM;
   }
 
   /** Every cube in or right beside a space. */
-  private near({ min, max }: Bounds | Box3, visit: (cube: number, x: number, y: number, z: number) => void): void {
+  near({ min, max }: Bounds | Box3, visit: (cube: number, x: number, y: number, z: number) => void): void {
     const { corner, size } = this;
     const cube = (value: number, axis: 'x' | 'y' | 'z') => Math.min(Math.max(Math.floor((value - corner[axis]) / config.cubeM), 0), size[axis] - 1);
     const first = (axis: 'x' | 'y' | 'z') => cube(min[axis] - config.cubeM, axis);

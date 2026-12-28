@@ -72,6 +72,7 @@ import { MuzzleLight } from './fx/muzzleLight';
 import { loadRapier, PhysicsWorld } from './props/physicsWorld';
 import { lightingConfig } from './config/lighting';
 import { loopConfig } from './config/loop';
+import { smokeConfig } from './config/smoke';
 import { playerConfig } from './config/player';
 import { BurntGas } from './fx/burntGas';
 import { ElectricFx } from './fx/electricFx';
@@ -399,6 +400,12 @@ new KnifeStrike(weaponEvents, level.collision, camera, targets);
 const tracers = new Tracers(scene, weaponEvents);
 // Breakable glass (5.4): bullets and blasts crack and shatter panes; the effects show it, the sound and the noise follow.
 const glassSystem = new GlassSystem(weaponEvents, level, navigation);
+// Smoke reacts (5.9 part B): bullets cut tunnels, blasts push it away (after the glass, which they break first), and whoever
+// or whatever moves through it leaves a wake.
+weaponEvents.on('shot:landed', ({ muzzle, end }) => clouds.shot(muzzle, end));
+weaponEvents.on('grenade:exploded', ({ position, radiusM }) => clouds.blast(position, radiusM));
+weaponEvents.on('grenade:flew', ({ from, to }) => clouds.stir(from, to));
+const smokeWalkers = [{ feet: player.position, heightM: playerConfig.heightM }, ...standIns.map(({ enemy }) => ({ feet: enemy.feet, heightM: dummyConfig.heightM }))].map((walker) => ({ ...walker, was: walker.feet.clone() }));
 const glassFx = new GlassFx(scene, weaponEvents, level.glassMeshes, level.collision);
 // Props that react to shots (5.5e), as solid bodies in a physics world (Part 2, decision 298): bullets and blasts push,
 // topple and break the decoration, props knock each other, bodies shove them, Rook can carry and throw them, and they
@@ -772,6 +779,10 @@ const loop = new Loop(
     electricFx.update(stepSec);
     leaks.update(stepSec);
     clouds.update();
+    for (const walker of smokeWalkers) clouds.walk(walker);
+    for (const { body, broken, awakeSince, lastVelocity } of propSystem?.props ?? []) {
+      if (awakeSince >= 0 && !broken && lastVelocity.length() > smokeConfig.wakeFromMps) clouds.stir(body.centre, body.centre, Math.max(body.half.x, body.half.y, body.half.z));
+    }
     glassFx.update(stepSec);
     if (propSystem && rookMover) {
       const { physics } = propSystem;

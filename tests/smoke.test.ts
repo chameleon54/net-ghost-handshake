@@ -8,7 +8,8 @@ import { GlassPanes } from '../src/level/glass';
 import { Clouds, type Cloud } from '../src/life/clouds';
 import { SmokeGrid } from '../src/life/smokeGrid';
 
-// 5.9 part A (decisions 338 to 340): smoke in cubes that spreads, stops at walls and glass, and hides people.
+// 5.9 (decisions 338 to 342): smoke in cubes that spreads, stops at walls and glass, and hides people (part A); it reacts to
+// bullets, blasts and whatever moves through it (part B).
 
 const powder = leakLooks.extinguisher.cloud!;
 const steam = leakLooks.pipe.cloud!;
@@ -195,6 +196,144 @@ describe('smoke that hides (5.9)', () => {
     clouds.add(steam, at(0));
     wait(steam.growSec);
     expect(smoke(clouds.list[0])).toBeCloseTo((steam.thicknessPerM * 8 * Math.PI * steam.radiusM ** 3) / 15, 1);
+  });
+});
+
+describe('smoke that reacts (5.9 part B)', () => {
+  const [west, east] = [at(-6), at(6)];
+  const inPowder = (boxes: RoomBox[] = []) => {
+    const set = room(boxes);
+    set.clouds.add(powder, at(0));
+    set.wait(powder.growSec + 1);
+    expect(set.clouds.hides(west, east)).toBe(true);
+    return set;
+  };
+  /** Shots a tenth of a second apart, an automatic rifle's. */
+  const burst = ({ clouds, wait }: ReturnType<typeof room>, shots: number, from = west, to = east) => {
+    for (let n = 0; n < shots; n++) {
+      if (n > 0) wait(0.1);
+      clouds.shot(from, to);
+    }
+  };
+
+  it('one bullet leaves a streak, a short burst through the same spot opens the sight both ways, and it closes', () => {
+    const set = inPowder();
+    const { clouds, wait, smoke } = set;
+    const whole = clouds.list[0].thicknessBetween(west, east);
+    burst(set, 1);
+    expect(clouds.list[0].thicknessBetween(west, east)).toBeLessThan(0.8 * whole);
+    expect(clouds.hides(west, east)).toBe(true);
+    wait(1);
+    burst(set, 3);
+    expect(clouds.hides(west, east)).toBe(false);
+    expect(clouds.hides(east, west)).toBe(false);
+    expect(clouds.hides(at(-6, 1.65), at(6, 1.5, 0.15))).toBe(false); // the eyes are not quite where the gun is
+    expect(clouds.hides(at(-6, 1.5, 1), at(6, 1.5, 1))).toBe(true); // a metre beside it
+    wait(1.5);
+    expect(clouds.hides(west, east)).toBe(true);
+    const all = (powder.thicknessPerM * 8 * Math.PI * powder.radiusM ** 3) / 15;
+    expect(smoke(clouds.list[0]) / all).toBeCloseTo(1, 2); // none was lost
+  });
+
+  it('however long the burst, the tunnel is gone 1.5 s after it; it ends where the bullets did; a slanting one is whole', () => {
+    const set = inPowder();
+    burst(set, 30);
+    expect(set.clouds.hides(west, east)).toBe(false);
+    set.wait(1.5);
+    expect(Math.max(...set.clouds.list[0].cubes.subarray(0, set.clouds.list[0].count).map((cube) => set.clouds.tunnels.open[cube] * 1000))).toBe(0);
+    burst(set, 4, west, at(0));
+    expect(set.clouds.hides(west, at(-0.3))).toBe(false);
+    expect(set.clouds.tunnels.leaves(set.clouds.grid.cubeAt(at(1)))).toBe(1);
+    burst(set, 4, at(-5, 0, -4), at(5, 3, 4));
+    expect(set.clouds.hides(at(-5, 0, -4), at(5, 3, 4))).toBe(false);
+  });
+
+  it('a blast clears the smoke round it, loses none of it, and pushes none through a wall', () => {
+    const { clouds, wait, smoke } = inPowder();
+    const near = ({ x, y, z }: Vector3) => Math.hypot(x, y - 1.5, z) < 1.2;
+    const [cloud] = clouds.list;
+    const [all, before] = [smoke(cloud), smoke(cloud, near)];
+    clouds.blast(at(0), 5);
+    wait(smokeConfig.blastSec);
+    expect(smoke(cloud, near)).toBeLessThan(0.3 * before);
+    expect(smoke(cloud) / all).toBeCloseTo(1, 2);
+    expect(clouds.hides(west, east)).toBe(false);
+
+    const walled = inPowder([wall({})]);
+    walled.clouds.blast(at(0.6), 5);
+    walled.wait(1);
+    expect(walled.smoke(walled.clouds.list[0], ({ x }) => x > 1)).toBe(0);
+    const behind = inPowder([wall({})]);
+    const still = behind.smoke(behind.clouds.list[0], ({ x }) => x > 0.5);
+    behind.clouds.blast(at(1.8), 5); // on the other side of the wall
+    behind.wait(0.3);
+    expect(behind.smoke(behind.clouds.list[0], ({ x }) => x > 0.5) / still).toBeCloseTo(1, 1);
+  });
+
+  it('what an explosion leaves hides nobody, and never takes away a cloud somebody hides in', () => {
+    const { clouds, wait } = room();
+    for (let n = 0; n < 4; n++) {
+      clouds.blast(at(0), 5);
+      wait(0.2);
+    }
+    expect(clouds.list).toHaveLength(smokeConfig.blastClouds);
+    expect(clouds.list[0].thicknessBetween(west, east)).toBeGreaterThan(0);
+    expect(clouds.hides(west, east)).toBe(false);
+    for (let n = 0; n < leakConfig.maxClouds; n++) clouds.add(powder, at(0));
+    const leaks = clouds.list.filter(({ look }) => !look.thin);
+    clouds.blast(at(6), 1);
+    expect(clouds.list.filter(({ look }) => !look.thin)).toEqual(leaks);
+    expect(clouds.list).toHaveLength(leakConfig.maxClouds + smokeConfig.blastClouds);
+    wait(smokeConfig.afterBlast.lifeSec + 0.1);
+    expect(clouds.list).toEqual(leaks);
+  });
+
+  it('a wake shows where somebody walked, not where he stands, and nobody is seen through it', () => {
+    const { clouds, wait } = inPowder();
+    const walker = { feet: at(-3, 0), was: at(-3, 0), heightM: 1.8 };
+    const whole = clouds.list[0].thicknessBetween(west, east);
+    clouds.walk(walker);
+    expect(clouds.wakes.leaves(clouds.grid.cubeAt(at(-3)))).toBe(1);
+    for (let n = 0; n < 60; n++) {
+      walker.feet.x += 0.1;
+      clouds.walk(walker);
+    }
+    const left = clouds.wakes.leaves(clouds.grid.cubeAt(at(0)));
+    expect(left).toBeLessThan(0.6);
+    expect(left).toBeGreaterThan(1 - smokeConfig.wake.most - 1e-6);
+    expect(clouds.list[0].thicknessBetween(west, east)).toBeCloseTo(whole);
+    expect(clouds.hides(west, east)).toBe(true);
+    wait(smokeConfig.wake.most / smokeConfig.wake.closesPerSec + 0.1);
+    expect(clouds.wakes.leaves(clouds.grid.cubeAt(at(0)))).toBe(1);
+    walker.feet.x = -3; // put back by a restart, not walked
+    clouds.walk(walker);
+    expect(clouds.wakes.leaves(clouds.grid.cubeAt(at(-3)))).toBe(1);
+  });
+
+  it('the next cloud does not start with the last one\'s holes', () => {
+    const set = inPowder();
+    set.wait(powder.lifeSec - powder.growSec - 1.05);
+    burst(set, 5);
+    set.wait(0.2);
+    expect(set.clouds.list.length).toBe(0);
+    expect(set.clouds.tunnels.open.every((open) => open === 0)).toBe(true);
+  });
+
+  it('a restart closes every hole and stops every blast', () => {
+    const set = inPowder();
+    burst(set, 5);
+    set.clouds.stir(west, east);
+    set.clouds.blast(at(0), 5);
+    set.clouds.clear();
+    expect(set.clouds.list).toHaveLength(0);
+    const cube = set.clouds.grid.cubeAt(at(0));
+    expect([set.clouds.tunnels.leaves(cube), set.clouds.wakes.leaves(cube)]).toEqual([1, 1]);
+    set.clouds.add(powder, at(0));
+    set.wait(powder.growSec);
+    const fresh = room();
+    fresh.clouds.add(powder, at(0));
+    fresh.wait(powder.growSec);
+    expect(set.clouds.list[0].thicknessBetween(west, east)).toBeCloseTo(fresh.clouds.list[0].thicknessBetween(west, east), 5);
   });
 });
 

@@ -17,8 +17,10 @@ export interface CloudLook {
   readonly upM: number;
   /** It slowly rises, or sinks and creeps along the floor (below 0): metres per second while it pours out, a third of that later. */
   readonly riseMps: number;
-  /** Its colour: 0 is powder's, 1 coolant's (src/config/smoke.ts). */
-  readonly cold: number;
+  /** Its colour, from -1 to 1 (src/config/smoke.ts). */
+  readonly tone: number;
+  /** It hides nobody (what an explosion leaves). */
+  readonly thin?: boolean;
 }
 
 export interface LeakLook {
@@ -33,20 +35,20 @@ export interface LeakLook {
   readonly puddleColour?: number;
 }
 
-const steam: CloudLook = { radiusM: 1.3, growSec: 1.2, thinsAtSec: 4.5, lifeSec: 7, thicknessPerM: 2.8, outM: 0.9, upM: 0.1, riseMps: 0.3, cold: 0.45 };
+const steam: CloudLook = { radiusM: 1.3, growSec: 1.2, thinsAtSec: 4.5, lifeSec: 7, thicknessPerM: 2.8, outM: 0.9, upM: 0.1, riseMps: 0.3, tone: 0.45 };
 
 export const leakLooks: Readonly<Record<LeakKind, LeakLook>> = {
   extinguisher: {
     jet: { lengthM: 2, widthM: 0.7, sec: 3.5, colour: [0.6, 0.6, 0.58] },
     hiss: { volume: 1, rate: 0.75 },
-    cloud: { radiusM: 2.5, growSec: 2, thinsAtSec: 7, lifeSec: 10, thicknessPerM: 2, outM: 1, upM: 0.6, riseMps: -0.6, cold: 0 },
+    cloud: { radiusM: 2.5, growSec: 2, thinsAtSec: 7, lifeSec: 10, thicknessPerM: 2, outM: 1, upM: 0.6, riseMps: -0.6, tone: 0 },
     refillSec: Infinity,
   },
   pipe: { jet: { lengthM: 1.5, widthM: 0.35, sec: 3, colour: [0.6, 0.62, 0.64] }, hiss: { volume: 0.8, rate: 1 }, cloud: steam, refillSec: 20 },
   coolant: {
     jet: { lengthM: 1.3, widthM: 0.35, sec: 3, colour: [0.5, 0.62, 0.68] },
     hiss: { volume: 0.7, rate: 0.9 },
-    cloud: { ...steam, upM: -0.2, riseMps: -0.25, cold: 1 },
+    cloud: { ...steam, upM: -0.2, riseMps: -0.25, tone: 1 },
     refillSec: 20,
     puddleColour: 0x2f8fa8,
   },

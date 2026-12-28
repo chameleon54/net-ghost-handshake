@@ -3,11 +3,30 @@ import { leakConfig, type CloudLook } from '../config/leaks';
 import { smokeConfig } from '../config/smoke';
 import type { GlassPane } from '../level/glass';
 import type { SmokeGrid } from './smokeGrid';
+import { SmokeHoles } from './smokeHoles';
 
 // The clouds that hide people from each other (5.8 part B; in cubes since 5.9, decision 340): each pours out of a leak,
 // spreads through the room, stays a while, thins and is gone. Only sight asks about them (enemies seeing Rook, Rook seeing
 // enemies): bullets, cover, routes and hearing pass through. The drawing (src/fx/cloudPass.ts) shows the very same cubes, so
-// what looks thick is what hides.
+// what looks thick is what hides. It reacts (part B): bullets cut tunnels that open the sight for a moment, blasts push it
+// away, and whoever moves through it leaves a wake.
+
+/** A blast that is pushing smoke away right now. */
+interface Wind {
+  readonly at: Vector3;
+  reachM: number;
+  leftSec: number;
+  /** The cubes it gets to without going through anything, and the same as marks. */
+  readonly cubes: number[];
+  readonly reaches: Uint8Array;
+}
+
+/** Somebody who leaves a wake: where his feet are, and where they were an update ago. */
+export interface Walker {
+  readonly feet: Vector3;
+  readonly was: Vector3;
+  readonly heightM: number;
+}
 
 const { cubeM, mostShare, thinnestPerM, settledEvery, hazePerM } = smokeConfig;
 
@@ -41,6 +60,7 @@ export class Cloud {
 
   constructor(
     private readonly grid: SmokeGrid,
+    private readonly tunnels: SmokeHoles,
     change: Float32Array,
   ) {
     this.thickness = new Float32Array(change.length);
@@ -86,7 +106,7 @@ export class Cloud {
     if (this.ageSec <= growSec || turn % settledEvery === 0) this.spread();
   }
 
-  /** How much of it lies on the line between two points. */
+  /** How much of it lies on the line between two points, less what bullets have opened. */
   thicknessBetween(from: Vector3, to: Vector3): number {
     const { spot, end, bounds, grid, thickness } = this;
     const lengthM = from.distanceTo(to);
@@ -109,7 +129,7 @@ export class Cloud {
     let sum = 0;
     for (let n = 0; n < steps; n++) {
       const cube = grid.cubeAt(spot.lerpVectors(from, end.copy(to), start + ((n + 0.5) / steps) * (stop - start)));
-      if (cube >= 0) sum += thickness[cube];
+      if (cube >= 0 && thickness[cube] > 0) sum += thickness[cube] * this.tunnels.leaves(cube);
     }
     return (sum / steps) * (stop - start) * lengthM * this.share;
   }
@@ -160,6 +180,36 @@ export class Cloud {
       change[cube] -= drift * here;
       change[next] += drift * here;
     }
+    this.settle();
+  }
+
+  /** A blast pushes it outwards, from cube to cube, so it piles up in front of walls. `push` is the share that moves on right at the blast. */
+  blow({ at, reachM, reaches }: Wind, push: number): void {
+    const { thickness, cubes, change, spot, grid } = this;
+    const had = this.count;
+    for (let n = 0; n < had; n++) {
+      const cube = cubes[n];
+      if (reaches[cube] === 0 || thickness[cube] < thinnestPerM) continue;
+      grid.middleOf(cube, spot).sub(at);
+      const moves = push * Math.max(1 - spot.length() / reachM, 0) * thickness[cube];
+      const away = [spot.x, spot.y, spot.z];
+      const sum = Math.abs(spot.x) + Math.abs(spot.y) + Math.abs(spot.z);
+      for (let axis = 0; axis < 3; axis++) {
+        const side = axis * 2 + (away[axis] < 0 ? 1 : 0);
+        const part = (moves * Math.abs(away[axis])) / sum;
+        if (!(part > 0) || grid.shut[cube] & (1 << side)) continue;
+        const next = cube + grid.step[side];
+        if (thickness[next] === 0 && change[next] === 0) this.enter(next);
+        change[cube] -= part;
+        change[next] += part;
+      }
+    }
+    this.settle();
+  }
+
+  /** What has passed between the cubes counts now. */
+  private settle(): void {
+    const { thickness, cubes, change } = this;
     for (let n = 0; n < this.count; n++) {
       const cube = cubes[n];
       thickness[cube] += change[cube];
@@ -173,6 +223,13 @@ export class Clouds {
   readonly list: Cloud[] = [];
   /** Counts every change, so the drawing knows when to look again. */
   changes = 0;
+  /** Holes in all the clouds: the bullets' tunnels, which people see through, and the wakes, which are looks only. */
+  readonly tunnels: SmokeHoles;
+  readonly wakes: SmokeHoles;
+  private readonly winds: Wind[] = [];
+  private readonly spareWinds: Wind[];
+  private readonly low = new Vector3();
+  private readonly high = new Vector3();
   private readonly spare: Cloud[];
   /** The sheets of glass that were ever hit, and those to look at again before smoke next moves. */
   private readonly hitGlass = new Set<GlassPane>();
@@ -180,13 +237,18 @@ export class Clouds {
 
   constructor(readonly grid: SmokeGrid, private readonly updateSec: number) {
     const change = new Float32Array(grid.solid.length);
-    this.spare = Array.from({ length: leakConfig.maxClouds }, () => new Cloud(grid, change));
+    this.tunnels = new SmokeHoles(grid, smokeConfig.tunnel);
+    this.wakes = new SmokeHoles(grid, smokeConfig.wake);
+    this.spare = Array.from({ length: leakConfig.maxClouds + smokeConfig.blastClouds }, () => new Cloud(grid, this.tunnels, change));
+    this.spareWinds = Array.from({ length: smokeConfig.blasts }, () => ({ at: new Vector3(), reachM: 0, leftSec: 0, cubes: [], reaches: new Uint8Array(grid.solid.length) }));
   }
 
   add(look: CloudLook, at: Vector3): void {
-    if (this.spare.length === 0) {
+    // Each kind makes room for its own, so an explosion never takes away a cloud somebody hides in.
+    const alike = this.list.filter((cloud) => !cloud.look.thin === !look.thin);
+    if (alike.length >= (look.thin ? smokeConfig.blastClouds : leakConfig.maxClouds)) {
       const lived = (cloud: Cloud) => cloud.ageSec / cloud.look.lifeSec;
-      this.end(this.list.reduce((a, b) => (lived(b) > lived(a) ? b : a)));
+      this.end(alike.reduce((a, b) => (lived(b) > lived(a) ? b : a)));
     }
     this.lookAtGlass();
     const cloud = this.spare.pop()!;
@@ -200,10 +262,63 @@ export class Clouds {
     if (this.list.length === 0) return;
     this.lookAtGlass();
     this.changes++;
+    this.tunnels.update(this.updateSec);
+    this.wakes.update(this.updateSec);
+    for (const wind of [...this.winds]) {
+      for (const cloud of this.list) cloud.blow(wind, (smokeConfig.pushShare * wind.leftSec) / smokeConfig.blastSec);
+      wind.leftSec -= this.updateSec;
+      if (wind.leftSec <= 0) this.calm(wind);
+    }
     for (const cloud of [...this.list]) {
       cloud.update(this.updateSec, this.changes + this.list.indexOf(cloud)); // settled clouds take turns
       if (cloud.ageSec >= cloud.look.lifeSec) this.end(cloud);
     }
+  }
+
+  /** A bullet flew from one point to another, Rook's or an enemy's. */
+  shot(muzzle: Vector3, end: Vector3): void {
+    if (this.list.length > 0) this.tunnels.cut(muzzle, end, this.spaces());
+  }
+
+  /** Something `widerM` in radius moved from one point to another (a prop, a grenade in flight). */
+  stir(from: Vector3, to: Vector3, widerM = 0): void {
+    if (this.list.length > 0) this.wakes.cut(from, to, this.spaces(), widerM);
+  }
+
+  /** Once per update for everybody who can walk. */
+  walk({ feet, was, heightM }: Walker): void {
+    const movedM = feet.distanceTo(was);
+    was.copy(feet);
+    if (movedM < smokeConfig.wakeFromMps * this.updateSec || movedM > smokeConfig.leapM) return;
+    this.stir(this.low.copy(feet), this.high.set(feet.x, feet.y + heightM, feet.z));
+  }
+
+  /** An explosion pushes the smoke round it away, as far as it gets without going through a wall, and leaves some of its own. */
+  blast(at: Vector3, radiusM: number): void {
+    const { grid } = this;
+    this.lookAtGlass(); // the panes it has just broken
+    if (this.spareWinds.length === 0) this.calm(this.winds[0]);
+    const wind = this.spareWinds.pop()!;
+    wind.at.copy(at);
+    wind.reachM = radiusM * smokeConfig.blastReachShare;
+    wind.leftSec = smokeConfig.blastSec;
+    const { cubes, reaches } = wind;
+    const first = grid.freeCubeNear(at, wind.reachM);
+    if (first >= 0) {
+      cubes.push(first);
+      reaches[first] = 1;
+    }
+    for (let n = 0; n < cubes.length; n++) {
+      for (let side = 0; side < 6; side++) {
+        const next = cubes[n] + grid.step[side];
+        if (grid.shut[cubes[n]] & (1 << side) || reaches[next] === 1 || grid.middleOf(next, this.low).distanceTo(at) > wind.reachM) continue;
+        reaches[next] = 1;
+        cubes.push(next);
+      }
+    }
+    this.winds.push(wind);
+    const { afterBlast } = smokeConfig;
+    this.add(afterBlast, this.high.copy(at).setY(at.y + afterBlast.upM));
   }
 
   /** A sheet of glass was hit: smoke goes through its hole from now on. */
@@ -216,13 +331,14 @@ export class Clouds {
   hides(from: Vector3, to: Vector3): boolean {
     if (this.list.length === 0 || from.distanceTo(to) <= leakConfig.alwaysSeenM) return false;
     let thickness = 0;
-    for (const cloud of this.list) thickness += cloud.thicknessBetween(from, to);
+    for (const cloud of this.list) if (!cloud.look.thin) thickness += cloud.thicknessBetween(from, to);
     return thickness >= leakConfig.hidesAtThickness;
   }
 
   /** None left, and all the glass whole again (instant restart). */
   clear(): void {
     for (const cloud of [...this.list]) this.end(cloud);
+    for (const wind of [...this.winds]) this.calm(wind);
     for (const pane of this.hitGlass) this.glassToLookAt.add(pane);
     this.hitGlass.clear();
   }
@@ -232,6 +348,20 @@ export class Clouds {
     this.list.splice(this.list.indexOf(cloud), 1);
     this.spare.push(cloud);
     this.changes++;
+    if (this.list.length > 0) return;
+    this.tunnels.clear(); // or the next cloud, much later, would start with them
+    this.wakes.clear();
+  }
+
+  private spaces(): Box3[] {
+    return this.list.map(({ bounds }) => bounds);
+  }
+
+  private calm(wind: Wind): void {
+    for (const cube of wind.cubes) wind.reaches[cube] = 0;
+    wind.cubes.length = 0;
+    this.winds.splice(this.winds.indexOf(wind), 1);
+    this.spareWinds.push(wind);
   }
 
   /** Only when there is smoke about to move: a fight breaks glass many times without any. */
