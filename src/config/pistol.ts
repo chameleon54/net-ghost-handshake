@@ -1,13 +1,17 @@
 import { checkLengthsSec, pistolHandlingClips, pistolReloadClip, pistolSlidePull as pull } from './hands';
+import { ownPistolClips, pistolJamSteps, pistolMissChance, pistolReloads } from './pistolClips';
 
 // Pistol (P9) tuning. All starting values, to be readjusted by feel. Units are in the names.
 // The P9 is always suppressed (weapons.md); who hears it is the noise system's job, later.
 export const pistolConfigDefaults = {
   /** Semi-automatic: one shot per click. This caps how fast clicking can fire. */
   fireRateRpm: 600,
-  /** Reloading, aiming, drawing and putting away take as long as their animations (decisions 316 and 319). */
-  reloadTimeSec: pistolReloadClip.lengthSec,
-  emptyReloadRackSec: pistolReloadClip.emptyLengthSec - pistolReloadClip.lengthSec,
+  /** Reloading, aiming, drawing and putting away take as long as their animations (decisions 316 and 319), until both hands are back on the gun (348). */
+  reloadTimeSec: ownPistolClips ? pistolReloads.quick.readySec : pistolReloadClip.lengthSec,
+  emptyReloadRackSec: ownPistolClips ? pistolReloads.empty.readySec - pistolReloads.quick.readySec : pistolReloadClip.emptyLengthSec - pistolReloadClip.lengthSec,
+  /** Under pressure the magazine sometimes hits the side of the grip first. */
+  reloadMissChance: ownPistolClips ? pistolMissChance : 0,
+  reloadMissExtraSec: pistolReloads.miss.readySec - pistolReloads.quick.readySec,
   checkMagazineSec: checkLengthsSec.pistol,
   drawTimeSec: pistolHandlingClips.drawLengthSec,
   hideTimeSec: pistolHandlingClips.hideLengthSec,
@@ -29,7 +33,8 @@ export const pistolConfigDefaults = {
   jamChanceFlat: 0.0025,
   jamFreeRounds: 5,
   jamFreeAfterClearSec: 10,
-  jamClearTaps: 2,
+  /** At most: any press may clear it. What each takes is in `pistolJamSteps`; the four times below are for the handling before. */
+  jamClearTaps: ownPistolClips ? pistolJamSteps.length : 2,
   // One tap is one pull of the slide, like the rifle's handle (decision 319).
   jamReachSec: pull.reachSec,
   jamPullSec: pull.pullSec + pull.homeSec,

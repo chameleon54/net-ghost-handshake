@@ -5,6 +5,7 @@ import armsFile from '../src/assets/viewmodel/view-arms.glb?inline';
 import knifeFile from '../src/assets/viewmodel/view-knife.glb?inline';
 import pistolFile from '../src/assets/viewmodel/view-pistol.glb?inline';
 import rifleFile from '../src/assets/viewmodel/view-rifle.glb?inline';
+import { pistolDraw, pistolJamSteps, pistolOwnInspect, pistolPutAway, pistolReloads } from '../src/config/pistolClips';
 import { knifeClips, longestReachShare, pistolReloadClip, rifleReloadClip } from '../src/config/hands';
 import { viewmodelConfigDefaults } from '../src/config/viewmodel';
 import { Arms, handTurn, placeElbow } from '../src/weapons/viewmodel/arms';
@@ -211,10 +212,16 @@ describe('the reload clips', async () => {
     }
   });
 
-  it('the pistol has every arm clip the rifle has', () => {
+  it('the pistol has every arm clip the rifle has, and its own ones, as long as the rules think they are', async () => {
+    const pistol = await load(pistolFile);
     const names = armsModel.animations.map((clip) => clip.name);
     const rifleNames = names.filter((name) => !name.startsWith('pistol-'));
-    expect(names.filter((name) => name.startsWith('pistol-')).sort()).toEqual(rifleNames.map((name) => `pistol-${name}`).sort());
+    const own = [...Object.values(pistolReloads), pistolDraw, pistolPutAway, ...pistolJamSteps, pistolOwnInspect];
+    expect(names.filter((name) => name.startsWith('pistol-')).sort()).toEqual([...rifleNames, ...own.map(({ clip }) => clip)].map((name) => `pistol-${name}`).sort());
+    for (const { clip, lengthSec } of own) {
+      expect(armsModel.animations.find(({ name }) => name === `pistol-${clip}`)!.duration, clip).toBeCloseTo(lengthSec, 1);
+      expect(pistol.animations.some(({ name }) => name === clip), clip).toBe(true);
+    }
   });
 
   it('a clip that moves something the model lacks is an error, not a silent miss', () => {

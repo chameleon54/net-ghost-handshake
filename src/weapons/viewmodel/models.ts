@@ -60,6 +60,8 @@ export interface WeaponModel {
   stuckCasing: THREE.Object3D | null;
   /** The round in the chamber, held by the slide or bolt. Null for the knife. */
   round: THREE.Object3D | null;
+  /** The P9's. It turns round its own x: 0 is down, and it is cocked toward the player. */
+  hammer?: THREE.Object3D;
   /** Where the root sits in the camera's space when hanging at rest, and when fully aimed. */
   rest: { x: number; y: number; z: number; pitchRad: number; yawRad: number; rollRad: number };
   aimed: { x: number; y: number; z: number };
@@ -161,6 +163,7 @@ function buildGun(id: GunId, armsRoot: THREE.Object3D, armClips: readonly THREE.
     return found;
   };
   const mag = part('magazine');
+  const hammer = gun.getObjectByName('hammer');
   const slide = part(parts.slide); // what moves in the ejection port on every shot
   const chargingHandle = parts.chargingHandle ? part(parts.chargingHandle) : null; // moves only when a hand pulls it
   const muzzle = anchor(gun, ...parts.muzzleM);
@@ -182,7 +185,7 @@ function buildGun(id: GunId, armsRoot: THREE.Object3D, armClips: readonly THREE.
   const atEyes = anchor(root, -heldAt.x, -heldAt.y, -heldAt.z);
   atEyes.add(arms.root, gun);
   return {
-    root, mag, slide, muzzle, ejection, stuckCasing, round,
+    root, mag, slide, muzzle, ejection, stuckCasing, round, hammer,
     real: {
       arms, gun, atEyes, chargingHandle, handleZ: chargingHandle?.position.z ?? 0,
       clips: new ClipPlayer(gun, file.animations),

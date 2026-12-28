@@ -4,7 +4,7 @@
 // Another address: `SHOTS_URL=http://localhost:5199/ node scripts/shots.mjs`.
 // The game stays paused (no pointer lock), so enemies stay in their alcoves; only the level is drawn (no gun, no HUD).
 import { spawn } from 'node:child_process';
-import { writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -206,4 +206,6 @@ for (const [zone, spots] of Object.entries(zones)) {
 console.log('errors:', errors.length ? errors.join('\n') : 'none');
 ws.close();
 proc.kill();
+await sleep(500); // it lets go of its files
+rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 process.exit(0);

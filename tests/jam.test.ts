@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import type { GunConfig } from '../src/config/gun';
 import { pistolConfigDefaults } from '../src/config/pistol';
@@ -13,6 +13,12 @@ import { addJamRisk, heatMax, jamChance, jamRiskGain } from '../src/weapons/jam'
 import { Knife } from '../src/weapons/knife';
 import { ViewmodelAnimator, type AnimatorInput } from '../src/weapons/viewmodel/animator';
 import { WeaponSet } from '../src/weapons/weaponSet';
+
+// The pack's handling of the P9, as `handling: 'before'` brings it back (decision 348). Its own clips: pistolClips.test.ts.
+vi.mock('../src/config/weaponFeel', async (original) => {
+  const module = await original<typeof import('../src/config/weaponFeel')>();
+  return { ...module, weaponFeel: { ...module.weaponFeel, handling: 'before' } };
+});
 
 const dtSec = 1 / 60;
 const neverJam = () => 0.999;

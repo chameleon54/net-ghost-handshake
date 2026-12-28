@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { WeaponSounds } from '../src/audio/weaponSounds';
 import { grenadeConfigDefaults } from '../src/config/grenade';
 import { healthConfigDefaults } from '../src/config/health';
-import { reloadClips } from '../src/config/hands';
 import { knifeConfigDefaults } from '../src/config/knife';
 import { pistolConfigDefaults } from '../src/config/pistol';
 import { rifleConfigDefaults } from '../src/config/rifle';
@@ -20,13 +19,13 @@ import { WeaponSet, type WeaponSetInput } from '../src/weapons/weaponSet';
 // that changes here is a change of the game's feel, so change both, and only with the owner's yes.
 const agreedSec = {
   aim: { rifle: 0.37, pistol: 0.17 },
-  reload: { rifle: 2.1, pistol: 1.35 },
-  reloadFromEmpty: { rifle: 3.33, pistol: 1.47 },
+  reload: { rifle: 2.1, pistol: 1.5 },
+  reloadFromEmpty: { rifle: 3.33, pistol: 2.73 },
   /** From here the reload counts, though he switches weapon. */
-  magazineHome: { rifle: 1.53, pistol: 1.12 },
-  boltHomeFromEmpty: { rifle: 2.6, pistol: 1.2 },
-  magazineCheck: { rifle: 2.15, pistol: 1.53 },
-  switch: { rifle: { pistol: 0.8, knife: 0.83 }, pistol: { rifle: 0.83, knife: 0.73 }, knife: { rifle: 0.83, pistol: 0.7 } },
+  magazineHome: { rifle: 1.53, pistol: 1.07 },
+  boltHomeFromEmpty: { rifle: 2.6, pistol: 2.3 },
+  magazineCheck: { rifle: 2.15, pistol: 3.17 },
+  switch: { rifle: { pistol: 1.37, knife: 0.83 }, pistol: { rifle: 0.83, knife: 0.73 }, knife: { rifle: 0.83, pistol: 1.27 } },
   knifeLands: 0.2,
   knifeAgain: 0.5,
   throw: 0.95,
@@ -146,7 +145,7 @@ describe('a reload counts once the magazine is home', () => {
       take(id);
       while (gun.magazines.loadedRounds > (empty ? 0 : 3)) gun.magazines.takeRound();
       const [before, total] = [gun.magazines.loadedRounds, gun.magazines.totalRounds];
-      const homeSec = empty ? reloadClips[id].handleReleasedSec : reloadClips[id].magazineInSec;
+      const homeSec = (empty ? agreedSec.boltHomeFromEmpty : agreedSec.magazineHome)[id];
       step({ reloadPressed: true });
       for (let sec = 0; sec < homeSec + (early ? -0.05 : 0.05); sec += dtSec) step();
       take('knife');

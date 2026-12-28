@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Vector3 } from 'three';
 import { pistolConfig, pistolConfigDefaults } from '../src/config/pistol';
 import { rifleConfig, rifleConfigDefaults } from '../src/config/rifle';
@@ -13,6 +13,12 @@ import { reloadClipPose, restingClip, segment, slashShare, smooth } from '../src
 import { healAction } from '../src/config/leftHand';
 import { grenadeThrowSec, handlingClips, reloadClips, rifleHandlingClips, rifleReloadClip } from '../src/config/hands';
 import { WeaponSet } from '../src/weapons/weaponSet';
+
+// The pack's handling of the P9, as `handling: 'before'` brings it back (decision 348). Its own clips: pistolClips.test.ts.
+vi.mock('../src/config/weaponFeel', async (original) => {
+  const module = await original<typeof import('../src/config/weaponFeel')>();
+  return { ...module, weaponFeel: { ...module.weaponFeel, handling: 'before' } };
+});
 
 const dtSec = 1 / 60;
 

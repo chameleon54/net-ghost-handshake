@@ -2,13 +2,14 @@
 // Kuptchi: src/assets/viewmodel/view-arms.glb, view-rifle.glb and view-pistol.glb, and their pictures in src/assets/textures/. The knife (7c.5, decision 322),
 // view-knife.glb, is "Kabar Knife" by movahed, moved by the path of the hands in the PSX First Person Arms by Drillimpact. The grenade (7c.6, decision
 // 325), view-grenade.glb, is the frag of "Guns & Explosives" by 3dmodelscc0; view-injector.glb is the game's own prop-syringe.glb in two parts. The packs
-// stay outside the repo (WORK/game kits: RetroWeaponPack_V1, kabar_knife, PSX First Person Arms, Guns&Explosives). Needs the dev server (`npm run dev`) and Google Chrome.
+// stay outside the repo (WORK/game kits: RetroWeaponPack_V1, kabar_knife, PSX First Person Arms, Guns&Explosives). The pistol's draw, reloads, jam,
+// inspect and put away are the game's own clips, made in Blender on the pack's arms (decision 347; WORK/game kits/pistol animations brief/export). Needs the dev server (`npm run dev`) and Google Chrome.
 // Run with `node scripts/view-assets.mjs`. To use another clip, add it to `clipsOf` or to the gun's `clips` in `guns`.
 //
 // What it does: metres instead of centimetres; forward is -z; clips thinned out to `clipFps`; the gun's parts as plain
 // meshes, joined where nothing moves; long dark sleeves and fingerless black gloves painted on the arms.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -53,12 +54,20 @@ async function convert() {
       ['interact', file('OneTimeAnimations', 'Interact'), 'moves'],
     ].map(([name, ...rest]) => [prefix + name, ...rest]);
   };
-  const armClips = [...clipsOf('Rifle_01', ''), ...clipsOf('Pistol_01', 'pistol-')];
+  /** The pistol's own clips (decision 347): two files each, for the arms and for the gun. Their first key is one frame late. */
+  const ownAt = `/__kits/file/${encodeURIComponent('pistol animations brief')}/export/`;
+  const ownClips = { quickReload: 'QuickReload', missReload: 'QuickReloadMiss', emptyReload: 'EmptyReload', ownDraw: 'Draw', putAway: 'PutAway', jam1: 'Malfunction1', jam2: 'Malfunction2', jam3: 'Malfunction3', inspect: 'Inspect' };
+  const ownLateSec = 1 / clipFps;
+  const armClips = [
+    ...clipsOf('Rifle_01', ''),
+    ...clipsOf('Pistol_01', 'pistol-'),
+    ...Object.entries(ownClips).map(([name, file]) => [`pistol-${name}`, `${ownAt}FP_Arms_Pistol_New_${file}.fbx`, 'whole', clipFps, ownLateSec]),
+  ];
 
   const rifle = `${pack}Guns/Rifle_01/Fbx_Files/`;
   const pistol = `${pack}Guns/Pistol_01/FbxFiles/`;
   /**
-   * The guns. `clips`: [name in the game, file, the parts it moves]; the first one starts with every part at rest. `partOf`: the
+   * The guns. `clips`: [name in the game, file, the parts it moves, how late it starts]; the first one starts with every part at rest. `partOf`: the
    * meshes that move, all others are joined into one body. `boneOf`: what moves each part. `rounds`: the magazine with two rounds
    * or more showing, one, and none.
    */
@@ -81,9 +90,10 @@ async function convert() {
         ['fire', `${pistol}Animations/Pistol_01_Fire.fbx`, ['slide']],
         ['reload', `${pistol}Animations/Pistol_01_Reload.fbx`, ['magazine']],
         ['slideHome', `${pistol}Animations/Pistol_01_Reload.fbx`, ['slide']], // apart: only an empty pistol's slide is locked back
+        ...Object.entries(ownClips).map(([name, file]) => [name, `${ownAt}Pistol_New_${file}.fbx`, ['slide', 'magazine', 'hammer'], ownLateSec]),
       ],
-      partOf: { Slide_Mesh: 'slide' },
-      boneOf: { slide: 'Slide', magazine: 'Magazine' },
+      partOf: { Slide_Mesh: 'slide', Hammer_Mesh: 'hammer' },
+      boneOf: { slide: 'Slide', magazine: 'Magazine', hammer: 'Hammer' },
       extra: `${pistol}Pistol_01_AdditionalMeshes.fbx`, rounds: ['Pistol_01_Magazine_Full_Mesh', 'Pistol_01_Magazine_OneBullet_Mesh', 'Pistol_01_Magazine_Mesh_Separated'],
     },
   ];
@@ -119,8 +129,8 @@ async function convert() {
     made.userData.sharedMaps = { map };
     return made;
   };
-  /** Samples a track at `clipFps`; one key if it never changes. */
-  const thin = (track, durationSec, one, change = (v) => v, fps = clipFps) => {
+  /** Samples a track at `clipFps`, from `lateSec` on; one key if it never changes. */
+  const thin = (track, durationSec, one, change = (v) => v, fps = clipFps, lateSec = 0) => {
     const read = track.createInterpolant();
     const times = [];
     const values = [];
@@ -128,7 +138,7 @@ async function convert() {
     for (let i = 0; i < count; i++) {
       const t = Math.min(i / fps, durationSec);
       times.push(t);
-      values.push(...change([...read.evaluate(t)]));
+      values.push(...change([...read.evaluate(t + lateSec)]));
     }
     const size = track.getValueSize();
     const still = values.every((v, i) => Math.abs(v - values[i % size]) < 1e-5);
@@ -238,16 +248,35 @@ async function convert() {
   arms.quaternion.copy(toGame);
   arms.name = 'arms';
 
+  // The own clips hold the right index finger in a better place on the pistol's trigger. The pack's clips for the pistol get it too: their own movement
+  // of it, laid over the new place, so nothing jumps where one follows the other.
+  const isTriggerFinger = (track) => /^index(Knuckle|_0[123])_r\.quaternion$/.test(track.name);
+  const restOfFinger = async (file, atEnd) => {
+    const [{ tracks, duration }] = (await load(file)).animations;
+    return Object.fromEntries(tracks.filter(isTriggerFinger).map((track) => [track.name, new T.Quaternion().fromArray(track.createInterpolant().evaluate(atEnd ? duration : 0))]));
+  };
+  const packFinger = await restOfFinger(clipsOf('Pistol_01', '').find(([name]) => name === 'hold')[1], false);
+  const ownFinger = await restOfFinger(`${ownAt}FP_Arms_Pistol_New_Draw.fbx`, true);
+  const toOwnFinger = ({ name }) => {
+    const move = ownFinger[name].clone().multiply(packFinger[name].clone().invert());
+    return (v) => move.clone().multiply(new T.Quaternion().fromArray(v)).toArray();
+  };
   const armAnimations = [];
-  for (const [name, file, kept, fps] of armClips) {
+  for (const [name, file, kept, fps, lateSec = 0] of armClips) {
     const one = kept === 'pose';
     const [clip] = (await load(file)).animations;
+    const lengthSec = clip.duration - lateSec;
+    const packPistol = name.startsWith('pistol-') && !file.startsWith(ownAt);
+    const change = (track) => (track.name.endsWith('.position') ? (v) => v.map((n) => n * metres) : packPistol && isTriggerFinger(track) ? toOwnFinger(track) : undefined);
     const tracks = clip.tracks
       .filter((track) => !/^(ctrl_|camera|root|.*Armature)|\.scale$/.test(track.name))
-      .map((track) => thin(track, clip.duration, one, track.name.endsWith('.position') ? (v) => v.map((n) => n * metres) : undefined, fps))
+      .map((track) => thin(track, lengthSec, one, change(track), fps, lateSec))
       .filter((track) => kept !== 'moves' || track.times.length > 1);
-    armAnimations.push(new T.AnimationClip(name, one ? 0 : clip.duration, tracks));
+    armAnimations.push(new T.AnimationClip(name, one ? 0 : lengthSec, tracks));
   }
+  // The pack pulls the pistol's trigger only when aiming; from the hip it is the same pull.
+  const armClip = (name) => armAnimations.find((clip) => clip.name === name);
+  armClip('pistol-fire').tracks.push(...armClip('pistol-fireAim').tracks.filter(isTriggerFinger));
   await exportGlb('view-arms', arms, armAnimations);
 
   // ---- The guns ----
@@ -270,7 +299,7 @@ async function convert() {
       return made;
     };
     const clipFiles = [];
-    for (const [name, file, parts] of gunClips) clipFiles.push([name, (await load(file)).animations[0], parts]);
+    for (const [name, file, parts, lateSec = 0] of gunClips) clipFiles.push([name, (await load(file)).animations[0], parts, lateSec]);
     const firstKey = (part, kind) => clipFiles[0][1].tracks.find((track) => track.name === `${boneOf[part]}.${kind}`).values;
     const origin = Object.fromEntries(Object.keys(boneOf).map((part) => [part, new T.Vector3().fromArray(firstKey(part, 'position'))]));
     const inGame = (v) => v.clone().applyQuaternion(toGame).multiplyScalar(metres);
@@ -316,7 +345,7 @@ async function convert() {
     }
     root.add(magazine);
 
-    const gunAnimations = clipFiles.map(([name, clip, parts]) => {
+    const gunAnimations = clipFiles.map(([name, clip, parts, lateSec]) => {
       const tracks = [];
       for (const part of parts) {
         const bone = boneOf[part];
@@ -325,12 +354,12 @@ async function convert() {
           const change = track.name.endsWith('.position')
             ? (v) => inGame(new T.Vector3().fromArray(v)).toArray()
             : (v) => toGame.clone().multiply(new T.Quaternion().fromArray(v).multiply(turnBack)).multiply(toGame.clone().invert()).toArray();
-          const made = thin(track, clip.duration, false, change);
+          const made = thin(track, clip.duration - lateSec, false, change, clipFps, lateSec);
           made.name = track.name.replace(bone, part);
           tracks.push(made);
         }
       }
-      return new T.AnimationClip(name, clip.duration, tracks);
+      return new T.AnimationClip(name, clip.duration - lateSec, tracks);
     });
     await exportGlb(`view-${gunName}`, root, gunAnimations);
     await exportPicture(`tex-view-${gunName}-color`, await picture(gunPicture));
@@ -471,7 +500,14 @@ async function convert() {
   return files;
 }
 
-const proc = spawn(chrome, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'cdp-'))}`, 'about:blank'], { stdio: 'ignore' });
+const profile = mkdtempSync(join(tmpdir(), 'cdp-'));
+const proc = spawn(chrome, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+/** Closes Chrome and takes its folder away: over 100 MB each time. */
+const close = async () => {
+  proc.kill();
+  await sleep(500); // it lets go of its files
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+};
 let ws;
 for (let i = 0; i < 50 && !ws; i++) {
   await sleep(200);
@@ -482,7 +518,7 @@ for (let i = 0; i < 50 && !ws; i++) {
 }
 if (!ws) {
   console.log(`Chrome did not start (looked for it at ${chrome}).`);
-  proc.kill();
+  await close();
   process.exit(1);
 }
 await new Promise((r) => ws.addEventListener('open', r));
@@ -503,7 +539,7 @@ await send('Page.enable');
 await send('Page.navigate', { url: `${url}src/config/loop.ts` }); // any small file: a page of the dev server without the game
 await sleep(1000);
 const answer = await send('Runtime.evaluate', { expression: `(${convert})()`, awaitPromise: true, returnByValue: true });
-proc.kill();
+await close();
 if (answer.result?.exceptionDetails) {
   console.log('Failed:', answer.result.exceptionDetails.exception?.description ?? answer.result.exceptionDetails.text);
   process.exit(1);

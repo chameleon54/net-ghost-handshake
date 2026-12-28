@@ -1,5 +1,6 @@
 import { knifeConfig } from '../config/knife';
 import { pistolConfig } from '../config/pistol';
+import { ownPistolClips } from '../config/pistolClips';
 import { rifleConfig } from '../config/rifle';
 import type { EventBus } from '../core/events';
 import type { WeaponEvents, WeaponId } from './events';
@@ -29,6 +30,8 @@ export interface WeaponSetInput {
   canFire: boolean;
   /** R is down (a check stays on the lifted magazine while it is). */
   reloadHeld?: boolean;
+  /** Rook is in a fight: a reload may go wrong. */
+  underPressure?: boolean;
 }
 
 // Which weapon is out, the time to put it away, and the draw time after taking one out. The other weapons keep their own state while away.
@@ -103,7 +106,8 @@ export class WeaponSet {
     this.current = weapon;
     this.next = null;
     this.redraw();
-    this.events.emit('weapon:switched', { weapon });
+    const { jammed, magazines } = this.pistol;
+    this.events.emit('weapon:switched', { weapon, slideMoves: weapon === 'pistol' && ownPistolClips && magazines.chambered && !jammed });
   }
 
   /** Every weapon back to its starting state, with the rifle drawn (instant restart). */
@@ -154,6 +158,7 @@ export class WeaponSet {
         reloadPressed: input.reloadPressed && ready,
         checkRequested: input.checkRequested && ready,
         reloadHeld: input.reloadHeld,
+        underPressure: input.underPressure,
         canFire,
       });
     } else {

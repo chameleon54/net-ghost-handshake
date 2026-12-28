@@ -87,7 +87,7 @@ export class Viewmodel {
     events.on('weapon:jam-click', () => this.animator.clicked());
     events.on('weapon:swing', ({ slash }) => this.animator.swung(slash));
     events.on('target:hit', ({ weapon }) => weapon === 'knife' && this.animator.knifeHit());
-    events.on('weapon:rack', ({ tap, taps, reachSec }) => this.animator.racked(reachSec, tap === taps));
+    events.on('weapon:rack', ({ tap, taps, reachSec }) => this.animator.racked(reachSec, tap === taps, tap));
     events.on('weapon:interrupted', () => this.animator.interrupted());
     events.on('player:step', () => this.animator.movement.stepped());
     events.on('pickup:taken', () => this.pickedUp());
@@ -248,6 +248,9 @@ export class Viewmodel {
     arms.clips.mix('reload', nextSec, share * nextShare);
     arms.clips.mix('draw', pose.drawSec, pose.drawShare);
     arms.clips.mix('hide', pose.hideSec, pose.hideShare);
+    const { actions } = this.animator;
+    const own = weapon === 'pistol' ? actions.count : 0; // the P9's own clips
+    for (let i = 0; i < own; i++) arms.clips.mix(actions.layers[i].clip, actions.layers[i].sec, actions.layers[i].share);
     // Laid over whichever pose that is: breathing or walking, the shot, picking something up.
     for (const name of loopNames) {
       const lengthSec = arms.clips.lengthSec(name);
@@ -256,13 +259,17 @@ export class Viewmodel {
     this.addShot(arms.clips, 'fire', 1 - aimBlend, pose);
     this.addShot(arms.clips, 'fireAim', aimBlend, pose);
     if (pose.interactSec < arms.clips.lengthSec('interact')) arms.clips.add('interact', pose.interactSec, 1);
-    const { mag, slide, base } = model;
+    const { mag, slide, hammer, base } = model;
     if (chargingHandle) chargingHandle.position.z = real.handleZ;
     if (slide) slide.position.z = base.slideZ;
     clips.mix('fire', pose.fireSec, 1);
     clips.mix('reload', timeSec, share);
     clips.mix('reload', nextSec, share * nextShare);
     if (weapon === 'pistol' && pose.emptyReload) clips.mix('slideHome', timeSec, share);
+    if (hammer) hammer.rotation.set(pose.hammerRad, 0, 0);
+    for (let i = 0; i < own; i++) clips.mix(actions.layers[i].clip, actions.layers[i].sec, actions.layers[i].share);
+    if (hammer && pose.hammerHeld) hammer.rotation.set(pose.hammerRad, 0, 0);
+    if (slide && pose.slideHeld) slide.position.z = base.slideZ;
     if (slide) slide.position.z = Math.max(slide.position.z, base.slideZ + pose.slideZ); // locked back when empty, or cycling
 
     // The new magazine is full; it takes the old one's place while both are out of the picture.

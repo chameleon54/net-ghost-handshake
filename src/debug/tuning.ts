@@ -163,7 +163,7 @@ export const rifleFolders: Folder<RifleKey>[] = [
       { key: 'fireRateRpm', label: 'Fire rate (rounds/min)', min: 100, max: 1500, step: 10 },
       { key: 'reloadTimeSec', label: 'Reload time (s)', min: 0.3, max: 5, step: 0.05 },
       { key: 'emptyReloadRackSec', label: 'Extra time for an empty reload (s)', min: 0, max: 2, step: 0.05 },
-      { key: 'checkMagazineSec', label: 'Check magazine time (s)', min: 0.3, max: 3, step: 0.05 },
+      { key: 'checkMagazineSec', label: 'Check magazine time (s)', min: 0.3, max: 4, step: 0.05 },
       { key: 'drawTimeSec', label: 'Draw time (s)', min: 0.05, max: 2, step: 0.05 },
       { key: 'hideTimeSec', label: 'Time to put it away (s)', min: 0, max: 2, step: 0.05 },
       { key: 'bodyDamagePerHit', label: 'Body damage per hit', min: 1, max: 200, step: 1 },
@@ -228,7 +228,7 @@ export const pistolFolders: Folder<PistolKey>[] = [
       { key: 'fireRateRpm', label: 'Fastest clicking (rounds/min)', min: 100, max: 1500, step: 10 },
       { key: 'reloadTimeSec', label: 'Reload time (s)', min: 0.3, max: 5, step: 0.05 },
       { key: 'emptyReloadRackSec', label: 'Extra time for an empty reload (s)', min: 0, max: 2, step: 0.05 },
-      { key: 'checkMagazineSec', label: 'Check magazine time (s)', min: 0.3, max: 3, step: 0.05 },
+      { key: 'checkMagazineSec', label: 'Check magazine time (s)', min: 0.3, max: 4, step: 0.05 },
       { key: 'drawTimeSec', label: 'Draw time (s)', min: 0.05, max: 2, step: 0.05 },
       { key: 'hideTimeSec', label: 'Time to put it away (s)', min: 0, max: 2, step: 0.05 },
       { key: 'bodyDamagePerHit', label: 'Body damage per hit', min: 1, max: 200, step: 1 },
@@ -258,7 +258,6 @@ export const pistolFolders: Folder<PistolKey>[] = [
       { key: 'jamChanceFlat', label: 'Jam chance per shot, flat', min: 0, max: 0.05, step: 0.0005 },
       { key: 'jamFreeRounds', label: 'No jam in a magazine\'s first rounds', min: 0, max: 30, step: 1 },
       { key: 'jamFreeAfterClearSec', label: 'No jam for this long after clearing (s)', min: 0, max: 30, step: 0.5 },
-      { key: 'jamClearTaps', label: 'Taps of R to clear a jam', min: 1, max: 10, step: 1 },
     ],
   },
   {
@@ -275,7 +274,7 @@ export const pistolFolders: Folder<PistolKey>[] = [
 ];
 
 /** Pistol config values that are deliberately not on the panel: they are read once when the game starts. */
-export const pistolKeysNotOnPanel: readonly PistolKey[] = ['magazineRounds', 'startingMagazines', 'jamReachSec', 'jamPullSec', 'jamBackSec', 'jamHandStaysSec']; // the jam's times are the animation's
+export const pistolKeysNotOnPanel: readonly PistolKey[] = ['magazineRounds', 'startingMagazines', 'jamClearTaps', 'jamReachSec', 'jamPullSec', 'jamBackSec', 'jamHandStaysSec', 'reloadMissChance', 'reloadMissExtraSec']; // the animations' times; only the P9 can miss
 
 /** Weapon animation numbers. Slow motion is not here: it has its own slider next to the preview buttons. */
 export const viewmodelFolders: Folder<ViewmodelKey>[] = [
@@ -888,7 +887,7 @@ export const standInKeysNotOnPanel: readonly StandInKey[] = [
 ];
 
 /** Rifle config values that are deliberately not on the panel: they are read once when the game starts. */
-export const rifleKeysNotOnPanel: readonly RifleKey[] = ['magazineRounds', 'startingMagazines', 'jamReachSec', 'jamPullSec', 'jamBackSec', 'jamHandStaysSec']; // the jam's times are the animation's
+export const rifleKeysNotOnPanel: readonly RifleKey[] = ['magazineRounds', 'startingMagazines', 'jamReachSec', 'jamPullSec', 'jamBackSec', 'jamHandStaysSec', 'reloadMissChance', 'reloadMissExtraSec']; // the animations' times; only the P9 can miss
 
 /** Player config values that are deliberately not on the panel, and why. A test makes sure nothing else is missing. */
 export const playerKeysNotOnPanel: readonly PlayerKey[] = [

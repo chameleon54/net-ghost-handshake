@@ -1,4 +1,5 @@
 import { checkClips, checkLengthsSec, knifeInspect, pistolCheckClip, pistolInspect, pistolInspectLengthSec, pistolSlidePull, reloadClips, rifleInspectClip, rifleInspectLengthSec, rifleInspectLetGoSec, rifleJamClip, rifleReloadClip } from '../config/hands';
+import { ownPistolClips, pistolOwnCheck, pistolOwnInspect } from '../config/pistolClips';
 import type { GunId, WeaponId } from './events';
 
 /** When things happen in a magazine check, as shares of the check (0 to 1). */
@@ -20,7 +21,9 @@ const momentsOf = (gun: GunId, outSec: number): CheckMoments => {
 };
 export const checkMoments: Record<GunId, CheckMoments> = {
   rifle: momentsOf('rifle', rifleReloadClip.magazineOutSec),
-  pistol: momentsOf('pistol', pistolCheckClip.reachSec + pistolCheckClip.takeOutSec / 2),
+  pistol: ownPistolClips
+    ? { held: pistolOwnCheck.waitAtSec / pistolOwnCheck.readySec, out: pistolOwnCheck.outSec / pistolOwnCheck.readySec, in: pistolOwnCheck.inSec / pistolOwnCheck.readySec }
+    : momentsOf('pistol', pistolCheckClip.reachSec + pistolCheckClip.takeOutSec / 2),
 };
 
 /** How long an inspect takes. */
@@ -35,7 +38,7 @@ export const inspectChamber: Record<GunId, { pull: number; release: number }> = 
     pull: (rifleInspectClip.handFromSec + rifleJamClip.pullFromSec - rifleJamClip.reachFromSec) / rifleInspectLengthSec,
     release: (rifleInspectLetGoSec + rifleReloadClip.handleReleasedSec - rifleJamClip.letGoSec) / rifleInspectLengthSec,
   },
-  pistol: {
+  pistol: ownPistolClips ? { pull: pistolOwnInspect.slidePulledSec / pistolInspectLengthSec, release: pistolOwnInspect.slideHomeSec / pistolInspectLengthSec } : {
     pull: (pistolInspect.handFromSec + pistolSlidePull.reachSec) / pistolInspectLengthSec,
     release: 1 - pistolSlidePull.leaveSec / pistolInspectLengthSec,
   },

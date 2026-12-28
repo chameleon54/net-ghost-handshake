@@ -8,6 +8,8 @@ export const rifleConfigDefaults = {
   reloadTimeSec: rifleReloadClip.lengthSec,
   /** Extra time an empty reload takes: the charging handle that chambers a round. */
   emptyReloadRackSec: rifleReloadClip.emptyLengthSec - rifleReloadClip.lengthSec,
+  reloadMissChance: 0,
+  reloadMissExtraSec: 0,
   /** How long checking the magazine takes (hold R). */
   checkMagazineSec: checkLengthsSec.rifle,
   /** Time after switching to the rifle before it can fire or reload (weapons.md). */

@@ -51,7 +51,7 @@ export class Casings {
       this.pool.push({ mesh, velocity: new THREE.Vector3(), spin: new THREE.Vector3(), ageSec: 0, resting: false, active: false });
     }
     events.on('weapon:fired', ({ weapon }) => this.eject(weapon));
-    events.on('weapon:jam-cleared', ({ weapon }) => this.eject(weapon)); // the stuck round is thrown out
+    events.on('weapon:round-thrown-out', ({ weapon }) => this.eject(weapon));
   }
 
   /** Removes every casing (instant restart). */

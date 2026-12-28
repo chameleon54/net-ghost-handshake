@@ -1,4 +1,5 @@
 import type { GunId } from '../weapons/events';
+import { ownPistolClips, pistolDraw, pistolOwnCheck, pistolOwnInspect } from './pistolClips';
 
 // Rook's hands on his guns (7c.1b, 7c.4, decisions 315 and 319). The hold, the aim and the reload are finished clips; checking the
 // magazine uses parts of the reload clip, and so do clearing a jam and the inspect's chamber check with the rifle (7c.3). No clip
@@ -33,7 +34,7 @@ export const rifleHandlingClips = {
   hideFromSec: 0.07,
   hideLengthSec: 0.4,
 } as const;
-export const pistolHandlingClips = { aimFromSec: 0.03, aimLengthSec: 0.17, drawLengthSec: 0.4, hideFromSec: 0.03, hideLengthSec: 0.3 } as const;
+export const pistolHandlingClips = { aimFromSec: 0.03, aimLengthSec: 0.17, drawLengthSec: ownPistolClips ? pistolDraw.readySec : 0.4, hideFromSec: 0.03, hideLengthSec: 0.3 } as const;
 export const handlingClips = { rifle: rifleHandlingClips, pistol: pistolHandlingClips };
 
 /** An action broken off half way gives way to the next pose in this time. */
@@ -64,7 +65,7 @@ export const rifleReloadClip = {
   handleReleasedSec: 2.6,
   emptyLengthSec: 3.33,
 } as const;
-/** The pistol's: the old magazine falls out by itself, and from empty Rook's thumb lets the slide go. Nobody pulls it. */
+/** The pistol's before it had its own clips (pistolClips.ts): the old magazine falls out by itself, and from empty Rook's thumb lets the slide go. Nobody pulls it. */
 export const pistolReloadClip = {
   magazineOutSec: 0.38,
   newMagazineSec: 0.6,
@@ -103,7 +104,7 @@ export const pistolCheckClip = {
 } as const;
 export const checkClips = { rifle: rifleCheckClip, pistol: pistolCheckClip };
 const checkLengthSec = (gun: GunId): number => checkClips[gun].heldAtSec + checkClips[gun].lowerSec + reloadClips[gun].lengthSec - checkClips[gun].inFromSec;
-export const checkLengthsSec: Record<GunId, number> = { rifle: checkLengthSec('rifle'), pistol: checkLengthSec('pistol') };
+export const checkLengthsSec: Record<GunId, number> = { rifle: checkLengthSec('rifle'), pistol: ownPistolClips ? pistolOwnCheck.readySec : checkLengthSec('pistol') };
 /** Broken off, the magazine goes back in this time. */
 export const checkBreakOffSec = 0.2;
 
@@ -190,7 +191,7 @@ export const gunJolts = {
   home: { backM: -0.012, pitchRad: -0.08, rollRad: -0.06 },
 } as const;
 export const pistolInspectLetGoSec = pistolInspect.handFromSec + pistolSlidePull.reachSec + pistolSlidePull.pullSec + pistolInspect.lookSec;
-export const pistolInspectLengthSec = pistolInspectLetGoSec + pistolSlidePull.leaveSec;
+export const pistolInspectLengthSec = ownPistolClips ? pistolOwnInspect.lengthSec : pistolInspectLetGoSec + pistolSlidePull.leaveSec;
 
 /**
  * The knife (7c.5, decision 322): the path of both hands comes from finished clips made for other arms; code bends Rook's arms after

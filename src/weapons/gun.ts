@@ -1,4 +1,5 @@
 import type { GunConfig } from '../config/gun';
+import { type JamStep, ownPistolClips, pistolJamSteps } from '../config/pistolClips';
 import type { EventBus } from '../core/events';
 import type { GunId, WeaponEvents } from './events';
 import { checkMoments } from './checkTiming';
@@ -19,6 +20,8 @@ export interface GunInput {
   canFire: boolean;
   /** R is down. A check stays on the lifted magazine for as long as it is. */
   reloadHeld?: boolean;
+  /** Rook is in a fight (`Pressure`): a reload may go wrong. */
+  underPressure?: boolean;
 }
 
 const secPerMinute = 60;
@@ -43,6 +46,7 @@ export class Gun {
   /** When in the reload the magazine is home (from empty: the bolt or slide), and whether it was: from there on it counts, whatever comes. */
   private reloadCountsAtSec = 0;
   private reloadCounted = false;
+  private missed = false;
   private checkLeftSec = 0;
   private checkTotalSec = 1;
   private checkReported = false;
@@ -58,6 +62,12 @@ export class Gun {
   /** R was tapped once more before the last tap was done. */
   private tapWaiting = false;
   private sinceTapSec = Infinity;
+  /** This tap is the one that clears the jam (jam steps only). */
+  private tapClears = false;
+  private roundThrown = false;
+  /** After a jam is cleared: the hands are not back on the gun yet, and R does nothing until the step has played out. */
+  private handsBusySec = 0;
+  private reloadIgnoredSec = 0;
 
   constructor(
     private readonly events: EventBus<WeaponEvents>,
@@ -67,6 +77,8 @@ export class Gun {
     private readonly automatic: boolean,
     /** Gives a number from 0 to 1. Tests replace it to force or forbid a jam. */
     private readonly random: () => number = Math.random,
+    /** The P9 is cleared step by step, and any step may be the last (decision 348). Null: every tap is one pull of the handle. */
+    private readonly jamSteps: readonly JamStep[] | null = id === 'pistol' && ownPistolClips ? pistolJamSteps : null,
   ) {
     this.magazines = new Magazines(config.magazineRounds, config.startingMagazines);
   }
@@ -86,6 +98,8 @@ export class Gun {
     this.sinceClearSec = Infinity;
     this.isJammed = false;
     this.clearTapsDone = 0;
+    this.missed = false;
+    this.handsBusySec = this.reloadIgnoredSec = 0;
     this.stopTap();
   }
 
@@ -101,6 +115,16 @@ export class Gun {
   /** The share of the current reload that is the rack of an empty gun, 0 to 1 (0 for a reload with rounds left). */
   get reloadRackShare(): number {
     return this.reloading ? this.reloadRackSec / this.reloadTotalSec : 0;
+  }
+
+  /** The magazine hits the side of the grip first in this reload. */
+  get reloadMissed(): boolean {
+    return this.reloading && this.missed;
+  }
+
+  /** Jammed, and not cocked again yet: the round did not go off and the hammer is down. */
+  get hammerDown(): boolean {
+    return this.isJammed && this.jamSteps !== null && this.clearTapsDone === 0 && !(this.tapSec !== null && this.tapSec >= this.jamSteps[0].doneSec);
   }
 
   get checking(): boolean {
@@ -133,6 +157,7 @@ export class Gun {
     if (this.reloading && this.reloadCounted) this.events.emit('weapon:reloaded', undefined);
     this.reloadLeftSec = 0;
     this.checkLeftSec = 0;
+    this.handsBusySec = this.reloadIgnoredSec = 0;
     this.stopTap();
     this.clearTapsDone = 0; // the jam itself stays: it must be cleared, from the first tap again
   }
@@ -154,7 +179,13 @@ export class Gun {
     if (!input.triggerHeld) this.clickedThisPull = false;
 
     if (this.isJammed) {
-      this.updateJammed(dtSec, input);
+      if (this.jamSteps) this.updateJamSteps(dtSec, input, this.jamSteps);
+      else this.updateJammed(dtSec, input);
+      return;
+    }
+    this.reloadIgnoredSec = Math.max(this.reloadIgnoredSec - dtSec, 0);
+    if (this.handsBusySec > 0) {
+      this.handsBusySec -= dtSec;
       return;
     }
 
@@ -196,15 +227,16 @@ export class Gun {
       return; // no firing or reloading while looking at the magazine
     }
 
-    if (input.reloadPressed && this.magazines.canReload) {
+    if (input.reloadPressed && this.reloadIgnoredSec === 0 && this.magazines.canReload) {
       // An empty gun has no round in the chamber: the reload ends with a rack, which takes extra time.
       this.reloadRackSec = this.magazines.chambered ? 0 : this.config.emptyReloadRackSec;
-      this.reloadTotalSec = this.config.reloadTimeSec + this.reloadRackSec;
+      this.missed = this.reloadRackSec === 0 && !this.missed && input.underPressure === true && this.random() < this.config.reloadMissChance; // never twice running
+      this.reloadTotalSec = this.config.reloadTimeSec + this.reloadRackSec + (this.missed ? this.config.reloadMissExtraSec : 0);
       this.reloadLeftSec = this.reloadTotalSec;
-      const moments = reloadMoments(this.id, this.reloadTotalSec, this.reloadRackShare);
+      const moments = reloadMoments(this.id, this.reloadTotalSec, this.reloadRackShare, this.missed);
       this.reloadCountsAtSec = this.reloadRackSec > 0 ? moments.rackReleaseSec : moments.magInSec;
       this.reloadCounted = false;
-      this.events.emit('weapon:reload-started', { weapon: this.id, durationSec: this.reloadTotalSec, rackShare: this.reloadRackShare });
+      this.events.emit('weapon:reload-started', { weapon: this.id, durationSec: this.reloadTotalSec, rackShare: this.reloadRackShare, missed: this.missed });
       return;
     }
 
@@ -251,11 +283,7 @@ export class Gun {
    * when the bolt is home. A tap made during a pull waits for its end (one, not more).
    */
   private updateJammed(dtSec: number, input: GunInput): void {
-    const wantsShot = this.automatic ? input.triggerHeld : input.triggerPressed;
-    if (wantsShot && input.canFire && !this.clickedThisPull) {
-      this.clickedThisPull = true;
-      this.events.emit('weapon:jam-click', { weapon: this.id });
-    }
+    this.clickWhileJammed(input);
     if (!input.canFire) {
       // Sprinting or climbing takes the hand away. A pull that was finished still counts.
       if (this.tapSec !== null) {
@@ -276,7 +304,10 @@ export class Gun {
     this.tapSec += dtSec;
     const homeSec = this.tapReachSec + this.config.jamPullSec;
     if (this.clearTapsDone + 1 >= this.config.jamClearTaps) {
-      if (this.tapSec >= homeSec) this.clearJam();
+      if (this.tapSec >= homeSec) {
+        this.events.emit('weapon:round-thrown-out', { weapon: this.id });
+        this.clearJam(true);
+      }
     } else if (this.tapSec >= homeSec + this.config.jamBackSec) {
       this.clearTapsDone += 1;
       const again = this.tapWaiting;
@@ -284,6 +315,57 @@ export class Gun {
       this.sinceTapSec = 0;
       if (again) this.startTap();
     }
+  }
+
+  private clickWhileJammed(input: GunInput): void {
+    const wantsShot = this.automatic ? input.triggerHeld : input.triggerPressed;
+    if (!wantsShot || !input.canFire || this.clickedThisPull) return;
+    this.clickedThisPull = true;
+    this.events.emit('weapon:jam-click', { weapon: this.id });
+  }
+
+  /**
+   * The P9 (decision 348): each press of R tries something else, plays out before the next begins, and may be the one that
+   * clears the jam. Only the last throws the round out; the others get it to fire after all.
+   */
+  private updateJamSteps(dtSec: number, input: GunInput, steps: readonly JamStep[]): void {
+    this.clickWhileJammed(input);
+    if (!input.canFire) {
+      if (this.tapSec !== null) {
+        if (this.tapSec >= steps[this.clearTapsDone].doneSec) this.clearTapsDone += 1;
+        this.events.emit('weapon:interrupted', { weapon: this.id });
+      }
+      this.stopTap();
+      return;
+    }
+    if (input.reloadPressed) {
+      if (this.tapSec === null) this.startStep(steps);
+      else this.tapWaiting = true;
+    }
+    if (this.tapSec === null) return;
+    this.tapSec += dtSec;
+    const { doneSec, readySec, lengthSec, throwsOutSec } = steps[this.clearTapsDone];
+    if (throwsOutSec !== null && this.tapSec >= throwsOutSec && !this.roundThrown) {
+      this.roundThrown = true;
+      this.events.emit('weapon:round-thrown-out', { weapon: this.id });
+    }
+    if (this.tapClears && this.tapSec >= doneSec) {
+      this.handsBusySec = readySec - doneSec;
+      this.reloadIgnoredSec = lengthSec - doneSec; // a press meant for the jam must not start a reload
+      this.clearJam(throwsOutSec !== null);
+    } else if (this.tapSec >= lengthSec) {
+      this.clearTapsDone += 1;
+      const again = this.tapWaiting;
+      this.stopTap();
+      if (again) this.startStep(steps);
+    }
+  }
+
+  private startStep(steps: readonly JamStep[]): void {
+    this.tapSec = 0;
+    this.roundThrown = false;
+    this.tapClears = this.random() < steps[this.clearTapsDone].clearsChance;
+    this.events.emit('weapon:rack', { weapon: this.id, tap: this.clearTapsDone + 1, taps: steps.length, reachSec: 0 });
   }
 
   private startTap(): void {
@@ -298,8 +380,8 @@ export class Gun {
     this.sinceTapSec = Infinity;
   }
 
-  private clearJam(): void {
-    if (!this.infiniteAmmo) this.magazines.takeRound(); // the stuck round is thrown out: it is lost
+  private clearJam(losesRound: boolean): void {
+    if (losesRound && !this.infiniteAmmo) this.magazines.takeRound(); // the stuck round is thrown out: it is lost
     this.isJammed = false;
     this.heat = 0; // the last tap lets the barrel go cold: the smoke stops
     this.clearTapsDone = 0;

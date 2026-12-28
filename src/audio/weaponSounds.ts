@@ -7,6 +7,7 @@ import { capFlickedSec, healAction, healJabSec, pinPulledSec } from '../config/l
 import { leakLooks } from '../config/leaks';
 import type { EventBus } from '../core/events';
 import { knifeInspect, knifeInspectCatchSec } from '../config/hands';
+import { ownPistolClips, pistolDraw, pistolJamSlideBackSec, pistolJamSteps, pistolOwnInspect } from '../config/pistolClips';
 import { checkMoments, inspectChamber } from '../weapons/checkTiming';
 import type { WeaponEvents, WeaponId } from '../weapons/events';
 import type { SoundName } from './recipes';
@@ -17,6 +18,11 @@ import type { Rng } from './synth';
 // weapons/viewmodel/timeline.ts, so a magazine is heard leaving when it is seen leaving.
 const knifeInspectWhooshVolume = 0.5;
 const hideVolume = 0.5; // putting a gun away is its draw, quieter
+// The P9's own clips (decision 348), with sounds the game already has until 7d.
+const knockVolume = 0.7;
+const drawSlideVolume = 0.45;
+const secondSlapVolume = 0.7;
+const slidePeekVolume = 0.35;
 
 /** The most clicks the taps that clear a jam have their own sound for; the last tap has its own too. */
 const distinctRackSounds = 3;
@@ -76,15 +82,23 @@ export class WeaponSounds {
     events.on('weapon:empty-click', () => this.play('dry-click'));
     events.on('weapon:jammed', () => this.play('jam-clunk'));
     events.on('weapon:jam-click', () => this.play('jam-click'));
-    events.on('weapon:rack', ({ tap, taps, reachSec }) => {
+    events.on('weapon:rack', ({ weapon, tap, taps, reachSec }) => {
       this.cancel('inspect');
+      if (weapon === 'pistol' && ownPistolClips) {
+        // The hammer is cocked, the magazine slapped, the slide pulled and let go.
+        const { doneSec } = pistolJamSteps[tap - 1];
+        if (tap === taps) this.later(pistolJamSlideBackSec, 'reload', () => this.play('rack-tap-1'));
+        this.later(doneSec, 'reload', () => this.play(tap === 1 ? 'check-out' : tap === taps ? 'slide-release' : 'mag-in'));
+        return;
+      }
       const own = tap < taps ? (`rack-tap-${Math.min(tap, distinctRackSounds)}` as SoundName) : 'rack-final';
       if (reachSec > 0) this.later(reachSec, 'reload', () => this.play(own));
       else this.play(own);
     });
-    events.on('weapon:reload-started', ({ weapon, durationSec, rackShare }) => {
+    events.on('weapon:reload-started', ({ weapon, durationSec, rackShare, missed }) => {
       this.cancelAll();
-      const at = reloadMoments(weapon, durationSec, rackShare);
+      const at = reloadMoments(weapon, durationSec, rackShare, missed);
+      if (at.knockSec !== null) this.later(at.knockSec, 'reload', () => this.play('check-in', knockVolume));
       this.later(at.magOutSec, 'reload', () => this.play('mag-out'));
       this.later(at.magInSec, 'reload', () => this.play('mag-in'));
       if (rackShare > 0) {
@@ -108,7 +122,12 @@ export class WeaponSounds {
         this.later(knifeInspect.tossSec, 'inspect', () => this.play('knife-swing', knifeInspectWhooshVolume));
         this.later(knifeInspectCatchSec, 'inspect', () => this.play('draw-knife'));
       } else {
-        this.later(durationSec * inspectChamber[weapon].pull, 'inspect', () => this.play('inspect-clack'));
+        if (weapon === 'pistol' && ownPistolClips) {
+          this.later(pistolOwnInspect.magazineOutSec, 'inspect', () => this.play('check-out'));
+          this.later(pistolOwnInspect.firstSlapSec, 'inspect', () => this.play('check-in'));
+          this.later(pistolOwnInspect.secondSlapSec, 'inspect', () => this.play('check-in', secondSlapVolume));
+        }
+        this.later(durationSec * inspectChamber[weapon].pull, 'inspect', () => this.play('inspect-clack', weapon === 'pistol' && ownPistolClips ? slidePeekVolume : 1));
         this.later(durationSec * inspectChamber[weapon].release, 'inspect', () => this.play('slide-release', 0.6));
       }
     });
@@ -121,9 +140,13 @@ export class WeaponSounds {
       this.cancelAll();
       this.play(drawSound(weapon), hideVolume);
     });
-    events.on('weapon:switched', ({ weapon }) => {
+    events.on('weapon:switched', ({ weapon, slideMoves }) => {
       this.cancelAll(); // the old weapon's sounds stop with it
       this.play(drawSound(weapon));
+      if (slideMoves) {
+        this.later(pistolDraw.slideBackSec, 'reload', () => this.play('inspect-clack', drawSlideVolume));
+        this.later(pistolDraw.slideHomeSec, 'reload', () => this.play('slide-release', drawSlideVolume));
+      }
     });
     events.on('weapon:swing', () => {
       this.cancel('inspect');

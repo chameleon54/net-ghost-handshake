@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Scene, PerspectiveCamera, Vector3 } from 'three';
 import { audioConfig, audioConfigDefaults } from '../src/config/audio';
 import { pistolConfigDefaults } from '../src/config/pistol';
@@ -14,6 +14,12 @@ import { Casings } from '../src/fx/casings';
 import { buildGreybox } from '../src/level/greybox';
 import type { WeaponEvents } from '../src/weapons/events';
 import { Gun, type GunInput } from '../src/weapons/gun';
+
+// The pack's handling of the P9, as `handling: 'before'` brings it back (decision 348). Its own clips: pistolClips.test.ts.
+vi.mock('../src/config/weaponFeel', async (original) => {
+  const module = await original<typeof import('../src/config/weaponFeel')>();
+  return { ...module, weaponFeel: { ...module.weaponFeel, handling: 'before' } };
+});
 
 const sampleRate = 44100;
 const dtSec = 1 / 60;

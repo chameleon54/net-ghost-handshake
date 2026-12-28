@@ -13,6 +13,9 @@ export interface GunConfig {
   startingMagazines: number;
   /** Extra time an empty reload takes: the rack that chambers a round. */
   emptyReloadRackSec: number;
+  /** The chance (0 to 1) that a reload under pressure misses the grip at first, and the time that costs. 0 for the rifle. */
+  reloadMissChance: number;
+  reloadMissExtraSec: number;
   /** How long checking the magazine takes. Firing and reloading are blocked meanwhile. */
   checkMagazineSec: number;
   /** Damage of a body hit. A headshot always kills. */

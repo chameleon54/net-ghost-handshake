@@ -1,5 +1,7 @@
 import { checkClips, checkLengthsSec, knifeClips, knifeInspect, knifeInspectCatchSec, pistolCheckClip, pistolInspect, pistolInspectLetGoSec, pistolPullTurn, pistolSlidePull, rifleCheckClip, rifleInspectClip as inspectClip, rifleInspectLetGoSec, rifleJamClip as jamClip, reloadClips, rifleReloadClip as clip } from '../../config/hands';
+import { hammerOnShot, pistolHammer, pistolOwnCheck, pistolReloads } from '../../config/pistolClips';
 import type { GunId } from '../events';
+import type { Action } from './actionClips';
 
 // Pure motion curves for the weapon animations. Each takes a progress number and gives positions; no drawing code,
 // so they can be tested. Progress goes from 0 (start) to 1 (end); the curves start and end at rest so nothing pops.
@@ -126,6 +128,28 @@ export function inspectClipPose(sec: number, out: ReloadClipPose): ReloadClipPos
   out.share = smooth(segment(handSec, 0, clipEaseSec)) * (1 - smooth(segment(out.timeSec, clip.emptyLengthSec - clipEaseSec, clip.emptyLengthSec)));
   out.nextShare = out.lift = 0;
   return out;
+}
+
+/**
+ * The P9's magazine check (decision 348), `sec` into it: the inspect's part with the magazine out, waiting where Rook looks at the
+ * rounds; the part where it goes back in; and the end of a quick reload, which starts with the same slap.
+ */
+export function ownCheckAction(sec: number, out: Action): Action {
+  const { fromSec, waitAtSec, putBackFromSec, reloadAtSec, reloadFromSec } = pistolOwnCheck;
+  const back = sec >= reloadAtSec;
+  out.key = back ? 'check end' : sec > waitAtSec ? 'check in' : 'check out';
+  out.clip = back ? pistolReloads.quick.clip : 'inspect';
+  out.sec = back ? reloadFromSec + sec - reloadAtSec : sec > waitAtSec ? putBackFromSec + sec - waitAtSec : fromSec + sec;
+  out.lengthSec = back ? pistolReloads.quick.lengthSec : Infinity;
+  return out;
+}
+
+/** Where the cocked hammer is (degrees) `sinceShotSec` after a shot: it falls, the slide throws it back, and it stays cocked. */
+export function hammerDeg(sinceShotSec: number): number {
+  const { fallenSec, thrownBackSec, slideHomeSec, cockedSec } = hammerOnShot;
+  const { cockedDeg, slideBackDeg } = pistolHammer;
+  if (sinceShotSec < slideHomeSec) return slideBackDeg * segment(sinceShotSec, fallenSec, thrownBackSec);
+  return slideBackDeg + (cockedDeg - slideBackDeg) * segment(sinceShotSec, slideHomeSec, cockedSec);
 }
 
 /** The left hand on the pistol's slide (7c.4): how far it has come from the hold and how far back the slide is (0 to 1), and the hand, which flies on past 1. */

@@ -16,6 +16,8 @@ import type { Blast } from './grenade/blast';
 import type { MagazineCheck } from './magazineFeel';
 
 export type GunId = 'rifle' | 'pistol';
+/** With rounds left; the same, but the magazine hits the side of the grip first (the P9 only); from empty. */
+export type ReloadKind = 'quick' | 'miss' | 'empty';
 /**
  * What an enemy can call out (dialogue.md, Contractors). Sent only when the AI really does it (4.14); phase 6 voices them.
  * "Frag out" and "Grenade, move" have their own events (`enemy:grenade-thrown`, `enemy:grenade-spotted`).
@@ -57,7 +59,7 @@ export type WeaponEvents = {
   /** The trigger was pulled on an empty gun. Enemies will hear this later. */
   'weapon:empty-click': undefined;
   /** A reload began. `durationSec` is all of it; `rackShare` is the share at the end that is the rack of an empty gun. */
-  'weapon:reload-started': { weapon: GunId; durationSec: number; rackShare: number };
+  'weapon:reload-started': { weapon: GunId; durationSec: number; rackShare: number; /** The magazine hits the side of the grip first (the P9, under pressure). */ missed?: boolean };
   /** The player started checking the magazine; it takes `durationSec`. */
   'weapon:check-started': { weapon: GunId; durationSec: number };
   /** The put-back of the magazine began (R was let go, or the check ran through); `remainingSec` is how long it has left. */
@@ -75,14 +77,16 @@ export type WeaponEvents = {
   'weapon:jam-click': { weapon: GunId };
   /** One fast rack while clearing a jam: `tap` of `taps` done. */
   'weapon:rack': { weapon: GunId; tap: number; taps: number; /** The hand first has to reach the handle. */ reachSec: number };
-  /** The last tap: the stuck round is thrown out and the gun is ready. */
+  /** The jam is cleared and the gun is ready (the P9: once both hands are back on it). */
   'weapon:jam-cleared': { weapon: GunId };
+  /** The round that would not fire flies out of the gun. */
+  'weapon:round-thrown-out': { weapon: GunId };
   /** The player looked at the magazine in the gun and the spares and judged how full each is (rough words, never numbers). */
   'weapon:magazine-checked': { check: MagazineCheck };
   /** The weapon in hand is being put away; another comes up after it. */
   'weapon:hiding': { weapon: WeaponId };
-  /** A different weapon was taken out. */
-  'weapon:switched': { weapon: WeaponId };
+  /** A different weapon was taken out. `slideMoves`: its draw works the slide (the P9's own draw, with a round ready). */
+  'weapon:switched': { weapon: WeaponId; slideMoves?: boolean };
   'shot:landed': ShotLanded;
   /**
    * What a bullet that hit something hit (5.8 part D): the surface and its colour, for what flies off, the mark and the sound.

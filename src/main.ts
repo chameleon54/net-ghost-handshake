@@ -96,6 +96,7 @@ import { Explosions } from './fx/explosions';
 import { Casings } from './fx/casings';
 import { Aim, easeAim } from './weapons/aim';
 import { inspectLengthSec } from './weapons/checkTiming';
+import { Pressure } from './weapons/pressure';
 import { HoldTap } from './weapons/holdTap';
 import type { AnimatorInput } from './weapons/viewmodel/animator';
 import { rifleConfig } from './config/rifle';
@@ -291,6 +292,7 @@ weaponEvents.on('weapon:reloaded', () => {
 });
 weaponEvents.on('weapon:interrupted', () => squad.closeWindow('reload'));
 weaponEvents.on('weapon:jam-cleared', () => squad.closeWindow('jam'));
+const pressure = new Pressure(weaponEvents);
 /**
  * A stand-in moves on to another spot (decision 237): one at a time; with covering fire if someone is free, by a route
  * mostly out of Rook's view, or always for the heavy (it fires on the move). Otherwise it stays and asks after its next peek.
@@ -623,6 +625,7 @@ function restart(): void {
   clouds.clear();
   leakFx.clear();
   exposure.reset();
+  pressure.reset();
   casings.clear();
   explosions.clear();
   barrelSmoke.clear();
@@ -769,6 +772,7 @@ const loop = new Loop(
       checkRequested: reloadKey.holdStarted && handsFree,
       reloadHeld: handsFree && input.isKeyDown('KeyR'),
       canFire: handsFree && !player.isSprinting && !player.mantle.active,
+      underPressure: pressure.on,
     });
     if (inspectKey.holdStarted && canInspect()) {
       viewmodel.inspect();
@@ -818,6 +822,7 @@ const loop = new Loop(
     const aiStartMs = performance.now(); // the AI's time, for the dev performance readout (4.13b)
     // The squad times how long Rook holds his spot while it knows where he is, and sends a flanker when he holds it too long.
     const squadKnows = activeEnemies.some((enemy) => enemy.awake && enemy.knowsFresh);
+    pressure.update(stepSec, squadKnows);
     const rookHidden = glimpses.length > 0 && glimpses.every((glimpse) => glimpse.visibleShare <= 0); // as of the last update
     squad.update(stepSec, squadKnows ? player.position : null, rookHidden);
     // The hunt (decision 235): once its knowledge has been old long enough, the squad comes looking, cover by cover.
@@ -994,6 +999,8 @@ const loop = new Loop(
     animatorInput.checkProgress = handClock('checkProgress', alpha);
     animatorInput.lockedOpen = gun?.empty ?? false;
     animatorInput.jammed = gun?.jammed ?? false;
+    animatorInput.hammerDown = gun?.hammerDown ?? false;
+    animatorInput.reloadMissed = gun?.reloadMissed ?? false;
     animatorInput.chambered = gun?.magazines.chambered ?? false;
     animatorInput.magazineRounds = gun?.magazines.magRounds;
     animatorInput.sprinting = player.isSprinting || (carrier?.holding ?? false); // carrying a prop lowers the gun like a sprint

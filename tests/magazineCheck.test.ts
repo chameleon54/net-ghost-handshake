@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WeaponSounds } from '../src/audio/weaponSounds';
 import type { SoundName } from '../src/audio/recipes';
 import type { SoundPlayer } from '../src/audio/soundPlayer';
@@ -9,6 +9,12 @@ import { checkMoments } from '../src/weapons/checkTiming';
 import type { WeaponEvents } from '../src/weapons/events';
 import { Gun, type GunInput } from '../src/weapons/gun';
 import { checkClipPose, restingClip } from '../src/weapons/viewmodel/timeline';
+
+// The pack's handling of the P9, as `handling: 'before'` brings it back (decision 348). Its own clips: pistolClips.test.ts.
+vi.mock('../src/config/weaponFeel', async (original) => {
+  const module = await original<typeof import('../src/config/weaponFeel')>();
+  return { ...module, weaponFeel: { ...module.weaponFeel, handling: 'before' } };
+});
 
 const dt = 1 / 60;
 describe.each(['rifle', 'pistol'] as const)("checking the %s's magazine: parts of the reload clip, with a lift by code", (gun) => {

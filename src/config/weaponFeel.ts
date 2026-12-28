@@ -6,9 +6,11 @@ import type { Jolt } from '../weapons/viewmodel/turn';
 /**
  * Firing: 'new' is the kick below, the muzzle flash and the P9's puff. Movement: 'new' gives the weapon weight. 'before' is how
  * each was until 2026-12-28. To go back for good, write 'before' here. The dev panel switches between them while playing.
+ * Handling: 'new' is the P9's own animations (config/pistolClips.ts, decision 348), 'before' the pack's. It changes the P9's times
+ * too, so it is read once, when the page loads: change it here, not on the panel.
  */
 export type Feel = 'new' | 'before';
-export const weaponFeel: { firing: Feel; movement: Feel } = { firing: 'new', movement: 'new' };
+export const weaponFeel: { firing: Feel; movement: Feel; readonly handling: Feel } = { firing: 'new', movement: 'new', handling: 'new' };
 
 // A shot is two movements. The gun is slammed straight back to the eye and is home again in a tenth of a second (the push).
 // Meanwhile the muzzle goes up, hangs there for a moment, and comes down slowly, dipping a little under the hold (the rise).

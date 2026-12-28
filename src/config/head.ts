@@ -1,7 +1,8 @@
 import type { Jolt } from '../weapons/viewmodel/turn';
 import type { Transform } from '../weapons/viewmodel/timeline';
-import type { GunId } from '../weapons/events';
+import type { GunId, ReloadKind } from '../weapons/events';
 import { capFlickedSec, healJabSec, injectorDroppedSec, ledgeHand, pinPulledSec } from './leftHand';
+import { ownPistolClips, pistolDraw, pistolJamSteps, pistolOwnCheck, pistolOwnInspect, pistolReloads } from './pistolClips';
 import { checkClips, grenadeThrow, handlingClips, knifeClips, pistolCheckClip, pistolReloadClip, reloadClips, rifleReloadClip } from './hands';
 
 // How the player's view moves with what the hands do (decision 324). The turns are written as large as a gun's own (rad); the view
@@ -54,8 +55,50 @@ const checkCuesOf = (gun: GunId, outSec: number): readonly HeadCue[] => {
 /** By the seconds of the check. */
 export const checkCues: Record<GunId, readonly HeadCue[]> = {
   rifle: checkCuesOf('rifle', rifleReloadClip.magazineOutSec),
-  pistol: checkCuesOf('pistol', pistolCheckClip.reachSec + pistolCheckClip.takeOutSec / 2),
+  pistol: ownPistolClips
+    ? [
+        { atSec: 0, turn: look(-0.12, 0.08, 0.2) },
+        { atSec: pistolOwnCheck.outSec, turn: look(-0.15, 0.25, 0.2), hit: magazineOut },
+        { atSec: pistolOwnCheck.waitAtSec + 0.02, turn: look(-0.15, 0.06, 0.15) },
+        { atSec: pistolOwnCheck.inSec, turn: null, hit: magazineIn },
+      ]
+    : checkCuesOf('pistol', pistolCheckClip.reachSec + pistolCheckClip.takeOutSec / 2),
 };
+
+// The P9's own clips (decision 348), by their own clocks.
+const slideBack = felt(0.05, 0.04);
+const slideHome = felt(-0.07, -0.05);
+const pistolReloadCuesOf = (kind: ReloadKind): readonly HeadCue[] => {
+  const { magazineOutSec, knockSec, magazineInSec, slideHomeSec, readySec } = pistolReloads[kind];
+  const cues: HeadCue[] = [
+    { atSec: 0, turn: look(0.12, 0.08, 0.28) },
+    { atSec: magazineOutSec, turn: look(-0.2, 0.16, 0.12), hit: magazineOut },
+    { atSec: magazineInSec - 0.35, turn: look(-0.12, 0.1, 0.2) },
+    { atSec: magazineInSec, turn: look(0.05, 0, 0.05), hit: magazineIn },
+  ];
+  if (knockSec !== null) cues.push({ atSec: knockSec, hit: felt(-0.04, 0.05) });
+  if (slideHomeSec !== null) cues.push({ atSec: slideHomeSec, hit: slideHome });
+  cues.push({ atSec: readySec - 0.3, turn: null });
+  return cues.sort((a, b) => a.atSec - b.atSec);
+};
+export const pistolReloadCues: Record<ReloadKind, readonly HeadCue[]> = { quick: pistolReloadCuesOf('quick'), miss: pistolReloadCuesOf('miss'), empty: pistolReloadCuesOf('empty') };
+export const pistolJamCues: readonly (readonly HeadCue[])[] = [
+  [{ atSec: 0, turn: look(-0.12, 0.05, 0.2) }, { atSec: pistolJamSteps[0].doneSec, turn: null, hit: felt(0.03, 0.02) }],
+  [{ atSec: 0, turn: look(-0.1, 0.08, 0.15) }, { atSec: pistolJamSteps[1].doneSec, turn: null, hit: magazineIn }],
+  [{ atSec: 0, turn: look(-0.05, -0.12, -0.2) }, { atSec: 0.57, hit: slideBack }, { atSec: pistolJamSteps[2].doneSec, turn: null, hit: slideHome }],
+];
+export const pistolInspectCues: readonly HeadCue[] = [
+  { atSec: 0, turn: look(0.12, 0.15, 0.3) },
+  { atSec: 1.4, turn: look(0.05, -0.2, -0.3) },
+  { atSec: 2.5, turn: look(-0.15, 0.1, 0.2) },
+  { atSec: pistolOwnInspect.magazineOutSec, hit: felt(-0.03, 0.03) },
+  { atSec: 3.9, turn: look(-0.2, 0.4, 0.25) },
+  { atSec: 5.4, turn: look(-0.1, 0.12, 0.2) },
+  { atSec: pistolOwnInspect.firstSlapSec, hit: magazineIn },
+  { atSec: pistolOwnInspect.secondSlapSec, hit: magazineIn },
+  { atSec: 7, turn: look(-0.12, -0.08, -0.2) },
+  { atSec: pistolOwnInspect.slideHomeSec, turn: null, hit: slideHome },
+];
 
 /** While the rifle's jam is cleared. */
 export const rifleJamCues: readonly HeadCue[] = [{ atSec: 0, turn: look(0.05, -0.2, -0.28) }];
@@ -65,7 +108,12 @@ const drawCuesOf = (lengthSec: number): readonly HeadCue[] => [
   { atSec: lengthSec * 0.6, turn: null, hit: felt(0.06, -0.05) },
 ];
 /** Taking a weapon out, by its clip's clock. */
-export const drawCues = { rifle: drawCuesOf(handlingClips.rifle.drawLengthSec), pistol: drawCuesOf(handlingClips.pistol.drawLengthSec), knife: drawCuesOf(knifeClips.drawLengthSec) };
+const pistolDrawCues: readonly HeadCue[] = [
+  { atSec: 0, turn: look(-0.25, -0.1, 0.25) },
+  { atSec: pistolDraw.slideBackSec, turn: look(-0.05, -0.05, 0.1), hit: slideBack },
+  { atSec: pistolDraw.slideHomeSec, turn: null, hit: slideHome },
+];
+export const drawCues = { rifle: drawCuesOf(handlingClips.rifle.drawLengthSec), pistol: ownPistolClips ? pistolDrawCues : drawCuesOf(handlingClips.pistol.drawLengthSec), knife: drawCuesOf(knifeClips.drawLengthSec) };
 export const hideCues: readonly HeadCue[] = [{ atSec: 0, turn: look(-0.22, 0.1, -0.25) }];
 
 /** The head winds up with the slash and goes with the cut: to the left, then back to the right. */
