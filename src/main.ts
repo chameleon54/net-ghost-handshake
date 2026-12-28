@@ -48,6 +48,7 @@ import { SquadCoordinator, type PushKind } from './squad/squadCoordinator';
 import { downCaller, pushCaller, sideWord } from './squad/callouts';
 import { EnemySteps } from './enemies/enemySteps';
 import { EnemySounds } from './audio/enemySounds';
+import { BulletStrikes } from './weapons/bulletStrikes';
 import type { CalloutKind } from './weapons/events';
 import type { NoiseKind } from './stealth/noise';
 import { BulletMarks } from './fx/bulletMarks';
@@ -75,7 +76,7 @@ import { leakLooks } from './config/leaks';
 import { BurntGas } from './fx/burntGas';
 import { ElectricFx } from './fx/electricFx';
 import { LeakFx } from './fx/leakFx';
-import { ImpactSparks } from './fx/impactSparks';
+import { ImpactFx } from './fx/impactFx';
 import { Exposure, type Glimpse } from './player/exposure';
 import { pistolConfig } from './config/pistol';
 import { viewConfig } from './config/view';
@@ -414,7 +415,7 @@ loadRapier()
     propSystem = new PropSystem(weaponEvents, levelData.dressing, levelModels, physics, level.collision);
     level.collision.setPropRay(propSystem.bulletRay);
     propsView = new PropsView(propSystem, dressingDrawing.slots, (at) => lighting.moved(at));
-    bulletMarks.stickTo(propsView.surfaceHit); // holes land on the props' drawn surfaces and move with them
+    bulletStrikes.propSurface = propsView.surfaceHit; // holes land on the props' drawn surfaces and move with them
     carrier = new PropCarrier(propSystem);
     leaks.props = propSystem;
     // Rook's and each enemy's capsule in the physics world: walking into a prop shoves it.
@@ -439,7 +440,9 @@ loadRapier()
 const eye = new THREE.Vector3();
 const lookDirection = new THREE.Vector3();
 const propFx = new PropFx(scene, weaponEvents);
-const impactSparks = new ImpactSparks(scene, weaponEvents);
+// What a bullet hit, concrete or metal or tile or equipment (5.8 part D), and what flies off it.
+const bulletStrikes = new BulletStrikes(weaponEvents, levelData.boxes, levelFloor.floors);
+const impactFx = new ImpactFx(scene, weaponEvents);
 // Lamps and electrics break (5.8): the piece goes dark, and so does the light it threw on the room.
 const fixtures = new Fixtures(weaponEvents, levelData.dressing, levelData.boxes, levelModels, level.collision);
 const lightPools = new LightPools(levelData.markings, levelData.dressing, markingMeshes);
@@ -601,7 +604,7 @@ function restart(): void {
   hangingLights?.reset();
   propFx.clear();
   tracers.clear();
-  impactSparks.clear();
+  impactFx.clear();
   life.mend();
   fixtures.reset();
   electricFx.clear();
@@ -763,7 +766,7 @@ const loop = new Loop(
     }
     shooter.recoil.update(stepSec);
     tracers.update(stepSec);
-    impactSparks.update(stepSec);
+    impactFx.update(stepSec);
     electricFx.update(stepSec);
     leaks.update(stepSec);
     clouds.update(stepSec);

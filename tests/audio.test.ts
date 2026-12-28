@@ -258,12 +258,11 @@ describe('WeaponSounds', () => {
     expect(player.names).toEqual(['hit-tick', 'kill-tick']);
   });
 
-  it('a bullet landing in a wall makes an impact at that spot, and one that hit a target does not', () => {
+  it('a bullet landing makes the sound of what it hit, at that spot (5.8 part D)', () => {
     const { events, player } = setup();
     const end = new Vector3(3, 1, -4);
-    events.emit('shot:landed', { muzzle: new Vector3(), end, hit: true, normal: new Vector3(0, 0, 1), shooter: 'player' });
-    events.emit('shot:landed', { muzzle: new Vector3(), end, hit: false, normal: new Vector3(), shooter: 'player' });
-    expect(player.names).toEqual(['impact']);
+    for (const surface of ['concrete', 'metal', 'tile', 'equipment'] as const) events.emit('bullet:struck', { surface, colour: '#fff', position: end, normal: new Vector3(0, 0, 1), on: null });
+    expect(player.names).toEqual(['impact', 'impact-metal', 'impact-tile', 'impact-equipment']);
     expect(player.played[0].options.position?.toArray()).toEqual([3, 1, -4]);
   });
 

@@ -2,6 +2,7 @@ import { reloadMoments } from '../weapons/reloadTiming';
 import { audioConfig } from '../config/audio';
 import { exposureConfig } from '../config/exposure';
 import { healthConfig } from '../config/health';
+import type { Struck } from '../config/impacts';
 import { capFlickedSec, healAction, healJabSec, pinPulledSec } from '../config/leftHand';
 import { leakLooks } from '../config/leaks';
 import type { EventBus } from '../core/events';
@@ -29,6 +30,7 @@ const crackVolume = { first: 0.6, last: 1 }; // each hole sounds louder...
 const crackRate = { first: 1.15, last: 0.75 }; // ...and deeper, the less of the sheet still stands
 const propShatterVolume = 0.5; // a flask is smaller than a window: quieter...
 const propShatterRate = 1.4; // ...and higher
+const impactSounds: Readonly<Record<Struck, SoundName>> = { concrete: 'impact', metal: 'impact-metal', tile: 'impact-tile', equipment: 'impact-equipment' };
 const sparkAgainVolume = 0.4; // broken electrics sparking on
 
 interface Scheduled {
@@ -131,9 +133,8 @@ export class WeaponSounds {
       if (weapon === 'knife') this.play('knife-stab');
       this.play(killed ? 'kill-tick' : 'hit-tick');
     });
-    events.on('shot:landed', ({ hit, end }) => {
-      if (hit) this.player.play('impact', { position: end, rate: this.rate() }); // a bullet in a wall or the floor, where it landed
-    });
+    // A bullet landing, from where it landed, by what it hit (5.8 part D).
+    events.on('bullet:struck', ({ surface, position }) => this.player.play(impactSounds[surface], { position, rate: this.rate() }));
     // Glass (5.4): a crack for each bullet through it, the shatter when the last of a sheet comes down, both from where it was hit.
     events.on('glass:cracked', ({ pane, position }) => {
       const gone = 1 - pane.standing.length / pane.pieces.length;

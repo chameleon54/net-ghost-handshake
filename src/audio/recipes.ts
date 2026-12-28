@@ -29,6 +29,9 @@ export const soundNames = [
   'hit-tick',
   'kill-tick',
   'impact',
+  'impact-metal',
+  'impact-tile',
+  'impact-equipment',
   'casing-clink',
   'grenade-pin',
   'grenade-lever',
@@ -359,7 +362,7 @@ export const recipes: Record<SoundName, Recipe> = {
       return finish(s, sr, { peak: 0.55 });
     },
   },
-  // A bullet hitting a wall or the floor: a tick on top of a thud.
+  // A bullet hitting concrete or plaster: a tick on top of a thud.
   'impact': {
     group: 'impact',
     variants: 2,
@@ -369,6 +372,48 @@ export const recipes: Record<SoundName, Recipe> = {
       thunk(s, sr, 0, 0.5, between(rng, 140, 180), 80);
       addNoise(s, sr, { duration: 0.02, decay: 0.004, gain: 0.3, highpass: 4000, rng });
       return finish(s, sr, { peak: 0.6 });
+    },
+  },
+  // Off thick metal (5.8 part D): a hard clank with a ring that dies away, a little out of tune with itself.
+  'impact-metal': {
+    group: 'impact',
+    variants: 3,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 0.4);
+      addNoise(s, sr, { duration: 0.02, decay: 0.005, gain: 0.9, highpass: 2500, attack: 0.0002, rng });
+      thunk(s, sr, 0, 0.35, between(rng, 260, 320), 160);
+      const pitch = between(rng, 1050, 1500);
+      for (const [times, gain, decay] of [[1, 0.4, 0.09], [1.51, 0.28, 0.07], [2.76, 0.2, 0.045]]) addTone(s, sr, { duration: 0.38, freq: pitch * times, decay, gain });
+      return finish(s, sr, { peak: 0.6, drive: 1.2 });
+    },
+  },
+  // In a tile (5.8 part D): a short dry crack, then small chips landing.
+  'impact-tile': {
+    group: 'impact',
+    variants: 3,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 0.35);
+      addNoise(s, sr, { duration: 0.04, decay: 0.009, gain: 1.0, highpass: 1500, attack: 0.0002, rng });
+      thunk(s, sr, 0, 0.35, between(rng, 420, 520), 240);
+      for (let i = 0; i < 5; i++) {
+        const start = 0.07 + rng() * 0.2;
+        addNoise(s, sr, { start, duration: 0.012, decay: 0.003, gain: 0.12 + rng() * 0.15, highpass: 3500, rng });
+        addTone(s, sr, { start, duration: 0.04, freq: between(rng, 2600, 4200), decay: 0.008, gain: 0.1 });
+      }
+      return finish(s, sr, { peak: 0.6 });
+    },
+  },
+  // Through a thin painted case or cabinet (5.8 part D): a hollow knock, with no ring to speak of.
+  'impact-equipment': {
+    group: 'impact',
+    variants: 3,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 0.22);
+      addNoise(s, sr, { duration: 0.03, decay: 0.007, gain: 0.7, highpass: 900, lowpass: 5000, attack: 0.0002, rng });
+      const pitch = between(rng, 300, 380);
+      thunk(s, sr, 0, 0.7, pitch, pitch * 0.75);
+      addTone(s, sr, { duration: 0.12, freq: pitch * 2.3, decay: 0.022, gain: 0.3 });
+      return finish(s, sr, { peak: 0.6, drive: 1.2 });
     },
   },
   // Glass (5.4): a bullet going through a whole pane makes a short, bright crack; a pane shattering is a sharp burst with a

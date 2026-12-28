@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BoxGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Scene, Vector3 } from 'three';
 import { BulletMarks, type MarkAnchor } from '../src/fx/bulletMarks';
 import { EventBus } from '../src/core/events';
+import { BulletStrikes } from '../src/weapons/bulletStrikes';
 import type { WeaponEvents } from '../src/weapons/events';
 import { PropsView } from '../src/props/propsView';
 import type { PropSystem } from '../src/props/props';
@@ -11,11 +12,11 @@ describe('bullet holes on props (5.5g follow-up 2)', () => {
     const scene = new Scene();
     const events = new EventBus<WeaponEvents>();
     const marks = new BulletMarks(scene, events);
-    marks.stickTo((_muzzle, _end, point, normal) => {
+    new BulletStrikes(events, [], []).propSurface = (_muzzle, _end, point, normal) => {
       point.set(0, 1, 0.2); // the prop's drawn surface, in front of where the bullet stopped
       normal.set(0, 0, 1);
       return surface;
-    });
+    };
     events.emit('shot:landed', { muzzle: new Vector3(0, 1, 5), end: new Vector3(0, 1, 0.5), hit: true, normal: new Vector3(0, 0, 1), shooter: 'player' });
     const shown = scene.children.filter((c): c is Mesh => c instanceof Mesh && c.visible);
     return { marks, shown };

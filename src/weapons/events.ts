@@ -1,10 +1,12 @@
 import type { Vector3 } from 'three';
 import type { FixtureKind } from '../config/fixtures';
+import type { Struck } from '../config/impacts';
 import type { LeakKind } from '../config/leaks';
 import type { Role } from '../config/roles';
 import type { EnemyGun } from '../config/enemyGuns';
 import type { HitZone } from '../enemies/dummy';
 import type { Surface } from '../data/greyboxRoom';
+import type { MarkAnchor } from '../fx/bulletMarks';
 import type { PropBody } from '../props/propBody';
 import type { DamageSource } from '../player/playerHealth';
 import type { GlassPane } from '../level/glass';
@@ -82,6 +84,11 @@ export type WeaponEvents = {
   /** A different weapon was taken out. */
   'weapon:switched': { weapon: WeaponId };
   'shot:landed': ShotLanded;
+  /**
+   * What a bullet that hit something hit (5.8 part D): the surface and its colour, for what flies off, the mark and the sound.
+   * `on`: the loose prop it hit, 'gap' for the air inside a prop's box, null for the level. The vectors are reused.
+   */
+  'bullet:struck': { surface: Struck; colour: string; position: Vector3; normal: Vector3; on: MarkAnchor | 'gap' | null };
   /** An enemy fired a round from its muzzle at `position` (a reused vector), from `gun`. For its gunshot sound. */
   'enemy:fired': { position: Vector3; gun: EnemyGun };
   /**

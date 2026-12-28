@@ -3,11 +3,12 @@ import { fixtureConfig as config } from '../config/fixtures';
 import type { EventBus } from '../core/events';
 import type { WeaponEvents } from '../weapons/events';
 import { nextBuffer } from './spareBuffers';
-import { SparkPool } from './sparkPool';
+import { SparkPool, type SparkLook } from './sparkPool';
 
 const liftM = 0.006; // off the rack's face, under the bullet marks (1 cm), so neither flickers
 const forward = new THREE.Vector3(0, 0, 1);
 const down = new THREE.Vector3(0, -1, 0);
+const look: SparkLook = { count: config.sparksPerBurst, colour: new THREE.Color(config.sparkColour).multiplyScalar(config.sparkBrightness), speedMps: config.sparkSpeedMps, lifeSec: config.sparkLifeSec, sizeM: config.sparkSizeM };
 /** From a strip light's cable's top to the light's far end: what sparked there no longer hangs there once a cable snaps. */
 const lightReachM = 2;
 
@@ -37,7 +38,7 @@ export class ElectricFx {
     /** A random number from 0 to 1; tests pass a fixed one. */
     private readonly random: () => number = Math.random,
   ) {
-    this.sparks = new SparkPool(scene, config.sparkBursts, config.sparksPerBurst, new THREE.Color(config.sparkColour).multiplyScalar(config.sparkBrightness), () => ({ speedMps: config.sparkSpeedMps, lifeSec: config.sparkLifeSec, sizeM: config.sparkSizeM }));
+    this.sparks = new SparkPool(scene, config.sparkBursts, config.sparksPerBurst);
     const material = new THREE.MeshBasicMaterial({ color: 0x0a0a0b, map: burnPicture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     this.burns = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), material, config.burns);
     this.burns.frustumCulled = false; // the patches come anywhere in the room
@@ -60,7 +61,7 @@ export class ElectricFx {
       const place = this.sparking[i];
       place.nextSec -= dtSec;
       if (place.nextSec > 0) continue;
-      this.sparks.spawn(place.position, place.normal);
+      this.sparks.spawn(place.position, place.normal, look);
       this.events.emit('electrics:sparked', { position: place.position });
       place.nextSec = this.wait();
       if (--place.left <= 0) this.sparking.splice(i, 1);
@@ -76,7 +77,7 @@ export class ElectricFx {
   }
 
   private start(position: THREE.Vector3, normal: THREE.Vector3): void {
-    this.sparks.spawn(position, normal);
+    this.sparks.spawn(position, normal, look);
     if (this.sparking.length >= config.maxSparking) this.sparking.shift();
     this.sparking.push({ position: position.clone(), normal: normal.clone(), left: 1 + Math.floor(this.random() * config.afterSparks), nextSec: this.wait() });
   }
