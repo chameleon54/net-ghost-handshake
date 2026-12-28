@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { gasConfig } from '../config/gas';
 import { lightingConfig } from '../config/lighting';
+import { weaponFeel } from '../config/weaponFeel';
 import type { EventBus } from '../core/events';
 import type { Fire } from '../life/gas';
 import type { WeaponEvents } from '../weapons/events';
@@ -24,7 +25,8 @@ export class MuzzleLight {
 
   constructor(scene: THREE.Scene, events: EventBus<WeaponEvents>, camera: THREE.Camera) {
     scene.add(this.light);
-    events.on('weapon:fired', () => {
+    events.on('weapon:fired', ({ weapon }) => {
+      if (weapon === 'pistol' && weaponFeel.firing === 'new') return; // its suppressor swallows the flash
       // a little in front of Rook's eyes, where his gun's muzzle is
       this.flash(this.ahead.copy(camera.position).addScaledVector(camera.getWorldDirection(this.facing), config.aheadM));
     });

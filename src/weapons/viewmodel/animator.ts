@@ -2,13 +2,17 @@ import { aimFelt, checkCues, drawCues, healCues, hideCues, ledgeCues, pickUpFelt
 import { breakOffSec, checkBreakOffSec, checkLengthsSec, gunJolts, handlingClips, knifeClips, knifeCatchJolt, knifeHitJolt, pistolPullTurn, reloadClips, rifleJamClip, shortClips } from '../../config/hands';
 import { healAction, healJabSec, jabJolt, ledgeHand, ledgeJolt, ledgeWeapon, pinJolt, pinPulledSec, throwAction } from '../../config/leftHand';
 import { viewmodelConfig as config } from '../../config/viewmodel';
+import { emptyClickJolt, weaponFeel } from '../../config/weaponFeel';
 import { inspectLengthSec } from '../checkTiming';
+import type { BodyMotion } from '../../player/player';
 import type { GunId, WeaponId } from '../events';
 import { Head } from './head';
+import { Kick } from './kick';
 import type { LedgeInView } from './leftHand';
 import { MovementClips } from './movementClips';
 import { Spring } from './spring';
 import { type HeadTurn, type Jolt, Turn } from './turn';
+import { Weight } from './weight';
 import {
   type JamTap,
   clamp01,
@@ -116,6 +120,8 @@ export interface AnimatorInput {
   /** Walking speed for the bob: 0 when still, in the air, sliding or climbing. */
   speedMps?: number;
   crouching?: boolean;
+  /** How his body moves: the weapon trails behind it. */
+  body?: Readonly<BodyMotion>;
   /** How far the view turned this frame, left and up are positive. For the turning sway. */
   lookYawRad?: number;
   lookPitchRad?: number;
@@ -127,6 +133,7 @@ const previewRackShare = 0.2; // how much of an "empty reload" preview is the ra
 const inspectBusyAim = 0.05; // aiming even a little cancels an inspect
 const bobSmoothingPerSec = 10; // how fast the bob fades in and out when starting or stopping
 const notStarted = Infinity;
+const standing: Readonly<BodyMotion> = { rightMps: 0, forwardMps: 0, fallMps: 0, sliding: false, leanShare: 0 };
 const atRest: Readonly<Transform> = { x: 0, y: 0, z: 0, pitchRad: 0, yawRad: 0, rollRad: 0 };
 const aimTakesOver = 0.3; // by this share of the way to the eye the aim clip shows in full (it starts from the standing hold, not the crouched one)
 
@@ -148,6 +155,12 @@ export class ViewmodelAnimator {
   /** Breathing, walking and running with a gun. */
   readonly movement = new MovementClips();
 
+  /** A shot, as it is now, and as it was before (`weaponFeel`): both always run, so the switch works at any moment. */
+  private readonly kick: Kick;
+  /** What his own movement does to the weapon. */
+  private readonly weight = new Weight();
+  private readonly moved: Transform = { ...atRest };
+  private readonly shot: Transform = { ...atRest };
   private readonly kickBack = new Spring(config.kickFrequencyHz, config.kickDampingRatio);
   private readonly kickUp = new Spring(config.kickFrequencyHz, config.kickDampingRatio);
   private readonly swayYaw = new Spring(config.swayFrequencyHz, config.swayDampingRatio);
@@ -167,14 +180,31 @@ export class ViewmodelAnimator {
   /** The player's view goes along with all of it, a little. */
   private readonly head = new Head();
   private aimWas = 0;
+  private aimBlend = 0;
   private sprintBlend = 0;
   private bobPhase = 0;
   private bobAmount = 0;
   private weapon: WeaponId = 'rifle';
   private preview: { kind: PreviewKind; timeSec: number; durationSec: number } | null = null;
 
+  /** `random` decides how each shot differs: numbers from 0 to 1. */
+  constructor(random: () => number = Math.random) {
+    this.kick = new Kick(random);
+  }
+
+  /** He came down on his feet at `speedMps`. */
+  landed(speedMps: number): void {
+    this.weight.landed(speedMps);
+  }
+
+  /** The trigger was pulled and nothing left the gun. */
+  clicked(): void {
+    if (weaponFeel.firing === 'new') this.turn.jolt(emptyClickJolt);
+  }
+
   /** A round left a gun: kick it back and cycle the slide or bolt. */
   fired(weapon: GunId): void {
+    this.kick.fired(weapon, this.aimBlend);
     this.kickBack.impulse(weapon === 'rifle' ? config.rifleKickBackM : config.pistolKickBackM);
     this.kickUp.impulse(weapon === 'rifle' ? config.rifleKickUpRad : config.pistolKickUpRad);
     this.pose.lastFireSec = this.pose.fireSec;
@@ -248,6 +278,7 @@ export class ViewmodelAnimator {
   update(dtSec: number, input: AnimatorInput): void {
     if (input.weapon !== this.weapon) this.resetMotion();
     this.weapon = input.weapon;
+    this.aimBlend = input.aimBlend ?? 0;
     // Slow motion slows the motion we drive ourselves (kicks, previews, inspect); the real timers cannot be slowed.
     const motionDtSec = dtSec * config.slowMotionScale;
     const isKnife = input.weapon === 'knife';
@@ -299,16 +330,23 @@ export class ViewmodelAnimator {
     // Base pose: kick, sprint.
     pose.x = sprint * config.gunSprintOffsetXM;
     pose.y = sprint * config.gunSprintOffsetYM;
-    pose.z = this.kickBack.value + sprint * config.gunSprintOffsetZM;
-    pose.pitchRad = this.kickUp.value + sprint * config.gunSprintPitchRad;
+    const before = weaponFeel.firing === 'before';
+    pose.z = (before ? this.kickBack.value : 0) + sprint * config.gunSprintOffsetZM;
+    pose.pitchRad = (before ? this.kickUp.value : 0) + sprint * config.gunSprintPitchRad;
     pose.yawRad = sprint * config.gunSprintYawRad;
     pose.rollRad = sprint * config.gunSprintRollRad;
+    this.shot.y = this.shot.z = this.shot.pitchRad = this.shot.yawRad = this.shot.rollRad = 0;
+    this.kick.update(motionDtSec, this.aimBlend, this.shot);
+    if (!before) for (const part of ['y', 'z', 'pitchRad', 'yawRad', 'rollRad'] as const) pose[part] += this.shot[part];
     const breakOff = dtSec / breakOffSec;
     if (gun) this.handleGun(gun, pose, input, drawProgress, hideProgress, breakOff);
     if (reloadProgress !== null || checkProgress !== null || leftHand) this.jamTap = null;
     this.followReloadClip(pose, gun, input, reloadProgress, rackShare, checkProgress, dtSec);
 
     this.addBobAndSway(dtSec, input, pose);
+    Object.assign(this.moved, atRest);
+    this.weight.update(motionDtSec, input.body ?? standing, this.aimBlend, this.moved);
+    if (weaponFeel.movement === 'new') for (const part of ['x', 'y', 'z', 'pitchRad', 'yawRad', 'rollRad'] as const) pose[part] += this.moved[part];
     this.movement.update(dtSec, input);
     pose.fireSec = this.sinceShotSec + shortClips.fireFromSec;
     pose.lastShare = 1 - smooth(clamp01(this.sinceShotSec / shortClips.fireBlendSec));
@@ -512,6 +550,7 @@ export class ViewmodelAnimator {
 
   /** Switching weapon starts from rest: no leftover kick from the other one. */
   private resetMotion(): void {
+    this.kick.reset();
     this.kickBack.reset();
     this.kickUp.reset();
     this.swayYaw.reset();

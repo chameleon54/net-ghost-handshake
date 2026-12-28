@@ -19,6 +19,7 @@ import { knifeConfigDefaults } from '../src/config/knife';
 import { pistolConfigDefaults } from '../src/config/pistol';
 import { rifleConfigDefaults } from '../src/config/rifle';
 import { viewmodelConfigDefaults } from '../src/config/viewmodel';
+import { weaponFeelConfigDefaults } from '../src/config/weaponFeel';
 import {
   changedValues,
   inputFolder,
@@ -48,6 +49,7 @@ import {
   rifleFolders,
   rifleKeysNotOnPanel,
   viewmodelFolders,
+  weaponFeelFolders,
   viewmodelKeysNotOnPanel,
   resetToDefaults,
   toCodeSnippet,
@@ -104,6 +106,17 @@ describe('the weapon animation tuning panel', () => {
     }
     const onPanel = new Set<string>([...sliders.map((s) => s.key), ...viewmodelKeysNotOnPanel]);
     for (const key of Object.keys(viewmodelConfigDefaults)) expect(onPanel.has(key), `${key} is not on the panel`).toBe(true);
+  });
+});
+
+describe('the weapon feel panels', () => {
+  it('lists every value, with a sensible range around its default', () => {
+    const sliders = weaponFeelFolders.flatMap((folder) => folder.sliders);
+    for (const s of sliders) {
+      expect(weaponFeelConfigDefaults[s.key], s.key).toBeGreaterThanOrEqual(s.min);
+      expect(weaponFeelConfigDefaults[s.key], s.key).toBeLessThanOrEqual(s.max);
+    }
+    expect(sliders.map((s) => s.key).sort()).toEqual(Object.keys(weaponFeelConfigDefaults).sort());
   });
 });
 

@@ -20,6 +20,15 @@ function eyeHeightFor(stance: Stance): number {
   return stance === 'standing' ? playerConfig.eyeHeightM : stance === 'crouching' ? playerConfig.crouchEyeHeightM : playerConfig.slideEyeHeightM;
 }
 
+/** How Rook's body moves, as he sees it: sideways and ahead along his view, down through the air, and how far he leans (-1 left, 1 right). */
+export interface BodyMotion {
+  rightMps: number;
+  forwardMps: number;
+  fallMps: number;
+  sliding: boolean;
+  leanShare: number;
+}
+
 // The player: position, walking, stance, climbing, looking and the camera. Movement runs on the fixed update;
 // looking runs every screen frame so turning feels immediate.
 export class Player {
@@ -87,6 +96,18 @@ export class Player {
   /** Real horizontal speed after walls, for the debug readouts. */
   get speedMps(): number {
     return Math.hypot(this.velocity.x, this.velocity.z);
+  }
+
+  /** How his body moves as he sees it, for the weapon in his hands. */
+  motion(out: BodyMotion): BodyMotion {
+    const sin = Math.sin(this.yawRad);
+    const cos = Math.cos(this.yawRad);
+    out.rightMps = this.velocity.x * cos - this.velocity.z * sin;
+    out.forwardMps = -this.velocity.x * sin - this.velocity.z * cos;
+    out.fallMps = this.grounded ? 0 : Math.max(-this.velocityYMps, 0);
+    out.sliding = this.stance.stance === 'sliding';
+    out.leanShare = this.leanOffsetM / playerConfig.leanDistanceM;
+    return out;
   }
 
   /** Height of the capsule in the current stance, for the debug capsule. */

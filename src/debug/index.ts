@@ -54,9 +54,10 @@ import type { GrenadeThrower } from '../weapons/grenade/thrower';
 import { soundNames } from '../audio/recipes';
 import { audioConfig, audioConfigDefaults } from '../config/audio';
 import { viewmodelConfig, viewmodelConfigDefaults } from '../config/viewmodel';
+import { weaponFeel, weaponFeelConfig, weaponFeelConfigDefaults } from '../config/weaponFeel';
 import { FreeCamera } from './freeCamera';
 import { movementConfig, movementConfigDefaults } from '../config/movement';
-import { movementFolder, healthFxFolders, healthFolder, audioFolder, casingFolder, grenadeFolder, noiseFolder, changedValues, dummyFolder, viewmodelFolders, inputFolder, knifeFolder, pistolFolders, playerFolders, resetToDefaults, rifleFolders, standInFolder, coverFolder, exposureFolder, squadFolder, roleSliders, tierSliders, enemyGunSliders, enemyGrenadeFolder, pickupFolder, enemySoundFolder, toCodeSnippet } from './tuning';
+import { movementFolder, healthFxFolders, healthFolder, audioFolder, casingFolder, grenadeFolder, noiseFolder, changedValues, dummyFolder, viewmodelFolders, weaponFeelFolders, inputFolder, knifeFolder, pistolFolders, playerFolders, resetToDefaults, rifleFolders, standInFolder, coverFolder, exposureFolder, squadFolder, roleSliders, tierSliders, enemyGunSliders, enemyGrenadeFolder, pickupFolder, enemySoundFolder, toCodeSnippet } from './tuning';
 
 // Developer tools: the tuning panel and the free camera. Loaded only by the dev server (see src/main.ts),
 // so none of this, including lil-gui, is in the game players get.
@@ -194,6 +195,8 @@ export function installDebugTools({ scene, input, player, viewmodel, weapons, au
   const readoutBox = new ReadoutBox();
   gui.add(readoutBox, 'shown').name('Show readouts (top left)');
   gui.add(perfState, 'on').name('Show performance (4.13b)');
+  gui.add(weaponFeel, 'firing', ['new', 'before']).name('Firing feel (decision 345)');
+  gui.add(weaponFeel, 'movement', ['new', 'before']).name('Movement feel (decision 346)');
   gui.add(smokeSetting, 'look', ['medium', 'high']).name('Smoke look (5.9)'); // until the settings screen, 7.3
   gui.add({ mark: () => log.mark() }, 'mark').name(`Debug log: add a mark (${markKey})`);
   gui.add(log, 'printToConsole').name('Debug log: also print in the console (F12)');
@@ -211,6 +214,7 @@ export function installDebugTools({ scene, input, player, viewmodel, weapons, au
       resetToDefaults(pistolConfig, pistolConfigDefaults);
       resetToDefaults(knifeConfig, knifeConfigDefaults);
       resetToDefaults(viewmodelConfig, viewmodelConfigDefaults);
+      resetToDefaults(weaponFeelConfig, weaponFeelConfigDefaults);
       resetToDefaults(casingConfig, casingConfigDefaults);
       resetToDefaults(audioConfig, audioConfigDefaults);
       resetToDefaults(grenadeConfig, grenadeConfigDefaults);
@@ -241,6 +245,7 @@ export function installDebugTools({ scene, input, player, viewmodel, weapons, au
           'src/config/pistol.ts': changedValues(pistolConfig, pistolConfigDefaults),
           'src/config/knife.ts': changedValues(knifeConfig, knifeConfigDefaults),
           'src/config/viewmodel.ts': changedValues(viewmodelConfig, viewmodelConfigDefaults),
+          'src/config/weaponFeel.ts': changedValues(weaponFeelConfig, weaponFeelConfigDefaults),
           'src/config/casing.ts': changedValues(casingConfig, casingConfigDefaults),
           'src/config/audio.ts': changedValues(audioConfig, audioConfigDefaults),
           'src/config/grenade.ts': changedValues(grenadeConfig, grenadeConfigDefaults),
@@ -312,6 +317,11 @@ export function installDebugTools({ scene, input, player, viewmodel, weapons, au
   const casingPanel = animationFolder.addFolder(casingFolder.title);
   casingPanel.close();
   for (const s of casingFolder.sliders) casingPanel.add(casingConfig, s.key, s.min, s.max, s.step).name(s.label);
+  for (const folder of weaponFeelFolders) {
+    const f = animationFolder.addFolder(folder.title);
+    f.close();
+    for (const s of folder.sliders) f.add(weaponFeelConfig, s.key, s.min, s.max, s.step).name(s.label);
+  }
   for (const folder of viewmodelFolders) {
     const f = animationFolder.addFolder(folder.title);
     f.close();

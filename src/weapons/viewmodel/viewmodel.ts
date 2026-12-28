@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { aimUpDeg, breakOffSec, checkHeld, knifeClips, knifeGrip, knifeInspect, pistolHandArcM, pistolSlideGrip } from '../../config/hands';
 import { viewConfig } from '../../config/view';
 import { viewmodelConfig as config } from '../../config/viewmodel';
+import { weaponFeel } from '../../config/weaponFeel';
 import type { EventBus } from '../../core/events';
 import type { GunId, WeaponEvents, WeaponId } from '../events';
 import { ViewmodelAnimator, type AnimatorInput, type Pose, type PreviewKind } from './animator';
@@ -9,6 +10,7 @@ import { type Arms, handTurn } from './arms';
 import type { ClipPlayer } from './clips';
 import { LeftHand } from './leftHand';
 import type { LoopName } from './movementClips';
+import { MuzzleFlash } from './muzzleFlash';
 import { buildModels, type KnifeHands, type RealHands, type ViewFiles, type WeaponModel } from './models';
 import { segment, slashShare, smooth } from './timeline';
 import type { HeadTurn } from './turn';
@@ -58,6 +60,7 @@ export class Viewmodel {
   private readonly heldScale = new THREE.Vector3();
   private readonly animator = new ViewmodelAnimator();
   private readonly leftHand: LeftHand;
+  private readonly flash: MuzzleFlash;
 
   private wasInspecting = false;
   private readonly knifeRest = new THREE.Quaternion();
@@ -70,11 +73,18 @@ export class Viewmodel {
     const sun = new THREE.DirectionalLight(0xffffff, lightStrength.sun);
     sun.position.set(sunPositionM.x, sunPositionM.y, sunPositionM.z);
     this.scene.add(sun);
+    this.flash = new MuzzleFlash(this.scene);
     for (const model of Object.values(this.models)) {
       model.root.visible = false;
       this.scene.add(model.root);
     }
-    events.on('weapon:fired', ({ weapon }) => this.animator.fired(weapon));
+    events.on('weapon:fired', ({ weapon }) => {
+      this.animator.fired(weapon);
+      if (weaponFeel.firing === 'new') this.flash.fired(weapon);
+    });
+    events.on('player:landed', ({ speedMps }) => this.animator.landed(speedMps));
+    events.on('weapon:empty-click', () => this.animator.clicked());
+    events.on('weapon:jam-click', () => this.animator.clicked());
     events.on('weapon:swing', ({ slash }) => this.animator.swung(slash));
     events.on('target:hit', ({ weapon }) => weapon === 'knife' && this.animator.knifeHit());
     events.on('weapon:rack', ({ tap, taps, reachSec }) => this.animator.racked(reachSec, tap === taps));
@@ -185,6 +195,7 @@ export class Viewmodel {
       model.muzzle.getWorldPosition(this.muzzles[input.weapon]);
       model.ejection.getWorldPosition(this.ejectionPorts[input.weapon]);
     }
+    this.flash.update(dtSec, this.muzzles, aimBlend, input.weapon);
   }
 
   /** Throwing a grenade, using a heal or holding a ledge, the left hand leaves the weapon (7c.6). */

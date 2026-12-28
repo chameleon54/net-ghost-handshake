@@ -22,6 +22,7 @@ import type { EnemyGrenadeConfig } from '../config/enemyGrenades';
 import type { EnemySoundConfig } from '../config/enemySounds';
 import type { PickupConfig } from '../config/pickups';
 import type { ViewmodelConfig } from '../config/viewmodel';
+import type { WeaponFeelConfig } from '../config/weaponFeel';
 
 // What the tuning panel offers, and the pure helpers behind its buttons. No DOM here, so it can be tested.
 
@@ -452,6 +453,71 @@ export const audioFolder: Folder<AudioKey> = {
     { key: 'casingClinkMinGapSec', label: 'Casing clinks at most every (s)', min: 0, max: 0.5, step: 0.01 },
   ],
 };
+
+/** How the weapon feels (decisions 345 and 346); each folder counts only while its switch at the top of the panel says 'new'. */
+export const weaponFeelFolders: Folder<keyof WeaponFeelConfig>[] = [{
+  title: 'New firing feel',
+  sliders: [
+    { key: 'riflePushM', label: 'Rifle: pushed back (m)', min: 0, max: 0.1, step: 0.002 },
+    { key: 'rifleRiseRad', label: 'Rifle: muzzle up, per shot (rad)', min: 0, max: 0.2, step: 0.002 },
+    { key: 'rifleSideRad', label: 'Rifle: to a side, at most (rad)', min: 0, max: 0.1, step: 0.002 },
+    { key: 'rifleRollRad', label: 'Rifle: rolls, at most (rad)', min: 0, max: 0.2, step: 0.005 },
+    { key: 'rifleLeanShare', label: 'Rifle: favours the left (1 = always)', min: 0, max: 1, step: 0.05 },
+    { key: 'rifleLiftM', label: 'Rifle: hands go up, per shot (m)', min: 0, max: 0.05, step: 0.001 },
+    { key: 'rifleBuildUp', label: 'Rifle: a spray lifts it (shots)', min: 1, max: 5, step: 0.1 },
+    { key: 'rifleIntoShoulderM', label: 'Rifle: into the shoulder, per shot (m)', min: 0, max: 0.03, step: 0.001 },
+    { key: 'rifleSettleHz', label: 'Rifle: comes down (Hz, higher = faster)', min: 0.5, max: 8, step: 0.1 },
+    { key: 'pistolPushM', label: 'Pistol: pushed back (m)', min: 0, max: 0.15, step: 0.002 },
+    { key: 'pistolRiseRad', label: 'Pistol: muzzle up, per shot (rad)', min: 0, max: 0.6, step: 0.01 },
+    { key: 'pistolSideRad', label: 'Pistol: to a side, at most (rad)', min: 0, max: 0.2, step: 0.005 },
+    { key: 'pistolRollRad', label: 'Pistol: rolls, at most (rad)', min: 0, max: 0.4, step: 0.01 },
+    { key: 'pistolLeanShare', label: 'Pistol: favours the left (1 = always)', min: 0, max: 1, step: 0.05 },
+    { key: 'pistolLiftM', label: 'Pistol: hands go up, per shot (m)', min: 0, max: 0.05, step: 0.001 },
+    { key: 'pistolBuildUp', label: 'Pistol: quick shots lift it (shots)', min: 1, max: 5, step: 0.1 },
+    { key: 'pistolIntoShoulderM', label: 'Pistol: pushed in, per shot (m)', min: 0, max: 0.03, step: 0.001 },
+    { key: 'pistolSettleHz', label: 'Pistol: comes down (Hz, higher = faster)', min: 0.5, max: 8, step: 0.1 },
+    { key: 'aimedTurnShare', label: 'Aiming: turns this share of it', min: 0, max: 1, step: 0.05 },
+    { key: 'strengthVariesShare', label: 'Shots differ by up to (share)', min: 0, max: 0.6, step: 0.02 },
+    { key: 'pushFrequencyHz', label: 'Push: speed (Hz)', min: 2, max: 20, step: 0.5 },
+    { key: 'pushDampingRatio', label: 'Push: damping (1 = no overshoot)', min: 0.2, max: 1.2, step: 0.05 },
+    { key: 'riseFrequencyHz', label: 'Rise: speed (Hz)', min: 3, max: 25, step: 0.5 },
+    { key: 'riseDampingRatio', label: 'Rise: damping (1 = no overshoot)', min: 0.2, max: 1.2, step: 0.05 },
+    { key: 'settleDampingRatio', label: 'Coming down: damping (1 = no dip)', min: 0.3, max: 1.2, step: 0.05 },
+    { key: 'flashRadiusM', label: 'Flash: size (m)', min: 0, max: 0.2, step: 0.005 },
+    { key: 'flashAimedShare', label: 'Flash: size while aiming (share)', min: 0, max: 1, step: 0.05 },
+    { key: 'flashSec', label: 'Flash: lasts (s)', min: 0.01, max: 0.08, step: 0.005 },
+    { key: 'flashBrightness', label: 'Flash: brightness', min: 0, max: 8, step: 0.25 },
+    { key: 'flashLightCandela', label: 'Flash: light on gun and hands', min: 0, max: 3, step: 0.05 },
+    { key: 'flashLightSec', label: 'Flash: that light lasts (s)', min: 0.02, max: 0.3, step: 0.01 },
+    { key: 'puffSizeM', label: 'Pistol puff: spreads to (m)', min: 0.005, max: 0.2, step: 0.001 },
+    { key: 'puffSec', label: 'Pistol puff: lasts (s)', min: 0.1, max: 2, step: 0.05 },
+    { key: 'puffOpacity', label: 'Pistol puff: opacity', min: 0, max: 1, step: 0.02 },
+  ],
+}, {
+  title: 'New movement feel',
+  sliders: [
+    { key: 'weightFrequencyHz', label: 'Speed (Hz, lower = heavier)', min: 1, max: 8, step: 0.1 },
+    { key: 'weightDampingRatio', label: 'Damping (1 = no overshoot)', min: 0.2, max: 1.2, step: 0.05 },
+    { key: 'aimedWeightShare', label: 'Aiming: this share of it', min: 0, max: 1, step: 0.05 },
+    { key: 'strafeTrailM', label: 'Strafe: stays behind (m)', min: 0, max: 0.06, step: 0.002 },
+    { key: 'strafeYawRad', label: 'Strafe: muzzle stays behind (rad)', min: 0, max: 0.2, step: 0.005 },
+    { key: 'strafeRollRad', label: 'Strafe: tips over (rad)', min: 0, max: 0.3, step: 0.01 },
+    { key: 'forwardTrailM', label: 'Forward: comes nearer (m)', min: 0, max: 0.06, step: 0.002 },
+    { key: 'landFullMps', label: 'Fall and landing: full at (m/s)', min: 2, max: 20, step: 0.5 },
+    { key: 'fallLiftM', label: 'Fall: floats up (m)', min: 0, max: 0.1, step: 0.005 },
+    { key: 'fallPitchRad', label: 'Fall: muzzle up (rad)', min: 0, max: 0.3, step: 0.01 },
+    { key: 'landDipM', label: 'Landing: dips (m)', min: 0, max: 0.15, step: 0.005 },
+    { key: 'landPitchRad', label: 'Landing: muzzle down (rad)', min: 0, max: 0.4, step: 0.01 },
+    { key: 'slideXM', label: 'Slide: right (m)', min: -0.15, max: 0.15, step: 0.005 },
+    { key: 'slideYM', label: 'Slide: up (m)', min: -0.15, max: 0.15, step: 0.002 },
+    { key: 'slideZM', label: 'Slide: toward you (m)', min: -0.1, max: 0.15, step: 0.005 },
+    { key: 'slidePitchRad', label: 'Slide: muzzle up (rad)', min: -0.5, max: 0.5, step: 0.01 },
+    { key: 'slideYawRad', label: 'Slide: muzzle left (rad)', min: -0.5, max: 0.5, step: 0.01 },
+    { key: 'slideRollRad', label: 'Slide: tips left (rad)', min: -1, max: 1, step: 0.02 },
+    { key: 'leanSideM', label: 'Lean: goes along (m)', min: 0, max: 0.06, step: 0.002 },
+    { key: 'leanRollRad', label: 'Lean: tips over (rad)', min: 0, max: 0.4, step: 0.01 },
+  ],
+}];
 
 export const casingFolder: Folder<CasingKey> = {
   title: 'Casings',

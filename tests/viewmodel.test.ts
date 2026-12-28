@@ -103,6 +103,7 @@ describe('ViewmodelAnimator', () => {
     animator.fired('rifle');
     animator.update(dtSec, idle);
     expect(animator.pose.z).toBeGreaterThan(0.01);
+    run(animator, idle, 0.05); // the muzzle rises a moment after the push (decision 345)
     expect(animator.pose.pitchRad).toBeGreaterThan(0.02);
     run(animator, idle, 1.5);
     expect(Math.abs(animator.pose.z)).toBeLessThan(0.001);

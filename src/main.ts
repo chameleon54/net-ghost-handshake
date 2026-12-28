@@ -15,7 +15,7 @@ import { onFocusLost } from './platform/focus';
 import { attachInputListeners } from './platform/inputListeners';
 import { captureWhileHeld, createPointerLock } from './platform/pointerLock';
 import type { LedgeHold } from './player/mantle';
-import { Player } from './player/player';
+import { type BodyMotion, Player } from './player/player';
 import { fallDamage } from './player/fall';
 import { PlayerHealth } from './player/playerHealth';
 import { HealItems } from './player/healItems';
@@ -662,6 +662,7 @@ function canInspect(): boolean {
 
 const ledgeHold: LedgeHold = { at: { x: 0, y: 0, z: 0 }, forward: { x: 0, z: 0 }, kind: 'vault', sec: 0, leftSec: 0 };
 const ledgeSeen: LedgeInView = { at: new THREE.Vector3(), forward: new THREE.Vector3(), up: new THREE.Vector3(), kind: 'vault', sec: 0, leftSec: 0, letGo: false };
+const bodyMotion: BodyMotion = { rightMps: 0, forwardMps: 0, fallMps: 0, sliding: false, leanShare: 0 };
 const animatorInput: AnimatorInput = { weapon: 'rifle', drawProgress: 1, reloadProgress: null, sprinting: false };
 let lastFrameMs = performance.now();
 const maxFrameSec = 0.1; // a long pause must not make the weapon jump
@@ -1002,6 +1003,7 @@ const loop = new Loop(
     const walking = player.grounded && !player.mantle.active && player.stance.stance !== 'sliding';
     animatorInput.speedMps = walking ? player.speedMps : 0;
     animatorInput.crouching = player.stance.stance === 'crouching';
+    animatorInput.body = player.motion(bodyMotion);
     animatorInput.lookYawRad = lookYawRad;
     animatorInput.lookPitchRad = lookPitchRad;
     viewmodel.update(frameSec, animatorInput);
