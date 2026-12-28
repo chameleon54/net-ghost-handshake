@@ -89,6 +89,7 @@ export const shapeDefs: readonly { name: string; label: string }[] = [
   { name: 'emergency-light', label: 'red emergency light, wall (pulses, glows on the wall)' },
   // Equipment and services (5.5g follow-up, decision 304), built in src/life/equipment.ts.
   { name: 'gas-cylinder-store', label: 'gas cylinders in a steel cage (1.5 m cube)' },
+  { name: 'gas-bottle', label: 'gas bottle in a wall bracket (explodes, 1.4 m high)' },
   { name: 'coolant-tank', label: 'coolant tank in a steel cage (1.4 m by 2.4 m high)' },
   { name: 'cable-riser', label: 'cable riser, rig top to the ceiling (4.12 m)' },
   { name: 'cable-drop', label: 'cable riser, rack top to the ceiling (1.42 m)' },
@@ -146,6 +147,8 @@ export const architectureSizeM = {
 export const equipmentSizeM = {
   /** The gas cylinder store's box. */
   gasStoreM: 1.5,
+  /** A gas bottle's middle, from the wall behind it. */
+  bottleFromWallM: 0.17,
   /** The coolant tank's box: 1.4 m square, 2.4 m high. */
   tankWidthM: 1.4,
   tankHeightM: 2.4,

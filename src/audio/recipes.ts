@@ -1,3 +1,4 @@
+import { gasConfig } from '../config/gas';
 import { addNoise, addSweep, addTone, createRng, createSamples, finish, seedFromText, type Rng } from './synth';
 
 // Every sound the weapons make, as a recipe: layers of noise and tones added together and squashed. They are the built-in
@@ -62,6 +63,7 @@ export const soundNames = [
   'cable-snap',
   'light-crash',
   'leak-hiss',
+  'gas-burn',
 ] as const;
 
 export type SoundName = (typeof soundNames)[number];
@@ -458,6 +460,21 @@ export const recipes: Record<SoundName, Recipe> = {
       addNoise(s, sr, { duration: 0.25, decay: 0.07, gain: 1.0, highpass: 700, lowpass: 6000, attack: 0.001, rng });
       addNoise(s, sr, { duration: 3, decay: 0.95, gain: 0.7, highpass: 2200, lowpass: 9000, attack: 0.03, rng });
       return finish(s, sr, { peak: 0.6, drive: 1.2 });
+    },
+  },
+  // Burning gas (5.8 part C): it catches with a whoomp, then a roar and a whistle that climb for as long as it burns.
+  'gas-burn': {
+    group: 'impact',
+    variants: 1,
+    make: (sr, rng) => {
+      const sec = gasConfig.burnSec;
+      const s = createSamples(sr, sec);
+      const roar = createSamples(sr, sec);
+      addNoise(roar, sr, { duration: sec, decay: 100, gain: 0.9, highpass: 150, lowpass: 1800, attack: 0.05, rng });
+      addTone(roar, sr, { duration: sec, freq: 900, freqEnd: 2600, decay: 100, gain: 0.16, attack: 0.3 });
+      for (let i = 0; i < s.length; i++) s[i] = roar[i] * (0.3 + 0.7 * (i / s.length) ** 2);
+      thunk(s, sr, 0, 0.8, 140, 50);
+      return finish(s, sr, { peak: 0.8, drive: 1.3 });
     },
   },
   // Brass bouncing on a hard floor: a small, high ring.

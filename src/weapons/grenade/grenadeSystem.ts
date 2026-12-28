@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { audioConfig } from '../../config/audio';
 import { enemyGrenadeConfig } from '../../config/enemyGrenades';
+import type { BlastPower } from '../../config/gas';
 import { grenadeConfig } from '../../config/grenade';
 import type { EventBus } from '../../core/events';
 import type { Target } from '../../enemies/target';
 import { nextPositions } from '../../fx/spareBuffers';
+import type { TurnedBox } from '../../level/boxShape';
 import { createRayHit, type LevelCollision } from '../../level/collision';
 import type { WeaponEvents } from '../events';
 import { resolveBlast, type BlastTarget } from './blast';
@@ -175,12 +177,16 @@ export class GrenadeSystem implements GrenadeHooks {
   }
 
   onExplode(position: THREE.Vector3): void {
-    const byPlayer = !(this.current?.enemy ?? false);
-    this.events.emit('grenade:exploded', { position, radiusM: grenadeConfig.blastRadiusM });
-    resolveBlast(position, this.collision, this.targets, byPlayer); // an enemy's grenade hurts enemies too (decision 249)
+    this.explode(position, !(this.current?.enemy ?? false));
+  }
+
+  /** A blast: everything that reacts is told, and whoever it reaches is hurt. Gas goes off with it too, with its own `power` and from its box (5.8 part C). */
+  explode(position: THREE.Vector3, byPlayer: boolean, power: BlastPower = grenadeConfig, source?: TurnedBox): void {
+    this.events.emit('grenade:exploded', { position, radiusM: power.blastRadiusM, source, byPlayer });
+    resolveBlast(position, this.collision, this.targets, byPlayer, power, source); // an enemy's grenade hurts enemies too (decision 249)
 
     // The player: what he would take is published for the health system (3.1), and a close blast rings his ears.
-    for (const result of resolveBlast(position, this.collision, [this.player], byPlayer)) {
+    for (const result of resolveBlast(position, this.collision, [this.player], byPlayer, power, source)) {
       this.events.emit('player:blast', { damage: result.damage, distanceM: result.distanceM });
     }
     this.player.chest(this.chest);

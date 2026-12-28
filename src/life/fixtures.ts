@@ -7,7 +7,7 @@ import type { LevelBox, LevelDressing } from '../level/levelData';
 import { dressingMatrix } from '../level/modelFit';
 import type { LoadedModel } from '../level/models';
 import type { WeaponEvents } from '../weapons/events';
-import { isShielded } from '../weapons/grenade/blast';
+import { blastDistanceM, type Blast } from '../weapons/grenade/blast';
 
 /** A piece of decoration that can break: `index` is its place in the level's `dressing` list. */
 interface Fixture {
@@ -84,7 +84,7 @@ export class Fixtures {
     });
     this.electrics = boxes.filter(({ material, model }) => electricBoxes.includes(material ?? '') || electricBoxes.includes(model ?? ''));
     events.on('shot:landed', ({ muzzle, end, hit, normal, shooter }) => this.shot(muzzle, end, hit ? normal : null, shooter));
-    events.on('grenade:exploded', ({ position, radiusM }) => this.blast(position, radiusM));
+    events.on('grenade:exploded', (blast) => this.blast(blast));
   }
 
   /** Everything whole again (instant restart). */
@@ -143,14 +143,15 @@ export class Fixtures {
     this.events.emit('electrics:hit', { position: this.point, normal });
   }
 
-  private blast(position: Vector3, radiusM: number): void {
+  private blast(blast: Blast): void {
+    const { position } = blast;
     for (const fixture of this.fixtures) {
-      if (this.broken.has(fixture.index) || this.elsewhere.has(fixture.index) || fixture.centre.distanceTo(position) >= radiusM || isShielded(position, fixture.centre, this.collision)) continue;
+      if (this.broken.has(fixture.index) || this.elsewhere.has(fixture.index) || blastDistanceM(blast, fixture.centre, this.collision) === Infinity) continue;
       this.break(fixture, fixture.centre, this.normal.subVectors(position, fixture.centre).normalize(), 'blast');
     }
     for (const box of this.electrics) {
       if (!nearestOnSide(box, position, this.point, this.normal)) continue;
-      if (this.point.distanceTo(position) >= radiusM || isShielded(position, this.point, this.collision)) continue;
+      if (blastDistanceM(blast, this.point, this.collision) === Infinity) continue;
       if (!box.open) keepOnFace(box, this.point, this.normal);
       this.events.emit('electrics:hit', { position: this.point, normal: this.normal });
     }

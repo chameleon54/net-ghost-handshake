@@ -10,6 +10,7 @@ import type { DamageSource } from '../player/playerHealth';
 import type { GlassPane } from '../level/glass';
 import type { GlassPiece } from '../level/glassPieces';
 import type { Noise } from '../stealth/noise';
+import type { Blast } from './grenade/blast';
 import type { MagazineCheck } from './magazineFeel';
 
 export type GunId = 'rifle' | 'pistol';
@@ -129,7 +130,13 @@ export type WeaponEvents = {
   /** An enemy grenade's warning beep, from where it is (4.12). The position vector is reused. */
   'grenade:beep': { position: Vector3 };
   /** A grenade went off. Glass (phase 5) and enemies (4.12) will react to this; enemies hear it too. The position vector is reused. */
-  'grenade:exploded': { position: Vector3; radiusM: number };
+  'grenade:exploded': Blast;
+  /** A bullet hit the gas store or a gas bottle, the piece `id` of the level, 5.8 part C. */
+  'gas:hit': { id: string; position: Vector3; direction: Vector3; by: 'player' | 'enemy' };
+  /** It burns now, out of the hole at `position` along `direction` and from its top (reused vectors). It goes off in a moment. */
+  'gas:lit': { id: string; position: Vector3; direction: Vector3; top: Vector3 };
+  /** It went off (its blast is a `grenade:exploded`): what is left is a burnt shell. */
+  'gas:exploded': { id: string; position: Vector3 };
   /** A bullet knocked the `fallen` pieces out of a pane (5.6C), at `position`, flying along `direction` (reused vectors). The rest stands. */
   'glass:cracked': GlassHit;
   /** The last of a pane came down (5.4), shot out or by a blast: the `fallen` pieces were what still stood. */

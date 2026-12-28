@@ -1,4 +1,5 @@
 import { DoubleSide, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Vector3, type Intersection } from 'three';
+import { gasTanks } from '../config/gas';
 import { leakConfig as config, leakLooks, leakyModels, type LeakKind } from '../config/leaks';
 import type { EventBus } from '../core/events';
 import { distanceToBoxM } from '../level/boxShape';
@@ -8,7 +9,7 @@ import { dressingMatrix, modelMatrices } from '../level/modelFit';
 import type { LoadedModel } from '../level/models';
 import type { Prop, PropSystem } from '../props/props';
 import type { WeaponEvents } from '../weapons/events';
-import { isShielded } from '../weapons/grenade/blast';
+import { blastDistanceM, type Blast } from '../weapons/grenade/blast';
 import type { Clouds } from './clouds';
 
 /** A box or a piece of decoration that leaks where it is hit. */
@@ -18,8 +19,13 @@ interface Leaky {
   readonly meshes: readonly Mesh[];
   /** The solid box it stands in, if it is one. */
   readonly box: LevelBox | null;
-  /** Its place in the `dressing` list, or -1 for a box. */
+  /** Its name in the level, and its place in the `dressing` list, or -1 for a box. */
+  readonly id: string;
   readonly index: number;
+  /** It holds gas that burns: its hits are counted (src/life/gas.ts). */
+  readonly gas: boolean;
+  /** It exploded: nothing is left in it. */
+  spent: boolean;
   quietSec: number;
   refillSec: number;
 }
@@ -49,7 +55,7 @@ export class Leaks {
     private readonly collision: LevelCollision,
     private readonly clouds: Clouds,
   ) {
-    const add = (name: string | undefined, index: number, box: LevelBox | null, places: (model: LoadedModel) => Matrix4[]): void => {
+    const add = (id: string, name: string | undefined, index: number, box: LevelBox | null, places: (model: LoadedModel) => Matrix4[]): void => {
       const kind = leakyModels[name ?? ''];
       const model = models.get(name ?? '');
       if (!kind || !model) return;
@@ -60,12 +66,15 @@ export class Leaks {
           return mesh;
         }),
       );
-      this.pieces.push({ kind, meshes, box, index, quietSec: 0, refillSec: 0 });
+      this.pieces.push({ kind, meshes, box, id, index, gas: gasTanks[name ?? ''] !== undefined, spent: false, quietSec: 0, refillSec: 0 });
     };
-    dressing.forEach((item, index) => add(item.model, index, null, ({ bounds }) => [dressingMatrix(item, bounds)]));
-    for (const box of boxes) add(box.model, -1, box, ({ bounds }) => modelMatrices(box, bounds, box.modelYawDeg ?? 0, box.modelFit, box.modelOverM));
-    events.on('shot:landed', ({ muzzle, end }) => this.shot(muzzle, end));
-    events.on('grenade:exploded', ({ position, radiusM }) => this.blast(position, radiusM));
+    dressing.forEach((item, index) => add(item.id, item.model, index, null, ({ bounds }) => [dressingMatrix(item, bounds)]));
+    for (const box of boxes) add(box.id, box.model, -1, box, ({ bounds }) => modelMatrices(box, bounds, box.modelYawDeg ?? 0, box.modelFit, box.modelOverM));
+    events.on('shot:landed', ({ muzzle, end, shooter }) => this.shot(muzzle, end, shooter));
+    events.on('grenade:exploded', (blast) => this.blast(blast));
+    events.on('gas:exploded', ({ id }) => {
+      for (const piece of this.pieces) if (piece.id === id) piece.spent = true;
+    });
   }
 
   update(dtSec: number): void {
@@ -77,10 +86,13 @@ export class Leaks {
 
   /** Every piece full again (instant restart). */
   reset(): void {
-    for (const piece of this.pieces) piece.quietSec = piece.refillSec = 0;
+    for (const piece of this.pieces) {
+      piece.quietSec = piece.refillSec = 0;
+      piece.spent = false;
+    }
   }
 
-  private shot(muzzle: Vector3, end: Vector3): void {
+  private shot(muzzle: Vector3, end: Vector3, by: 'player' | 'enemy'): void {
     const lengthM = this.out.subVectors(muzzle, end).length();
     if (lengthM < 1e-6) return;
     this.out.divideScalar(lengthM); // out of the hole, back along the bullet's way
@@ -98,15 +110,19 @@ export class Leaks {
       this.ray.far = lengthM + (stoppedBy ? config.intoBoxM : 0);
       this.found.length = 0;
       this.ray.intersectObjects(piece.meshes as Mesh[], false, this.found);
-      if (this.found.length > 0) this.leak(piece, this.found[0].point, this.out);
+      if (this.found.length === 0) continue;
+      const { point } = this.found[0];
+      this.leak(piece, point, this.out);
+      if (piece.gas && !piece.spent) this.events.emit('gas:hit', { id: piece.id, position: point, direction: this.out, by }); // every hit counts, also those too soon for a jet
     }
   }
 
   /** A blast opens the few nearest pieces it can see. */
-  private blast(position: Vector3, radiusM: number): void {
+  private blast(blast: Blast): void {
+    const { position } = blast;
     const near = this.pieces
       .map((piece) => ({ piece, loose: this.looseProp(piece), at: this.nearest(piece, position) }))
-      .filter(({ at }) => at.distanceTo(position) < radiusM && !isShielded(position, at, this.collision))
+      .filter(({ piece, at }) => !piece.spent && blastDistanceM(blast, at, this.collision) < Infinity)
       .sort((a, b) => a.at.distanceTo(position) - b.at.distanceTo(position))
       .slice(0, config.blastLeaks);
     for (const { piece, loose, at } of near) this.leak(piece, at, this.out.subVectors(position, at).normalize(), loose);
@@ -132,7 +148,7 @@ export class Leaks {
     const { kind } = piece;
     const { cloud, refillSec } = leakLooks[kind];
     const full = piece.refillSec <= 0;
-    if (piece.quietSec > 0 || (!full && refillSec === Infinity)) return;
+    if (piece.spent || piece.quietSec > 0 || (!full && refillSec === Infinity)) return;
     piece.quietSec = config.againSec;
     this.events.emit('leak:started', { kind, position: at, direction, follow: loose?.body });
     if (!cloud || !full) return;

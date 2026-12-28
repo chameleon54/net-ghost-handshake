@@ -71,20 +71,27 @@ export function ceilingPools(dressing: readonly LevelDressing[]): LightPool[] {
 /** A mask the ceiling's light shines through. `stale`: a fitting went dark, was mended or swayed since it was drawn (5.8). */
 interface CeilingMask {
   texture: THREE.CanvasTexture;
+  /** Its copies, which take turns when it is redrawn: sending a new picture over the one in use makes the graphics chip wait (as in src/fx/spareBuffers.ts). */
+  readonly copies: readonly THREE.CanvasTexture[];
   flickersOn: boolean;
   stale: boolean;
 }
 
+const maskCopies = 4;
+
 function ceilingMask(pools: readonly LightPool[], flickersOn: boolean): CeilingMask {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = config.ceiling.maskPx;
-  canvas.getContext('2d', { willReadFrequently: true }); // kept in normal memory: it is sent to the graphics chip often while strips sway
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.minFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  drawMask(canvas, pools, flickersOn);
-  return { texture, flickersOn, stale: false };
+  const copies = Array.from({ length: maskCopies }, () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = config.ceiling.maskPx;
+    canvas.getContext('2d', { willReadFrequently: true }); // kept in normal memory: it is sent to the graphics chip often while strips sway
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+    texture.generateMipmaps = false;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    drawMask(canvas, pools, flickersOn);
+    return texture;
+  });
+  return { texture: copies[0], copies, flickersOn, stale: false };
 }
 
 /** Draws a mask, seen from above (x to the right, z down): dim everywhere, bright in the pools (a flickering strip's only if `flickersOn`). */
@@ -172,7 +179,7 @@ export class Lighting {
     this.scene.traverse((object) => {
       if ((object as THREE.Mesh).isMesh) object.receiveShadow = true;
     });
-    if (this.ceiling) for (const mask of [this.ceiling.lit, this.ceiling.dark]) renderer.initTexture(mask.texture); // no hitch at the first flicker
+    if (this.ceiling) for (const copy of [...this.ceiling.lit.copies, ...this.ceiling.dark.copies]) renderer.initTexture(copy); // no hitch at the first flicker
     this.redrawShadows();
     for (const strip of this.strips) strip.color.multiplyScalar(config.environmentStripBoost);
     const generator = new THREE.PMREMGenerator(renderer);
@@ -194,9 +201,13 @@ export class Lighting {
     const flickering = [...this.strips].find((strip) => strip.userData.blink === 'faulty'); // they all blink together
     const lit = !flickering || flickering.color.r > (flickering.userData.colour as THREE.Color).r / 2;
     const [shown, other] = lit ? [this.ceiling.lit, this.ceiling.dark] : [this.ceiling.dark, this.ceiling.lit];
-    this.ceiling.light.map = shown.texture;
     const stale = shown.stale ? shown : other.stale ? other : null; // one an update, the one in use first
-    if (!stale) return;
+    if (stale) this.redraw(stale);
+    this.ceiling.light.map = shown.texture;
+  }
+
+  private redraw(stale: CeilingMask): void {
+    stale.texture = stale.copies[(stale.copies.indexOf(stale.texture) + 1) % stale.copies.length];
     drawMask(stale.texture.image as HTMLCanvasElement, this.pools.filter(({ piece }) => !this.dark.has(piece)), stale.flickersOn);
     stale.texture.needsUpdate = true;
     stale.stale = false;

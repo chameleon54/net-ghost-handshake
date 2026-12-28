@@ -59,6 +59,7 @@ import { PropsView } from './props/propsView';
 import { Life } from './life/life';
 import { Clouds } from './life/clouds';
 import { Fixtures } from './life/fixtures';
+import { Gas } from './life/gas';
 import { HangingLights } from './life/hangingLights';
 import { Leaks } from './life/leaks';
 import { drawMarkings, LightPools } from './life/markings';
@@ -71,6 +72,7 @@ import { lightingConfig } from './config/lighting';
 import { loopConfig } from './config/loop';
 import { playerConfig } from './config/player';
 import { leakLooks } from './config/leaks';
+import { BurntGas } from './fx/burntGas';
 import { ElectricFx } from './fx/electricFx';
 import { LeakFx } from './fx/leakFx';
 import { ImpactSparks } from './fx/impactSparks';
@@ -136,7 +138,8 @@ const levelModels = await loadLevelModels(levelData.boxes, levelData.dressing);
 const level = buildGreybox(levelData.boxes, levelFloor, new Set(modelledBoxes(levelData.boxes, levelModels)), texturedMaterial, openShapes(levelData.boxes, levelModels));
 const dressingDrawing = drawDressing(levelData.dressing, levelModels);
 const markingMeshes = drawMarkings(levelData.markings);
-const levelModelMeshes = [...drawBoxModels(levelData.boxes, levelModels), ...dressingDrawing.meshes, ...markingMeshes];
+const boxModelMeshes = drawBoxModels(levelData.boxes, levelModels);
+const levelModelMeshes = [...boxModelMeshes, ...dressingDrawing.meshes, ...markingMeshes];
 if (levelModelMeshes.length > 0) level.group.add(...levelModelMeshes);
 level.boxMeshes.push(...levelModelMeshes); // hidden with the grey boxes while the editor draws its own copy
 scene.add(level.group);
@@ -218,7 +221,7 @@ const standIns = levelData.spawns.map(spotRad).map((spawn) => {
     coverPoints,
     quarry,
     (amount, from) => playerHealth.damage(amount, 'enemy', from),
-    () => grenades.livePositions(), // the grenade system is made further down
+    () => [...grenades.livePositions(), ...gas.burning()], // both are made further down; burning gas is run from like a grenade (5.8)
     Math.random,
     squad,
     (from, velocity) => grenades.throwEnemyGrenade(from, velocity), // enemy grenades (4.12)
@@ -450,6 +453,9 @@ weaponEvents.on('fixture:lit', ({ index, lit }) => {
 // Pipes, tanks and extinguishers leak where they are hit (5.8 part B), and make the clouds.
 const leaks = new Leaks(weaponEvents, levelData.dressing, levelData.boxes, levelModels, level.collision, clouds);
 const leakFx = new LeakFx(scene, weaponEvents, level.collision);
+// Gas burns and explodes (5.8 part C); what is left is a burnt shell.
+const gas = new Gas(weaponEvents, levelData.dressing, levelData.boxes, levelModels, level.collision, (position, byPlayer, power, source) => grenades.explode(position, byPlayer, power, source));
+const burntGas = new BurntGas(weaponEvents, levelData.boxes, boxModelMeshes, levelData.dressing, dressingDrawing);
 const barrelSmoke = new BarrelSmoke(scene, camera, viewmodel.muzzles.rifle);
 // Sound: the audio system starts from the Play click (browser rule); the weapon sounds listen to the weapon events.
 const audio = new AudioSystem(scene, camera);
@@ -530,6 +536,7 @@ weaponEvents.on('player:damaged', ({ amount }) => healthFeel.hit(amount));
 // The finished picture (5.6): the world, the weapon over it, glow and the filmic finish. Muzzle flashes light the room.
 const picture = new Picture(renderer, scene, camera, viewmodel.scene, viewmodel.camera, clouds);
 const muzzleLight = new MuzzleLight(scene, weaponEvents, camera);
+muzzleLight.fire = () => gas.fire;
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -599,6 +606,8 @@ function restart(): void {
   fixtures.reset();
   electricFx.clear();
   leaks.reset();
+  gas.reset();
+  burntGas.reset();
   clouds.clear();
   leakFx.clear();
   exposure.reset();
@@ -780,6 +789,7 @@ const loop = new Loop(
     weaponSounds.update(stepSec);
     audio.update(stepSec);
     grenades.update(stepSec);
+    gas.update(stepSec);
     explosions.update(stepSec);
     cameraShake.update(stepSec);
     barrelSmoke.update(stepSec, weapons.rifleHeat, weapons.current === 'rifle');

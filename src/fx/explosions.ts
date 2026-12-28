@@ -21,6 +21,8 @@ const forward = new THREE.Vector3(0, 0, 1);
 interface Blast {
   flash: THREE.Mesh;
   smoke: THREE.Mesh;
+  /** The reach of this blast: a gas bottle's is smaller (5.8 part C). */
+  radiusM: number;
   ageSec: number;
   active: boolean;
 }
@@ -35,7 +37,6 @@ export class Explosions {
   private readonly hit = createRayHit();
   private readonly down = new THREE.Vector3(0, -1, 0);
   private readonly from = new THREE.Vector3();
-  private radiusM = 1;
 
   constructor(
     scene: THREE.Scene,
@@ -49,9 +50,9 @@ export class Explosions {
       flash.visible = false;
       smoke.visible = false;
       scene.add(flash, smoke);
-      this.blasts.push({ flash, smoke, ageSec: 0, active: false });
+      this.blasts.push({ flash, smoke, radiusM: 1, ageSec: 0, active: false });
     }
-    const disc = new THREE.CircleGeometry(scorchRadiusM, 16);
+    const disc = new THREE.CircleGeometry(scorchRadiusM, 32);
     const scorchMaterial = new THREE.MeshBasicMaterial({
       color: scorchColour,
       transparent: true,
@@ -66,7 +67,7 @@ export class Explosions {
       scene.add(mark);
       this.scorches.push(mark);
     }
-    events.on('grenade:exploded', ({ position, radiusM }) => this.explode(position, radiusM));
+    events.on('grenade:exploded', ({ position, radiusM, source }) => this.explode(position, radiusM, (source?.widthM ?? 0) / 2));
   }
 
   /** Removes every flash, smoke ball and scorch mark (instant restart). */
@@ -80,21 +81,21 @@ export class Explosions {
     this.nextScorch = 0;
   }
 
-  private explode(position: THREE.Vector3, radiusM: number): void {
-    this.radiusM = radiusM;
+  private explode(position: THREE.Vector3, radiusM: number, sourceHalfM: number): void {
     const blast = this.blasts[this.nextBlast];
     this.nextBlast = (this.nextBlast + 1) % poolSize;
     blast.flash.position.copy(position);
     blast.smoke.position.copy(position);
     blast.flash.visible = true;
     blast.smoke.visible = true;
+    blast.radiusM = radiusM;
     blast.ageSec = 0;
     blast.active = true;
-    this.burnSurface(position);
+    this.burnSurface(position, sourceHalfM);
   }
 
-  /** A dark mark on the surface below the blast, if there is one close by. */
-  private burnSurface(position: THREE.Vector3): void {
+  /** A dark mark on the surface below the blast, if there is one close by. It reaches out from under a box that blew up. */
+  private burnSurface(position: THREE.Vector3, sourceHalfM: number): void {
     this.from.copy(position);
     this.from.y += 0.3;
     if (!this.collision.raycast(this.from, this.down, scorchSearchM, this.hit)) return;
@@ -102,6 +103,7 @@ export class Explosions {
     this.nextScorch = (this.nextScorch + 1) % scorchCount;
     mark.position.copy(this.hit.normal).multiplyScalar(scorchLiftM).add(this.hit.point);
     mark.quaternion.setFromUnitVectors(forward, this.hit.normal);
+    mark.scale.setScalar(1 + sourceHalfM / scorchRadiusM);
     mark.visible = true;
   }
 
@@ -119,10 +121,10 @@ export class Explosions {
       }
       blast.flash.visible = flash < 1;
       if (flash < 1) {
-        blast.flash.scale.setScalar(this.radiusM * flashRadiusShare * (0.3 + 0.7 * flash));
+        blast.flash.scale.setScalar(blast.radiusM * flashRadiusShare * (0.3 + 0.7 * flash));
         (blast.flash.material as THREE.MeshBasicMaterial).opacity = 1 - flash;
       }
-      blast.smoke.scale.setScalar(this.radiusM * smokeRadiusShare * (0.4 + 0.6 * Math.min(smoke * 3, 1)));
+      blast.smoke.scale.setScalar(blast.radiusM * smokeRadiusShare * (0.4 + 0.6 * Math.min(smoke * 3, 1)));
       blast.smoke.position.y += (smokeRiseM / smokeSec) * dtSec;
       (blast.smoke.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - smoke);
     }

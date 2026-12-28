@@ -192,7 +192,7 @@ describe('leaks (5.8)', () => {
     const count = (kind: LeakKind) => [...chamberLevel.dressing, ...chamberLevel.boxes].filter(({ model }) => leakyModels[model ?? ''] === kind).length;
     expect(count('extinguisher')).toBe(9);
     expect(count('pipe')).toBeGreaterThan(40);
-    expect([count('coolant'), count('gas')]).toEqual([2, 1]);
+    expect([count('coolant'), count('gas')]).toEqual([2, 5]);
     expect(count('drum')).toBeGreaterThan(0);
   });
 });

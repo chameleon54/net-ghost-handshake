@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gasConfig } from '../config/gas';
 import { leakConfig as config, leakLooks, type LeakLook } from '../config/leaks';
 import type { EventBus } from '../core/events';
 import { createRayHit, type LevelCollision } from '../level/collision';
@@ -8,6 +9,9 @@ import { nextBuffer } from './spareBuffers';
 
 const ahead = new THREE.Vector3(0, 0, 1);
 const down = new THREE.Vector3(0, -1, 0);
+const up = new THREE.Vector3(0, 1, 0);
+/** A flame blows for as long as the gas burns (5.8 part C). */
+const flame: LeakLook['jet'] = { ...gasConfig.flame, colour: [...gasConfig.flame.colour], sec: gasConfig.burnSec };
 const puddleLiftM = 0.008; // over the floor's paint (4 mm), under bullet marks (1 cm)
 const puddleOutM = 0.3; // it lands this far in front of the hole
 const floorSearchM = 12;
@@ -74,6 +78,11 @@ export class LeakFx {
       this.blow(look.jet, position, direction, follow ?? null);
       if (look.puddleColour !== undefined) this.spill(look.puddleColour, position, direction);
     });
+    // Gas that burns (5.8 part C): a flame from the hole and one from the top, until it goes off.
+    events.on('gas:lit', ({ position, direction, top }) => {
+      this.blow(flame, position, direction, null);
+      this.blow(flame, top, up, null);
+    });
   }
 
   update(dtSec: number): void {
@@ -101,6 +110,8 @@ export class LeakFx {
   }
 
   private blow(look: LeakLook['jet'], position: THREE.Vector3, direction: THREE.Vector3, follow: PropBody | null): void {
+    // The oldest jet is used again, but not a flame: that is a warning.
+    for (let i = 0; i < this.jets.length && this.jets[this.nextJet].points.visible && this.jets[this.nextJet].look === flame; i++) this.nextJet = (this.nextJet + 1) % this.jets.length;
     const jet = this.jets[this.nextJet];
     this.nextJet = (this.nextJet + 1) % this.jets.length;
     jet.look = look;
@@ -117,6 +128,8 @@ export class LeakFx {
     uniforms.colour.value.setRGB(...look.colour);
     uniforms.size.value.set(look.widthM, look.lengthM);
     uniforms.lastsSec.value = look.sec;
+    uniforms.startShare.value = look === flame ? gasConfig.flameStartShare : 1;
+    uniforms.endShare.value = look === flame ? 1 : 0;
     uniforms.ageSec.value = 0;
     jet.points.visible = true;
     this.place(jet);
@@ -154,17 +167,17 @@ export class LeakFx {
 /** Soft puffs that fly out along +z, spread and fade, one after another for as long as the jet blows. */
 function jetMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ageSec: { value: 0 }, lastsSec: { value: 1 }, colour: { value: new THREE.Color() }, size: { value: new THREE.Vector2(0.3, 1) }, halfHeightPx: { value: 450 } },
+    uniforms: { ageSec: { value: 0 }, lastsSec: { value: 1 }, colour: { value: new THREE.Color() }, size: { value: new THREE.Vector2(0.3, 1) }, halfHeightPx: { value: 450 }, startShare: { value: 1 }, endShare: { value: 0 } },
     vertexShader: `
-      uniform float ageSec, lastsSec, halfHeightPx;
+      uniform float ageSec, lastsSec, halfHeightPx, startShare, endShare;
       uniform vec2 size; // how wide the jet ends up, and how long
       varying float strength;
       const float flightSec = 0.45;
       void main() {
         float flights = ageSec / flightSec + position.z;
         float way = fract(flights); // how far out this puff is, 0 to 1
-        // It dies down: shorter and thinner. Never below 0: the root of that is no number, which the glow spreads over the screen.
-        float left = max(1.0 - ageSec / lastsSec, 0.0);
+        // A leak dies down, shorter and thinner; a flame grows. Never below 0: the root of that is no number, which the glow spreads over the screen.
+        float left = max(mix(startShare, endShare, ageSec / lastsSec), 0.0);
         float started = step(1.0, flights); // nothing hangs in the air before the hole is there
         vec2 aside = (position.xy - 0.5) * size.x * way;
         vec4 seen = modelViewMatrix * vec4(aside, size.y * way * (0.4 + 0.6 * left), 1.0);

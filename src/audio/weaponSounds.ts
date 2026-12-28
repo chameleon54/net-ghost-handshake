@@ -165,6 +165,7 @@ export class WeaponSounds {
       const { volume, rate } = leakLooks[kind].hiss;
       this.player.play('leak-hiss', { position, volume, rate: rate * this.rate(), note: 'something leaks' });
     });
+    events.on('gas:lit', ({ position }) => this.player.play('gas-burn', { position, note: 'gas burns, about to explode' }));
     events.on('grenade:pin', () => this.later(pinPulledSec, 'leftHand', () => this.play('grenade-pin')));
     events.on('grenade:lever', () => this.play('grenade-lever'));
     events.on('grenade:tick', () => this.play('grenade-tick'));

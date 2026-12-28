@@ -35,8 +35,8 @@ export class GlassSystem {
         this.tell(pane, glass.shatter(pane), by);
       }
     });
-    events.on('grenade:exploded', ({ position, radiusM }) => {
-      for (const pane of glass.inBlast(position, radiusM)) {
+    events.on('grenade:exploded', ({ position, radiusM, source }) => {
+      for (const pane of glass.inBlast(position, radiusM + (source ? source.widthM / 2 : 0))) {
         pane.bounds.clampPoint(position, this.point); // about the edge of the pane nearest the blast
         this.direction.set(pane.box.xM - position.x, (pane.box.yM ?? 0) + pane.box.heightM / 2 - position.y, pane.box.zM - position.z).normalize(); // blown away from it
         this.tell(pane, glass.shatter(pane), 'blast');

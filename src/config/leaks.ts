@@ -60,6 +60,7 @@ export const leakyModels: Readonly<Record<string, LeakKind>> = {
   'code:coolant-tank': 'coolant',
   'code:coolant-hose': 'coolant',
   'code:gas-cylinder-store': 'gas',
+  'code:gas-bottle': 'gas',
   'prop-props-vessel': 'drum',
   'prop-props-vessel-short': 'drum',
   'prop-props-vessel-tall': 'drum',

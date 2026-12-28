@@ -80,6 +80,22 @@ function gasCylinderStore(): Part[] {
   return [base, cage, ...cylinders, brass, chain];
 }
 
+/** One tall red gas bottle with a yellow shoulder, held to the wall by a bracket and a chain. It explodes (5.8 part C). */
+function gasBottle(): Part[] {
+  const r = 0.12;
+  const body = 1.15;
+  const wall = -equipmentSizeM.bottleFromWallM;
+  const steel = solid(palette.darkMetal, 0.6, 0.5);
+  const bracketAt = [0.35, 0.95];
+  const brackets = bracketAt.flatMap((y) => [box(0.3, 0.06, 0.02, 0, y, wall + 0.01), box(0.03, 0.05, r - wall, -r - 0.015, y, (wall + 0.02) / 2), box(0.03, 0.05, r - wall, r + 0.015, y, (wall + 0.02) / 2), box(0.3, 0.02, 0.012, 0, y, r + 0.006)]);
+  return [
+    part(solid('#a32218', 0.35, 0.4), upright(r, body, 0, 0, 0)),
+    part(solid('#d1a21d', 0.35, 0.4), dome(r, r, 0, body, 0), new THREE.CylinderGeometry(r + 0.002, r + 0.002, 0.1, 16, 1, true).translate(0, 0.68, 0)),
+    part(solid('#b08d3c', 0.7, 0.35), upright(0.025, 0.12, 0, body + r - 0.01, 0, 8), pipe(0.015, 0.1, 0.03, body + r + 0.06, 0)),
+    part(steel, ...brackets),
+  ];
+}
+
 /** A white coolant tank with a domed top on four legs, a blue band, a gauge on its front and an outlet on its +x side, in a steel cage. */
 function coolantTank(): Part[] {
   const { tankWidthM: width, tankHeightM: height } = equipmentSizeM;
@@ -343,6 +359,8 @@ export function equipmentParts(name: string): Part[] | null {
   switch (name) {
     case 'gas-cylinder-store':
       return gasCylinderStore();
+    case 'gas-bottle':
+      return gasBottle();
     case 'coolant-tank':
       return coolantTank();
     case 'cable-riser':

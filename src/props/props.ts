@@ -5,7 +5,7 @@ import type { EventBus } from '../core/events';
 import { createRayHit, type LevelCollision, type RayHit } from '../level/collision';
 import type { LevelDressing } from '../level/levelData';
 import { dressingMatrix } from '../level/modelFit';
-import { isShielded } from '../weapons/grenade/blast';
+import { blastDistanceM, type Blast } from '../weapons/grenade/blast';
 import type { WeaponEvents } from '../weapons/events';
 import { PropBody } from './propBody';
 import type { PhysicsWorld } from './physicsWorld';
@@ -124,7 +124,7 @@ export class PropSystem {
     this.settle();
 
     events.on('shot:landed', ({ muzzle, end, shooter }) => this.shot(muzzle, end, shooter));
-    events.on('grenade:exploded', ({ position, radiusM }) => this.blast(position, radiusM));
+    events.on('grenade:exploded', (blast) => this.blast(blast));
   }
 
   /** A body's capsule in the physics world (Rook or an enemy): walking into a prop shoves it. Placed with `physics.moveMover`. */
@@ -281,19 +281,18 @@ export class PropSystem {
     }
   }
 
-  /** Everything a blast at `position` can see within `radiusM`: glass and paper break, the rest is thrown and set tumbling. */
-  private blast(position: Vector3, radiusM: number): void {
+  /** Everything a blast reaches: glass and paper break, the rest is thrown and set tumbling. */
+  private blast(blast: Blast): void {
     for (const prop of this.props) {
       if (prop.broken) continue;
-      this.direction.subVectors(prop.body.centre, position);
-      const distanceM = this.direction.length();
-      if (distanceM >= radiusM || isShielded(position, prop.body.centre, this.collision)) continue;
-      this.direction.divideScalar(Math.max(distanceM, 1e-6));
+      const distanceM = blastDistanceM(blast, prop.body.centre, this.collision);
+      if (distanceM === Infinity) continue;
+      this.direction.subVectors(prop.body.centre, blast.position).normalize();
       if (prop.kind !== 'light') {
         this.break(prop, this.direction, 'blast');
         continue;
       }
-      const share = 1 - distanceM / radiusM;
+      const share = 1 - distanceM / blast.radiusM;
       this.speed.copy(this.direction).multiplyScalar(propConfig.blastImpulseNs * share);
       this.speed.y += this.speed.length() * propConfig.blastLiftShare;
       this.speed.clampLength(0, prop.massKg * propConfig.maxSpeedMps);

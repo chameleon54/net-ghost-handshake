@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gasSign, gasTanks } from '../config/gas';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { codePrefix } from '../data/codeModels';
@@ -333,8 +334,8 @@ function instanced(placed: Map<string, THREE.Matrix4[]>, models: ReadonlyMap<str
         const mesh = new THREE.InstancedMesh(part.geometry, part.material, matrices.length);
         mesh.userData.model = name; // which model it draws, so the lighting knows what may cast a shadow (5.6)
         matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
-        // A screen's display (5.5d) and a light (5.8) have a colour per copy: white is as made, black is one gone dark.
-        if (!Array.isArray(part.material) && goesDark(part.material)) matrices.forEach((_, i) => mesh.setColorAt(i, lit));
+        // A screen's display (5.5d), a light and gas that can burn (5.8) have a colour per copy: white is as made, black is one gone dark.
+        if (gasTanks[name] || name === gasSign || (!Array.isArray(part.material) && goesDark(part.material))) matrices.forEach((_, i) => mesh.setColorAt(i, lit));
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere(); // over all the instances, so the whole set is culled correctly
         return mesh;

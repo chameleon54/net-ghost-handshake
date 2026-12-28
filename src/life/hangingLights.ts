@@ -4,7 +4,7 @@ import { hangingLightConfig as config } from '../config/hangingLights';
 import type { EventBus } from '../core/events';
 import { createRayHit, type LevelCollision } from '../level/collision';
 import type { Prop, PropCable, PropSystem } from '../props/props';
-import { isShielded } from '../weapons/grenade/blast';
+import { blastDistanceM, type Blast } from '../weapons/grenade/blast';
 import type { WeaponEvents } from '../weapons/events';
 import type { Fixtures } from './fixtures';
 
@@ -59,7 +59,7 @@ export class HangingLights {
       .map((prop) => ({ prop, hits: fixtures.broken.has(prop.index) ? 1 : 0, by: 'player', downMps: 0, crashed: false, hurt: new Set(), pool: this.poolOf(prop) }));
     for (const { prop } of this.strips) fixtures.handOver(prop.index);
     events.on('shot:landed', ({ muzzle, end, shooter }) => this.shot(muzzle, end, shooter));
-    events.on('grenade:exploded', ({ position, radiusM }) => this.blast(position, radiusM));
+    events.on('grenade:exploded', (blast) => this.blast(blast));
   }
 
   /** After the props' update: whom a falling strip hit, whether it crashed, and where the swaying ones shine. */
@@ -111,12 +111,13 @@ export class HangingLights {
     }
   }
 
-  private blast(position: Vector3, radiusM: number): void {
+  private blast(blast: Blast): void {
+    const { position } = blast;
     for (const strip of this.strips) {
       const { prop } = strip;
       const { centre } = prop.body;
       const distanceM = centre.distanceTo(position);
-      if (distanceM < radiusM && !isShielded(position, centre, this.collision)) {
+      if (blastDistanceM(blast, centre, this.collision) < Infinity) {
         const next = [1, config.cableSnapsAtHits, config.fallsAtHits].find((hits) => hits > strip.hits) ?? strip.hits;
         this.damage(strip, next, position, 'blast');
       } else if (distanceM < config.blastSwayReachM && prop.cables.some(({ joint }) => joint)) {
