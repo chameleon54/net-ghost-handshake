@@ -42,6 +42,7 @@ import { CaptionList, CaptionView, formatCaption } from './captions';
 import type { PlayerHealth } from '../player/playerHealth';
 import type { HealItems } from '../player/healItems';
 import { difficultySetting } from '../config/difficulty';
+import { smokeSetting } from '../config/smoke';
 import { healthConfig, healthConfigDefaults } from '../config/health';
 import { healthFx, healthFxDefaults } from '../config/healthFx';
 import type { Viewmodel } from '../weapons/viewmodel/viewmodel';
@@ -193,6 +194,7 @@ export function installDebugTools({ scene, input, player, viewmodel, weapons, au
   const readoutBox = new ReadoutBox();
   gui.add(readoutBox, 'shown').name('Show readouts (top left)');
   gui.add(perfState, 'on').name('Show performance (4.13b)');
+  gui.add(smokeSetting, 'look', ['medium', 'high']).name('Smoke look (5.9)'); // until the settings screen, 7.3
   gui.add({ mark: () => log.mark() }, 'mark').name(`Debug log: add a mark (${markKey})`);
   gui.add(log, 'printToConsole').name('Debug log: also print in the console (F12)');
   // The level editor (5.2; its own panel bottom left since 5.2b): F2, with the free camera; Save writes the level file and

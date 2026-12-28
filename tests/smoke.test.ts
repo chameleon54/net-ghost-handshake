@@ -1,15 +1,18 @@
-import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Box3, PointLight, Scene, Vector3 } from 'three';
 import { leakConfig, leakLooks, type CloudLook } from '../src/config/leaks';
-import { smokeConfig } from '../src/config/smoke';
+import { lightingConfig } from '../src/config/lighting';
+import { rifleConfig } from '../src/config/rifle';
+import { smokeConfig, smokeSetting, type SmokeLook } from '../src/config/smoke';
 import { chamberLevel } from '../src/data/chamber';
 import type { RoomBox } from '../src/data/greyboxRoom';
+import { SmokeLights } from '../src/fx/smokeLights';
 import { GlassPanes } from '../src/level/glass';
 import { Clouds, type Cloud } from '../src/life/clouds';
 import { SmokeGrid } from '../src/life/smokeGrid';
 
 // 5.9 (decisions 338 to 342): smoke in cubes that spreads, stops at walls and glass, and hides people (part A); it reacts to
-// bullets, blasts and whatever moves through it (part B).
+// bullets, blasts and whatever moves through it (part B); the medium and the high look show the same smoke (part C).
 
 const powder = leakLooks.extinguisher.cloud!;
 const steam = leakLooks.pipe.cloud!;
@@ -334,6 +337,49 @@ describe('smoke that reacts (5.9 part B)', () => {
     fresh.clouds.add(powder, at(0));
     fresh.wait(powder.growSec);
     expect(set.clouds.list[0].thicknessBetween(west, east)).toBeCloseTo(fresh.clouds.list[0].thicknessBetween(west, east), 5);
+  });
+});
+
+describe('the two looks (5.9 part C)', () => {
+  afterEach(() => {
+    smokeSetting.look = 'medium';
+  });
+
+  it('the look never changes how smoke spreads or whom it hides', () => {
+    const run = (look: SmokeLook) => {
+      smokeSetting.look = look;
+      const { clouds, wait } = room([]);
+      clouds.add(powder, at(0));
+      wait(2);
+      clouds.shot(at(-6), at(6));
+      clouds.blast(at(1), 5);
+      wait(0.5);
+      return [clouds.list.length, clouds.list[0].count, clouds.list[0].thicknessBetween(at(-6), at(6)), clouds.hides(at(-6), at(6))];
+    };
+    expect(run('high')).toEqual(run('medium'));
+  });
+
+  it('a rifle fired inside a cloud makes a steady glow, not a flicker', () => {
+    const flash = new PointLight(0xffffff, 0, lightingConfig.muzzle.rangeM);
+    const lights = new SmokeLights(new Scene().add(flash));
+    const cloud = [new Box3(new Vector3(-2, 0, -2), new Vector3(2, 3, 2))];
+    const glow = (aheadM: number, fromSec: number): number[] => {
+      flash.position.set(0, 1.5, aheadM);
+      const seen: number[] = [];
+      for (let frame = 0; frame < 60; frame++) {
+        const sec = frame / 60;
+        flash.intensity = sec % (60 / rifleConfig.fireRateRpm) < lightingConfig.muzzle.flashSec ? lightingConfig.muzzle.candela : 0;
+        lights.update(cloud, new Vector3(0, 1.5, 0), fromSec + sec);
+        seen.push(lights.uniforms.lampLight.value[0].x);
+      }
+      return seen;
+    };
+    const own = glow(lightingConfig.muzzle.aheadM, 10);
+    expect(Math.min(...own)).toBeGreaterThan(0.6 * Math.max(...own));
+    expect(Math.max(...own)).toBeLessThan(0.3 * Math.max(...glow(5, 20))); // right before the eyes it counts for less
+    flash.intensity = 0;
+    lights.update(cloud, new Vector3(), 30);
+    expect(lights.uniforms.lampCount.value).toBe(0); // and it goes out
   });
 });
 

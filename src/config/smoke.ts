@@ -1,6 +1,10 @@
 // Smoke in cubes (milestone 5.9, decisions 338 to 340): steam, powder and coolant vapour that fill the room. How much of it
 // there is and how long it lasts stays with what leaks (src/config/leaks.ts); this is how it moves and how it is drawn.
 
+/** How smoke is drawn: a choice of looks only, never of what it does or whom it hides (decision 338). In the dev panel until the settings screen (7.3). */
+export type SmokeLook = 'medium' | 'high';
+export const smokeSetting: { look: SmokeLook } = { look: 'medium' };
+
 export const smokeConfig = {
   /** The cubes the room is split into. */
   cubeM: 0.25,
@@ -42,10 +46,10 @@ export const smokeConfig = {
   afterBlast: { radiusM: 2.2, growSec: 0.3, thinsAtSec: 2, lifeSec: 4, thicknessPerM: 1, outM: 0, upM: 0.8, riseMps: 0.6, tone: -1, thin: true },
   blastClouds: 2,
 
-  /** The medium look. Drawn at one over this of the screen's width and height (full size made the graphics chip jam). */
+  /** Both looks are drawn at one over this of the screen's width and height (full size made the graphics chip jam). */
   drawnAtOneOver: 2,
-  /** How many times each pixel looks into the smoke along its line. */
-  steps: 24,
+  /** How many times each pixel looks into the smoke along its line, by look. */
+  steps: { medium: 24, high: 40 },
   /** Holes in the thin haze at its edge, so it ends in wisps: at most this thickness per metre is left out. Looks only. */
   frayPerM: 0.3,
   /** The picture reads the cubes up to half this far to the side, more here and less there, so holes in the smoke have ragged edges. Looks only. */
@@ -58,4 +62,33 @@ export const smokeConfig = {
   sootColour: [0.16, 0.155, 0.15],
   powderColour: [0.56, 0.56, 0.54],
   coldColour: [0.42, 0.52, 0.57],
+
+  /** The high look: curls that drift with the smoke, and the room's light in it. */
+  high: {
+    /** How large the curls are: more is finer (blobs per 3 m, about). */
+    curls: 1.1,
+    /** How much thicker and thinner they make the smoke, round the average that hides people. It never gets thinner than `leastShare`, so no curl opens a gap. */
+    contrast: 3,
+    leastShare: 0.45,
+    mostShare: 1.7,
+    /** Curls drift from thick to thin smoke, as the smoke itself does: at most this far, starting afresh every so many seconds. */
+    driftM: 0.6,
+    driftSec: 5,
+    /** Where a bullet, a person or a prop has just been, curls are pulled this far aside, turning over this many times a second. */
+    stirredM: 0.8,
+    stirsPerSec: 0.35,
+    /** The light in smoke that no lamp reaches (1: as bright as the medium look), and how much of the lamps' light it takes. */
+    ambient: 0.45,
+    lightShare: 0.36,
+    /** How much darker smoke gets under more smoke. */
+    shade: 1,
+    /**
+     * Shots inside a cloud must not make the whole screen flicker (a danger to people with photosensitive epilepsy): the
+     * most one light can add, how long a flash glows on, so a burst is one steady glow, and how near to the eyes it counts
+     * for less and less.
+     */
+    mostFromLamp: 0.6,
+    glowsOnSec: 0.3,
+    nearEyesM: 2.5,
+  },
 } as const;
