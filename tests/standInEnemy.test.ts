@@ -11,6 +11,7 @@ import { StandInEnemy, type StandInHooks, type StandInShot, type ThrowPlan } fro
 import { describeFlankRejects, StandInWorld, type FlankRejects } from '../src/enemies/standInWorld';
 import { leakLooks } from '../src/config/leaks';
 import { Clouds } from '../src/life/clouds';
+import { SmokeGrid } from '../src/life/smokeGrid';
 import type { RoomBox } from '../src/data/greyboxRoom';
 import { buildGreybox } from '../src/level/greybox';
 import { Navigation } from '../src/level/navigation';
@@ -1651,19 +1652,22 @@ describe('StandInWorld', () => {
 
   it('a thick cloud hides them from each other until it thins; cover choice ignores it, and somebody near is always seen (5.8)', () => {
     const { world, enemy } = setupWorld([]);
-    const clouds = new Clouds();
+    const clouds = new Clouds(new SmokeGrid([], null, { min: { x: -6, y: 0, z: -12 }, max: { x: 6, y: 5, z: 4 } }), 1 / 60);
+    const wait = (sec: number) => {
+      for (let n = 0; n < sec * 60; n++) clouds.update();
+    };
     world.clouds = clouds;
     const spot: CoverPoint = { xM: 0, zM: -8, height: 'low', facingYawRad: Math.PI };
     expect(world.canFightFrom(spot)).toBe(true);
     clouds.add(leakLooks.extinguisher.cloud!, new Vector3(0, 1.3, -4));
-    clouds.update(3);
+    wait(3);
     expect(world.canSeePlayer(enemy)).toBe(false);
     expect(world.rookSees(enemy)).toBe(false);
     expect(world.canFightFrom(spot)).toBe(true);
     enemy.feet.set(0, 0, -1.4);
     expect(world.canSeePlayer(enemy)).toBe(true);
     enemy.feet.set(0, 0, -8);
-    clouds.update(leakLooks.extinguisher.cloud!.lifeSec - 3.5);
+    wait(leakLooks.extinguisher.cloud!.lifeSec - 3.5);
     expect(world.canSeePlayer(enemy)).toBe(true);
     expect(world.rookSees(enemy)).toBe(true);
   });

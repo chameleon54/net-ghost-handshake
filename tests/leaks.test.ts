@@ -8,73 +8,18 @@ import { LeakFx } from '../src/fx/leakFx';
 import { buildGreybox } from '../src/level/greybox';
 import type { LevelBox, LevelDressing } from '../src/level/levelData';
 import type { LoadedModel } from '../src/level/models';
-import { Clouds, thicknessBetween } from '../src/life/clouds';
+import { Clouds } from '../src/life/clouds';
 import { buildCodeModel } from '../src/life/codeModels';
 import { Leaks } from '../src/life/leaks';
+import { SmokeGrid } from '../src/life/smokeGrid';
 import { loadRapier, PhysicsWorld, type RapierLib } from '../src/props/physicsWorld';
 import { PropSystem } from '../src/props/props';
 import type { WeaponEvents } from '../src/weapons/events';
 
-// 5.8 part B (decisions 331 and 335): pipes, tanks and extinguishers leak where they are hit, and thick clouds hide people.
+// 5.8 part B (decisions 331 and 335): pipes, tanks and extinguishers leak where they are hit. What the clouds do is in smoke.test.ts.
 
-const powder = leakLooks.extinguisher.cloud!;
 const steam = leakLooks.pipe.cloud!;
 const at = (x: number, y = 0, z = 0) => new Vector3(x, y, z);
-
-describe('clouds that hide (5.8)', () => {
-  const thick = () => {
-    const clouds = new Clouds();
-    clouds.add(powder, at(0));
-    clouds.update(powder.growSec);
-    return clouds;
-  };
-
-  it('its thickness on a line is the same sum as adding it up in small steps', () => {
-    const [cloud] = thick().list;
-    for (const [from, to] of [[at(-6, 0.7), at(5, 1.1, 0.4)], [at(0.3, 0.2), at(4, 1)], [at(-1), at(1, 0.5)], [at(4, 9), at(-4, 9)]]) {
-      let sum = 0;
-      const steps = 4000;
-      for (let i = 0; i < steps; i++) {
-        const out = from.clone().lerp(to, (i + 0.5) / steps).length() / cloud.radiusM;
-        sum += Math.max(1 - out * out, 0) * cloud.thicknessPerM * (from.distanceTo(to) / steps);
-      }
-      expect(thicknessBetween(cloud, from, to)).toBeCloseTo(sum, 3);
-    }
-  });
-
-  it('hides across it, into it and out of it; not past its edge, not in front of it, not somebody within arm\'s reach', () => {
-    const clouds = thick();
-    expect(clouds.hides(at(-6), at(6))).toBe(true);
-    expect(clouds.hides(at(-6), at(0))).toBe(true); // Rook stands in the middle of it
-    expect(clouds.hides(at(0), at(-6))).toBe(true);
-    expect(clouds.hides(at(-6, powder.radiusM * 0.95), at(6, powder.radiusM * 0.95))).toBe(false); // its thin rim
-    expect(clouds.hides(at(-9), at(-3))).toBe(false);
-    expect(clouds.hides(at(0), at(leakConfig.alwaysSeenM - 0.1))).toBe(false);
-  });
-
-  it('a new cloud does not hide yet, a thinning one no longer does, and it ends', () => {
-    for (const look of [powder, steam]) {
-      const clouds = new Clouds();
-      clouds.add(look, at(0));
-      expect(clouds.hides(at(-6), at(6))).toBe(false);
-      clouds.update(look.growSec);
-      expect(clouds.hides(at(-6), at(6))).toBe(true);
-      clouds.update(look.lifeSec - look.growSec - 0.3);
-      expect(clouds.hides(at(-6), at(6))).toBe(false);
-      clouds.update(0.3);
-      expect(clouds.list).toHaveLength(0);
-    }
-  });
-
-  it('there are never more than the most allowed: the one nearest its end goes', () => {
-    const clouds = new Clouds();
-    for (let i = 0; i <= leakConfig.maxClouds; i++) {
-      clouds.add(powder, at(i * 10));
-      clouds.update(0.5);
-    }
-    expect(clouds.list.map(({ centre }) => centre.x / 10)).toEqual([1, 2, 3, 4]);
-  });
-});
 
 const bottle: LoadedModel = { parts: [{ geometry: new BoxGeometry(0.2, 0.5, 0.2).translate(0, 0.25, 0), material: new MeshBasicMaterial() }], bounds: new Box3(at(-0.1, 0, -0.1), at(0.1, 0.5, 0.1)), triangles: 12 };
 const models = new Map<string, LoadedModel>([
@@ -96,7 +41,7 @@ beforeAll(async () => {
 function setUp(dressing: LevelDressing[], boxes: LevelBox[] = []) {
   const events = new EventBus<WeaponEvents>();
   const { collision, rayGeometry } = buildGreybox([backWall, ...boxes]);
-  const clouds = new Clouds();
+  const clouds = new Clouds(new SmokeGrid([backWall, ...boxes], null, { min: at(-10, 0, -10), max: at(10, 5, 10) }), 1 / 60);
   const leaks = new Leaks(events, dressing, boxes, models, collision, clouds);
   const fx = new LeakFx(new Scene(), events, collision);
   const leaked: { kind: LeakKind; position: Vector3; direction: Vector3 }[] = [];
@@ -104,7 +49,7 @@ function setUp(dressing: LevelDressing[], boxes: LevelBox[] = []) {
   const shoot = (muzzle: Vector3, end: Vector3) => events.emit('shot:landed', { muzzle, end, hit: true, normal: at(0, 0, 1), shooter: 'enemy' });
   const wait = (sec: number) => {
     leaks.update(sec);
-    clouds.update(sec);
+    for (let n = 0; n < Math.min(sec, 12) * 60 + 1; n++) clouds.update();
     fx.update(sec);
   };
   return { events, clouds, leaks, leaked, shoot, wait, fx, rayGeometry, collision };
@@ -121,7 +66,8 @@ describe('leaks (5.8)', () => {
     expect(leaked[0].position.x).toBeCloseTo(1);
     expect(leaked[0].position.z).toBeGreaterThan(-0.15);
     expect(leaked[0].direction.z).toBeCloseTo(1);
-    expect(clouds.list[0].centre.z).toBeCloseTo(leaked[0].position.z + steam.outM);
+    clouds.update();
+    expect(clouds.list[0].bounds.getCenter(at(0)).distanceTo(leaked[0].position.clone().add(at(0, steam.upM, steam.outM)))).toBeLessThan(0.3);
   });
 
   it('a pipe makes its next cloud only after a while, but every hit a jet; an extinguisher empties once; a restart refills', () => {

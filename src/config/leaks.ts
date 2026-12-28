@@ -4,18 +4,21 @@
 export type LeakKind = 'extinguisher' | 'pipe' | 'coolant' | 'gas' | 'drum';
 
 export interface CloudLook {
-  /** Its size once grown, and how long it takes to grow. */
+  /** How much smoke it is: a ball of this size, which is about what it takes up in the open. In a small room it stands thicker. Then how long it pours out. */
   readonly radiusM: number;
   readonly growSec: number;
   /** When it starts to thin, and when it is gone. */
   readonly thinsAtSec: number;
   readonly lifeSec: number;
-  /** How thick a metre through its middle is (see `hidesAtThickness`). */
+  /** How thick a metre through that ball's middle is (see `hidesAtThickness`). */
   readonly thicknessPerM: number;
   /** Where its middle is: this far along the jet, and this far up. */
   readonly outM: number;
   readonly upM: number;
-  readonly colour: readonly [number, number, number];
+  /** It slowly rises, or sinks and creeps along the floor (below 0): metres per second while it pours out, a third of that later. */
+  readonly riseMps: number;
+  /** Its colour: 0 is powder's, 1 coolant's (src/config/smoke.ts). */
+  readonly cold: number;
 }
 
 export interface LeakLook {
@@ -30,20 +33,20 @@ export interface LeakLook {
   readonly puddleColour?: number;
 }
 
-const steam: CloudLook = { radiusM: 1.3, growSec: 1.2, thinsAtSec: 4.5, lifeSec: 7, thicknessPerM: 2.8, outM: 0.9, upM: 0.1, colour: [0.5, 0.52, 0.54] };
+const steam: CloudLook = { radiusM: 1.3, growSec: 1.2, thinsAtSec: 4.5, lifeSec: 7, thicknessPerM: 2.8, outM: 0.9, upM: 0.1, riseMps: 0.3, cold: 0.45 };
 
 export const leakLooks: Readonly<Record<LeakKind, LeakLook>> = {
   extinguisher: {
     jet: { lengthM: 2, widthM: 0.7, sec: 3.5, colour: [0.6, 0.6, 0.58] },
     hiss: { volume: 1, rate: 0.75 },
-    cloud: { radiusM: 2.5, growSec: 2, thinsAtSec: 7, lifeSec: 10, thicknessPerM: 2, outM: 1, upM: 0.6, colour: [0.56, 0.56, 0.54] },
+    cloud: { radiusM: 2.5, growSec: 2, thinsAtSec: 7, lifeSec: 10, thicknessPerM: 2, outM: 1, upM: 0.6, riseMps: -0.6, cold: 0 },
     refillSec: Infinity,
   },
   pipe: { jet: { lengthM: 1.5, widthM: 0.35, sec: 3, colour: [0.6, 0.62, 0.64] }, hiss: { volume: 0.8, rate: 1 }, cloud: steam, refillSec: 20 },
   coolant: {
     jet: { lengthM: 1.3, widthM: 0.35, sec: 3, colour: [0.5, 0.62, 0.68] },
     hiss: { volume: 0.7, rate: 0.9 },
-    cloud: { ...steam, upM: -0.2, colour: [0.42, 0.52, 0.57] },
+    cloud: { ...steam, upM: -0.2, riseMps: -0.25, cold: 1 },
     refillSec: 20,
     puddleColour: 0x2f8fa8,
   },
@@ -73,8 +76,10 @@ export const leakConfig = {
   alwaysSeenM: 1.5,
   /** The most clouds at once: a new one replaces the one nearest its end. */
   maxClouds: 4,
-  /** How big a cloud starts, as a share of its full size. */
+  /** How wide the place is that a cloud pours out of, as a share of its full size. */
   startShare: 0.25,
+  /** Smoke that pours out over a while spreads as if all of it had come out after this share of the time had passed, about. */
+  pouredShare: 0.65,
   /** A piece hit again sooner than this does not start another jet. */
   againSec: 0.4,
   /** The most pieces one blast makes leak, the nearest first. */

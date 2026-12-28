@@ -1,142 +1,235 @@
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { leakConfig } from '../config/leaks';
+import { smokeConfig as config } from '../config/smoke';
 import type { Clouds } from '../life/clouds';
+import { noise, noiseSize } from '../life/smokeGrid';
 
-const noiseSize = 32;
+const vertexShader = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const vec3 = (v: { x: number; y: number; z: number } | readonly [number, number, number]) => `vec3(${('x' in v ? [v.x, v.y, v.z] : v).map((n) => n.toFixed(4)).join(', ')})`;
 
-// Draws the clouds of steam and powder over the finished room (5.8 part B). For each pixel it knows how far away what is
-// drawn there is, and adds up how much cloud lies on the way, by the same sum as `thicknessBetween` (src/life/clouds.ts):
-// what looks thick is what hides. One step over the screen, whatever the number of clouds, and only while one is in view:
-// see-through puffs piled up on each other would cost several times that with Rook inside. The swirls are looks only.
+// Draws the smoke over the finished room (5.8 part B; in cubes since 5.9, decision 340). All the clouds are written into one
+// block of cubes for the whole room, a 3D picture, so however many lie over each other cost the same. Then two steps over
+// the screen, only while a cloud is in view:
+// 1. a smaller picture of the smoke alone: each pixel walks along its line, up to what is drawn there, and adds up the smoke
+//    in the cubes, the same ones that hide people (`Clouds.hides`). The soft lumps are looks only;
+// 2. the room with that picture over it. Each pixel takes the smoke of those neighbours that are about as far away as
+//    itself, so the small picture leaves no rim round things.
+// The chip may still be reading the cubes of the last frame, so there are three copies that take turns (as in spareBuffers.ts).
 export class CloudPass extends Pass {
-  private readonly material: THREE.ShaderMaterial;
-  private readonly quad: FullScreenQuad;
+  private readonly smoke: THREE.WebGLRenderTarget;
+  private readonly uniforms;
+  private readonly look: FullScreenQuad;
+  private readonly over: FullScreenQuad;
+  private readonly copies: { texture: THREE.Data3DTexture; bytes: Uint8Array; written: Int32Array; count: number }[];
+  /** The first frame draws the steps without any smoke, so the chip has them ready before the first cloud bursts. */
+  private prepared = false;
+  private shownChanges = 0;
+  private shownAtSec = -Infinity;
   private readonly toScreen = new THREE.Matrix4();
   private readonly frustum = new THREE.Frustum();
-  private readonly sphere = new THREE.Sphere();
 
   constructor(
+    renderer: THREE.WebGLRenderer,
     private readonly camera: THREE.PerspectiveCamera,
     private readonly clouds: Clouds,
   ) {
     super();
-    this.material = new THREE.ShaderMaterial({
-      uniforms: {
-        picture: { value: null },
-        depth: { value: null },
-        noise: { value: noisePicture() },
-        toWorld: { value: new THREE.Matrix4() },
-        eye: { value: new THREE.Vector3() },
-        timeSec: { value: 0 },
-        count: { value: 0 },
-        place: { value: Array.from({ length: leakConfig.maxClouds }, () => new THREE.Vector4()) },
-        look: { value: Array.from({ length: leakConfig.maxClouds }, () => new THREE.Vector4()) },
-      },
-      vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `
-        varying vec2 at;
-        uniform sampler2D picture, depth;
-        uniform sampler3D noise;
-        uniform mat4 toWorld;
-        uniform vec3 eye;
-        uniform float timeSec;
-        uniform int count;
-        uniform vec4 place[${leakConfig.maxClouds}]; // the middle, and the radius
-        uniform vec4 look[${leakConfig.maxClouds}]; // the colour, and how thick a metre of it is
-        float swirls(vec3 p) { return textureLod(noise, p, 0.0).r; }
-        void main() {
-          vec4 behind = texture2D(picture, at);
-          vec4 seen = toWorld * vec4(vec3(at, texture2D(depth, at).x) * 2.0 - 1.0, 1.0);
-          vec3 way = seen.xyz / seen.w - eye;
-          float far = length(way);
-          way /= far;
-          float thickness = 0.0;
-          vec3 colour = vec3(0.0);
-          for (int i = 0; i < count; i++) {
-            vec3 middle = place[i].xyz - eye;
-            float radius = place[i].w;
-            float nearest = dot(middle, way);
-            float halfSq = radius * radius - (dot(middle, middle) - nearest * nearest);
-            if (halfSq <= 0.0) continue;
-            float reach = sqrt(halfSq);
-            float a = max(-reach, -nearest);
-            float b = min(reach, far - nearest);
-            if (b <= a) continue;
-            float here = look[i].w * (halfSq * (b - a) - (b * b * b - a * a * a) / 3.0) / (radius * radius);
-            // The swirls, in the cloud's own size, so they grow with it, and drifting up. They fray its rim and mottle it.
-            float thickest = clamp(0.0, a, b);
-            vec3 drift = vec3(float(i) * 0.37, -timeSec * 0.05, 0.0);
-            vec3 spot = (way * (nearest + thickest) - middle) / radius;
-            vec3 skin = (way * (nearest + a + 0.4 * radius) - middle) / radius;
-            float lumps = swirls(spot * 0.3 + drift) * 0.65 + swirls(spot * 0.8 + drift * 1.7) * 0.35;
-            float mottle = swirls(skin * 0.35 + drift) * 0.5 + swirls(skin * 1.1 + drift * 1.7) * 0.5;
-            float inward = (halfSq - thickest * thickest) / (radius * radius); // 0 at its rim, 1 in its middle
-            here *= clamp((inward - 0.6 * lumps) / 0.3, 0.0, 1.0) * (0.75 + 0.5 * mottle);
-            thickness += here;
-            colour += look[i].rgb * (0.75 + 0.35 * mottle + 0.2 * skin.y) * here;
-          }
-          if (thickness <= 0.0) { gl_FragColor = behind; return; }
-          gl_FragColor = vec4(mix(colour / thickness, behind.rgb, exp(-thickness)), behind.a);
-        }`,
-      depthTest: false,
-      depthWrite: false,
+    const { size, corner } = clouds.grid;
+    const cubes = size.x * size.y * size.z;
+    this.copies = Array.from({ length: 3 }, () => {
+      const bytes = new Uint8Array(cubes * 2); // for each cube how thick, and how cold its colour is
+      const texture = new THREE.Data3DTexture(bytes, size.x, size.y, size.z);
+      texture.format = THREE.RGFormat;
+      texture.minFilter = texture.magFilter = THREE.LinearFilter;
+      texture.unpackAlignment = 1;
+      texture.needsUpdate = true;
+      renderer.initTexture(texture); // now, not when the first cloud bursts
+      return { texture, bytes, written: new Int32Array(cubes), count: 0 };
     });
-    this.quad = new FullScreenQuad(this.material);
+    this.smoke = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.uniforms = {
+      picture: { value: null as THREE.Texture | null },
+      depth: { value: null as THREE.Texture | null },
+      smoke: { value: this.smoke.texture },
+      room: { value: this.copies[0].texture },
+      noise: { value: noisePicture() },
+      toWorld: { value: new THREE.Matrix4() },
+      eye: { value: new THREE.Vector3() },
+      nearFar: { value: new THREE.Vector2(camera.near, camera.far) },
+      timeSec: { value: 0 },
+      count: { value: 0 },
+      least: { value: Array.from({ length: leakConfig.maxClouds }, () => new THREE.Vector3()) },
+      most: { value: Array.from({ length: leakConfig.maxClouds }, () => new THREE.Vector3()) },
+    };
+    const step = (fragmentShader: string) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false }));
+    this.look = step(`
+      uniform sampler2D depth;
+      uniform highp sampler3D room, noise;
+      uniform mat4 toWorld;
+      uniform vec3 eye;
+      uniform float timeSec;
+      uniform int count;
+      uniform vec3 least[${leakConfig.maxClouds}], most[${leakConfig.maxClouds}]; // the space each cloud takes up
+      void main() {
+        ivec2 full = textureSize(depth, 0);
+        ivec2 pixel = min(ivec2(gl_FragCoord.xy) * ${config.drawnAtOneOver}, full - 1);
+        vec4 seen = toWorld * vec4(vec3((vec2(pixel) + 0.5) / vec2(full), texelFetch(depth, pixel, 0).x) * 2.0 - 1.0, 1.0);
+        vec3 way = seen.xyz / seen.w - eye;
+        float far = length(way);
+        way /= far;
+        // Where the line is in each cloud's space, and how far apart to look: what lies between two clouds is left out.
+        vec3 over = 1.0 / (way + vec3(1e-6));
+        float from[${leakConfig.maxClouds}], to[${leakConfig.maxClouds}];
+        float start = 1e9, end = 0.0, inside = 0.0;
+        for (int i = 0; i < count; i++) {
+          vec3 a = (least[i] - eye) * over, b = (most[i] - eye) * over;
+          vec3 enters = min(a, b), leaves = max(a, b);
+          from[i] = max(max(enters.x, enters.y), max(enters.z, 0.0));
+          to[i] = min(min(leaves.x, leaves.y), min(leaves.z, far));
+          if (to[i] <= from[i]) continue;
+          start = min(start, from[i]);
+          end = max(end, to[i]);
+          inside += to[i] - from[i];
+        }
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        if (end <= start) return;
+        float stepM = min(inside, end - start) / ${config.steps.toFixed(1)};
+        // Soft lumps that drift up, read once a little way in.
+        vec3 skin = eye + way * (start + min(1.5, (end - start) * 0.5));
+        float lumps = textureLod(noise, skin * 0.16 - vec3(0.0, timeSec * 0.03, 0.0), 0.0).r * 0.6 + textureLod(noise, skin * 0.45 - vec3(0.0, timeSec * 0.05, 0.0), 0.0).r * 0.4;
+        // Every pixel starts a little further or less far along, so the steps do not show as slices.
+        float at = start + stepM * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        vec3 light = vec3(0.0);
+        float through = 1.0; // how much of what is behind still shows
+        for (int n = 0; n < ${config.steps}; n++) {
+          bool here = false;
+          float next = 1e9;
+          for (int i = 0; i < count; i++) {
+            if (to[i] <= from[i]) continue;
+            if (at >= from[i] && at < to[i]) here = true;
+            else if (from[i] > at) next = min(next, from[i]);
+          }
+          if (!here) {
+            if (next > end) break;
+            at = next + stepM * 0.5;
+          }
+          vec3 spot = eye + way * at;
+          vec2 cube = textureLod(room, (spot - ${vec3(corner)}) / ${vec3([size.x * config.cubeM, size.y * config.cubeM, size.z * config.cubeM])}, 0.0).rg;
+          float hole = textureLod(noise, spot * 0.3 - vec3(0.0, timeSec * 0.04, 0.0), 0.0).r;
+          float thick = max(cube.r * ${config.mostPerM.toFixed(1)} - hole * ${config.frayPerM.toFixed(2)}, 0.0);
+          float past = exp(-thick * stepM * (0.7 + 0.6 * lumps));
+          light += through * (1.0 - past) * mix(${vec3(config.warmColour)}, ${vec3(config.coldColour)}, cube.g) * (0.8 + 0.4 * lumps);
+          through *= past;
+          if (through < 0.03) break;
+          at += stepM;
+        }
+        gl_FragColor = vec4(light, through);
+      }`);
+    this.over = step(`
+      uniform sampler2D picture, depth, smoke;
+      uniform vec2 nearFar;
+      float farM(ivec2 pixel) { return nearFar.x * nearFar.y / (nearFar.y - texelFetch(depth, pixel, 0).x * (nearFar.y - nearFar.x)); }
+      void main() {
+        ivec2 pixel = ivec2(gl_FragCoord.xy);
+        ivec2 last = textureSize(depth, 0) - 1, lastSmall = textureSize(smoke, 0) - 1;
+        float own = farM(pixel);
+        vec2 place = gl_FragCoord.xy / ${config.drawnAtOneOver.toFixed(1)} - 0.5;
+        ivec2 corner = ivec2(floor(place));
+        vec2 part = fract(place);
+        vec4 sum = vec4(0.0);
+        float weights = 0.0;
+        for (int k = 0; k < 4; k++) {
+          ivec2 beside = ivec2(k & 1, k >> 1);
+          ivec2 small = clamp(corner + beside, ivec2(0), lastSmall);
+          float near = (beside.x == 1 ? part.x : 1.0 - part.x) * (beside.y == 1 ? part.y : 1.0 - part.y) + 0.01;
+          float weight = near / (0.02 + abs(farM(min(small * ${config.drawnAtOneOver}, last)) - own) / own);
+          sum += texelFetch(smoke, small, 0) * weight;
+          weights += weight;
+        }
+        sum /= weights;
+        vec4 behind = texelFetch(picture, pixel, 0);
+        gl_FragColor = vec4(behind.rgb * sum.a + sum.rgb, behind.a);
+      }`);
   }
 
-  /** Before each frame: which clouds are in view. With none, the step is left out. */
+  override setSize(width: number, height: number): void {
+    this.smoke.setSize(Math.ceil(width / config.drawnAtOneOver), Math.ceil(height / config.drawnAtOneOver));
+  }
+
+  /** Before each frame: which clouds are in view. With none, the steps are left out. */
   prepare(timeSec: number): void {
-    this.camera.updateMatrixWorld(); // it has just been moved for this frame; the room's own step would only update it later
-    this.toScreen.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    const { camera, clouds, uniforms } = this;
+    camera.updateMatrixWorld(); // it has just been moved for this frame; the room's own step would only update it later
+    this.toScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.toScreen);
-    const { uniforms } = this.material;
     let count = 0;
-    for (const { centre, radiusM, thicknessPerM, look } of this.clouds.list) {
-      if (!this.frustum.intersectsSphere(this.sphere.set(centre, radiusM))) continue;
-      (uniforms.place.value as THREE.Vector4[])[count].set(centre.x, centre.y, centre.z, radiusM);
-      (uniforms.look.value as THREE.Vector4[])[count].set(...look.colour, thicknessPerM);
+    for (const { bounds } of clouds.list) {
+      if (!this.frustum.intersectsBox(bounds)) continue;
+      uniforms.least.value[count].copy(bounds.min);
+      uniforms.most.value[count].copy(bounds.max);
       count++;
     }
+    this.enabled = count > 0 || !this.prepared;
+    if (!this.enabled) return;
     uniforms.count.value = count;
     uniforms.timeSec.value = timeSec;
-    (uniforms.toWorld.value as THREE.Matrix4).copy(this.toScreen).invert();
-    this.camera.getWorldPosition(uniforms.eye.value as THREE.Vector3);
-    this.enabled = count > 0;
+    uniforms.toWorld.value.copy(this.toScreen).invert();
+    camera.getWorldPosition(uniforms.eye.value);
+    if (clouds.changes === this.shownChanges || timeSec - this.shownAtSec < 1 / config.picturesPerSec) return;
+    this.shownChanges = clouds.changes;
+    this.shownAtSec = timeSec;
+    this.writeCubes();
   }
 
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
-    this.material.uniforms.picture.value = readBuffer.texture;
-    this.material.uniforms.depth.value = readBuffer.depthTexture;
+    this.prepared = true;
+    this.uniforms.picture.value = readBuffer.texture;
+    this.uniforms.depth.value = readBuffer.depthTexture;
+    renderer.setRenderTarget(this.smoke);
+    this.look.render(renderer);
     renderer.setRenderTarget(writeBuffer);
-    this.quad.render(renderer);
+    this.over.render(renderer);
+  }
+
+  /** The clouds as they are now, into the copy that was used longest ago. */
+  private writeCubes(): void {
+    const copy = this.copies.shift()!;
+    this.copies.push(copy);
+    const { bytes, written } = copy;
+    const { solid, shut, step } = this.clouds.grid;
+    for (let n = 0; n < copy.count; n++) bytes[written[n] * 2] = bytes[written[n] * 2 + 1] = 0;
+    copy.count = 0;
+    const write = (cube: number, value: number, cold: number): void => {
+      const had = bytes[cube * 2];
+      if (had === 0) written[copy.count++] = cube;
+      bytes[cube * 2] = value;
+      bytes[cube * 2 + 1] = had === 0 ? cold : (bytes[cube * 2 + 1] * had + cold * value) / (had + value);
+    };
+    for (const { thickness, cubes, count, share, look } of this.clouds.list) {
+      const toByte = (share * 255) / config.mostPerM;
+      const cold = look.cold * 255;
+      for (let n = 0; n < count; n++) {
+        const cube = cubes[n];
+        const own = Math.round(Math.min(thickness[cube] * toByte, 255));
+        if (own === 0) continue;
+        write(cube, Math.min(bytes[cube * 2] + own, 255), cold);
+        // The picture blends neighbouring cubes, so smoke would turn pale in front of a wall: the cube in the wall gets it too.
+        if (shut[cube] === 0) continue;
+        for (let side = 0; side < 6; side++) {
+          const next = cube + step[side];
+          if (shut[cube] & (1 << side) && solid[next] === 1 && bytes[next * 2] < own) write(next, own, cold);
+        }
+      }
+    }
+    copy.texture.needsUpdate = true;
+    this.uniforms.room.value = copy.texture;
   }
 }
 
-/** Soft random blobs that repeat in every direction: cloudiness to read swirls from. */
+/** The rule's soft blobs as a picture to read lumps and holes from. */
 function noisePicture(): THREE.Data3DTexture {
-  const data = new Uint8Array(noiseSize ** 3);
-  // Two sizes of blob: every cell its own value, over one value for each 4 x 4 x 4 cells (smoothed by the reading below).
-  const coarse = 8;
-  const values = Array.from({ length: coarse ** 3 }, () => Math.random());
-  const value = (x: number, y: number, z: number) => values[((z % coarse) * coarse + (y % coarse)) * coarse + (x % coarse)];
-  const ease = (t: number) => t * t * (3 - 2 * t);
-  for (let z = 0, i = 0; z < noiseSize; z++) {
-    for (let y = 0; y < noiseSize; y++) {
-      for (let x = 0; x < noiseSize; x++, i++) {
-        const [cx, cy, cz] = [x, y, z].map((v) => (v * coarse) / noiseSize);
-        const [ix, iy, iz] = [cx, cy, cz].map(Math.floor);
-        const [tx, ty, tz] = [ease(cx - ix), ease(cy - iy), ease(cz - iz)];
-        let sum = 0;
-        for (let k = 0; k < 8; k++) {
-          const [dx, dy, dz] = [k & 1, (k >> 1) & 1, k >> 2];
-          sum += value(ix + dx, iy + dy, iz + dz) * (dx ? tx : 1 - tx) * (dy ? ty : 1 - ty) * (dz ? tz : 1 - tz);
-        }
-        data[i] = Math.round(255 * Math.min(Math.max((sum - 0.5) * 1.5 + 0.5, 0), 1));
-      }
-    }
-  }
-  const texture = new THREE.Data3DTexture(data, noiseSize, noiseSize, noiseSize);
+  const texture = new THREE.Data3DTexture(noise, noiseSize, noiseSize, noiseSize);
   texture.format = THREE.RedFormat;
   texture.minFilter = texture.magFilter = THREE.LinearFilter;
   texture.wrapS = texture.wrapT = texture.wrapR = THREE.RepeatWrapping;

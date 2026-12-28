@@ -11,6 +11,7 @@ import { buildGreybox } from '../src/level/greybox';
 import type { LevelBox, LevelDressing } from '../src/level/levelData';
 import { drawBoxModels, drawDressing, type LoadedModel } from '../src/level/models';
 import { Clouds } from '../src/life/clouds';
+import { SmokeGrid } from '../src/life/smokeGrid';
 import { buildCodeModel } from '../src/life/codeModels';
 import { Gas } from '../src/life/gas';
 import { Leaks } from '../src/life/leaks';
@@ -38,7 +39,7 @@ function setUp(boxes: RoomBox[] = [], dressing: LevelDressing[] = [bottle]) {
   const hurt: Record<string, number> = {};
   const target = (name: string, xM: number, zM = 0): BlastTarget => ({ chest: (out) => out.set(xM, 1, zM), vulnerable: () => true, hurt: (damage) => (hurt[name] = (hurt[name] ?? 0) + damage) });
   const grenades = new GrenadeSystem(new Scene(), events, collision, new PerspectiveCamera(), [target('beside', 0, 1.2), target('west', -4), target('far', 0, 7)], target('rook', 0, -3), () => new Object3D());
-  new Leaks(events, dressing, [store], models, collision, new Clouds());
+  new Leaks(events, dressing, [store], models, collision, new Clouds(new SmokeGrid([store]), 1 / 60));
   const gas = new Gas(events, dressing, [store], models, collision, (position, byPlayer, power, source) => grenades.explode(position, byPlayer, power, source));
   const exploded: string[] = [];
   events.on('gas:exploded', ({ id }) => exploded.push(id));

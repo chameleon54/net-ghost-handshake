@@ -31,7 +31,7 @@ export class Picture {
     const size = renderer.getSize(new THREE.Vector2());
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(size.x, size.y) }));
     this.composer.addPass(new RenderPass(scene, camera));
-    this.clouds = new CloudPass(camera, clouds);
+    this.clouds = new CloudPass(renderer, camera, clouds);
     this.composer.addPass(this.clouds);
     this.weapon = new RenderPass(weaponScene, weaponCamera);
     this.weapon.clear = false;

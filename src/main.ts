@@ -59,6 +59,7 @@ import { PropSystem } from './props/props';
 import { PropsView } from './props/propsView';
 import { Life } from './life/life';
 import { Clouds } from './life/clouds';
+import { SmokeGrid } from './life/smokeGrid';
 import { Fixtures } from './life/fixtures';
 import { Gas } from './life/gas';
 import { HangingLights } from './life/hangingLights';
@@ -72,7 +73,6 @@ import { loadRapier, PhysicsWorld } from './props/physicsWorld';
 import { lightingConfig } from './config/lighting';
 import { loopConfig } from './config/loop';
 import { playerConfig } from './config/player';
-import { leakLooks } from './config/leaks';
 import { BurntGas } from './fx/burntGas';
 import { ElectricFx } from './fx/electricFx';
 import { LeakFx } from './fx/leakFx';
@@ -380,8 +380,10 @@ for (const { world } of standIns) {
   world.squadmates = activeEnemies;
   world.glass = level.glass; // their misses prefer to strike glass near Rook (5.4)
 }
-// Clouds of steam and powder (5.8 part B) hide people: enemies from Rook, and him from them.
-const clouds = new Clouds();
+// Clouds of steam and powder (5.8 part B) hide people: enemies from Rook, and him from them. They fill the room cube by cube (5.9).
+const clouds = new Clouds(new SmokeGrid(levelData.boxes, level.glass), 1 / loopConfig.updateRateHz);
+weaponEvents.on('glass:cracked', ({ pane }) => clouds.glassHit(pane));
+weaponEvents.on('glass:broken', ({ pane }) => clouds.glassHit(pane));
 for (const { world } of standIns) world.clouds = clouds;
 /** Keeping apart (4.16): each stand-in's body, and whether it holds its spot (in cover, or standing) this update. */
 const spacedBodies = standIns.map(({ enemy }) => ({ feet: enemy.feet, fixed: false, enemy }));
@@ -769,7 +771,7 @@ const loop = new Loop(
     impactFx.update(stepSec);
     electricFx.update(stepSec);
     leaks.update(stepSec);
-    clouds.update(stepSec);
+    clouds.update();
     glassFx.update(stepSec);
     if (propSystem && rookMover) {
       const { physics } = propSystem;
@@ -1008,9 +1010,7 @@ const waiting = scene.children.filter((child) => !child.visible && !(child insta
 const culled = waiting.filter((child) => child.frustumCulled);
 for (const child of waiting) child.visible = true;
 for (const child of culled) child.frustumCulled = false;
-clouds.add(leakLooks.pipe.cloud!, camera.position); // a cloud to prepare too
 viewmodel.warmUp(() => picture.render(true));
-clouds.clear();
 for (const child of waiting) child.visible = false;
 for (const child of culled) child.frustumCulled = true;
 loop.start();
