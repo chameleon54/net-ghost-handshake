@@ -42,6 +42,15 @@ export const dialogueConfigDefaults = {
   flankWarnLatestSec: 4,
   /** Somebody who comes out this far to the side of where Rook looks, or further, is behind him. */
   behindFromDeg: 135,
+  /** Rook answers this share of the lines he could answer (never while his health is low). */
+  replyShare: 0.5,
+  /** PP's extras: at most one in this long. */
+  extraGapSec: 25,
+  /** Glass that breaks this close to Rook is worth a word. */
+  glassNearM: 4,
+  /** So is staying within `idleRadiusM` of one spot for this long in a fight. */
+  idleSec: 40,
+  idleRadiusM: 2.5,
 } as const;
 
 /** The live values the game reads. The debug panel (dev server only) changes these; Reset puts the defaults above back. */

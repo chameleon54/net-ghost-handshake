@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dialogueConfigDefaults } from '../src/config/dialogue';
 import { EventBus } from '../src/core/events';
-import { answerLines, contractorLines, dialogueLines, type DialogueTrigger } from '../src/data/dialogue';
+import { answerLines, contractorLines, dialogueLines, type DialogueLine, type DialogueTrigger } from '../src/data/dialogue';
 import { dialogueFolder } from '../src/debug/tuning';
 import { Dialogue, readingSec } from '../src/dialogue/dialogue';
 import type { WeaponEvents } from '../src/weapons/events';
@@ -127,16 +127,75 @@ describe('dialogue (6.1)', () => {
   });
 });
 
+describe('an answer to a line (6.3)', () => {
+  const answered = { ...line('asked'), reply: { ...line('answer'), speaker: 'rook' as const } };
+  function withAnswer(mayReply = true) {
+    const events = new EventBus<WeaponEvents>();
+    const said: string[] = [];
+    events.on('dialogue:started', ({ line }) => said.push(line.id));
+    const dialogue = new Dialogue({ ...script, asks: { priority: 2, cooldownSec: 5, lines: [answered] } }, events);
+    dialogue.mayReply = () => mayReply;
+    const run = (sec: number) => {
+      for (let i = 0; i < Math.round(sec / stepSec); i++) dialogue.update(stepSec);
+    };
+    return { dialogue, said, run };
+  }
+
+  it('comes right after the line, once, and only if it may', () => {
+    for (const may of [true, false]) {
+      const { dialogue, said, run } = withAnswer(may);
+      dialogue.trigger('asks');
+      run(lineSec - 0.1);
+      expect(said).toEqual(['asked']);
+      run(20);
+      expect(said).toEqual(may ? ['asked', 'answer'] : ['asked']);
+      expect(dialogue.quiet).toBe(true);
+    }
+  });
+
+  it('not when the line was cut off, somebody waits to speak, or what it said is over', () => {
+    for (const why of ['cut off', 'waiting', 'over'] as const) {
+      const { dialogue, said, run } = withAnswer();
+      let so = true;
+      dialogue.trigger('asks', null, () => so);
+      run(0.5);
+      if (why === 'cut off') dialogue.trigger('urgent');
+      if (why === 'waiting') dialogue.trigger('idle');
+      so = why !== 'over';
+      run(20);
+      expect(said, why).not.toContain('answer');
+    }
+  });
+
+  it('gives way to any new line, and is forgotten at death', () => {
+    const { dialogue, said, run } = withAnswer();
+    dialogue.trigger('asks');
+    run(lineSec + 0.3);
+    dialogue.trigger('idle');
+    run(stepSec);
+    expect(said).toEqual(['asked', 'answer', 'idle']);
+    run(20);
+    dialogue.trigger('asks');
+    run(1);
+    dialogue.clear();
+    run(20);
+    expect(said.filter((id) => id === 'answer')).toHaveLength(1);
+  });
+});
+
 describe('the lines', () => {
   it('have ids that are used once and name their speaker and trigger', () => {
     const seen = new Set<string>();
     for (const [name, { lines }] of [...Object.entries(dialogueLines), ...Object.entries(contractorLines), ...Object.entries(answerLines)]) {
       expect(lines.length, name).toBeGreaterThan(0);
-      for (const { id, speaker, text } of lines) {
+      for (const { id, speaker, text, reply } of lines as readonly DialogueLine[]) {
         expect(seen.has(id), `${id} is used twice`).toBe(false);
         seen.add(id);
         expect(id).toMatch(new RegExp(`^${speaker}_${name}_\\d\\d$`));
         expect(text.trim(), id).not.toBe('');
+        if (!reply) continue;
+        expect(reply.speaker, id).toBe('rook');
+        expect(reply.id).toBe(id.replace('pp_', 'rook_'));
       }
     }
   });

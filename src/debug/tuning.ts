@@ -850,6 +850,11 @@ export const dialogueFolder: Folder<keyof DialogueConfig> = {
     { key: 'flankWarnDelaySec', label: 'PP: warns of a flanker after (s)', min: 0, max: 5, step: 0.1 },
     { key: 'flankWarnLatestSec', label: 'PP: at the latest after (s)', min: 0.5, max: 10, step: 0.5 },
     { key: 'behindFromDeg', label: 'PP: "behind you" from (degrees)', min: 90, max: 180, step: 5 },
+    { key: 'replyShare', label: 'Rook answers (share of lines)', min: 0, max: 1, step: 0.05 },
+    { key: 'extraGapSec', label: 'PP: pause between extras (s)', min: 0, max: 120, step: 5 },
+    { key: 'glassNearM', label: 'PP: glass breaks near within (m)', min: 0, max: 20, step: 0.5 },
+    { key: 'idleSec', label: 'PP: too long in one spot after (s)', min: 5, max: 180, step: 5 },
+    { key: 'idleRadiusM', label: 'PP: one spot is within (m)', min: 0.5, max: 10, step: 0.5 },
   ],
 };
 

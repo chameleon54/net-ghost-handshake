@@ -41,7 +41,12 @@ export class Dialogue<Name extends string> {
   /** The enemy who shouts it, or null for a voice that is not in the room. */
   by: Shouter | null = null;
 
+  /** May the line that just ended be answered (`DialogueLine.reply`)? Asked once per line; never, unless somebody says so. */
+  mayReply: () => boolean = () => false;
+
   private currentPriority = 0;
+  /** The answer to the line being said, while that line was not cut off. */
+  private reply: { line: DialogueLine; stillTrue: () => boolean } | null = null;
   private leftSec = 0;
   /** Triggers that have not been answered yet, oldest first. */
   private waiting: { name: Name; by: Shouter | null; about: Shouter | null; stillTrue: () => boolean; waitedSec: number }[] = [];
@@ -65,6 +70,11 @@ export class Dialogue<Name extends string> {
     this.waiting.push({ name, by, about, stillTrue, waitedSec: 0 });
   }
 
+  /** Nobody speaks and nobody waits to. */
+  get quiet(): boolean {
+    return !this.current && this.waiting.length === 0;
+  }
+
   /** `by` no longer needs to say `name`: he has just said as much another way. */
   forget(name: Name, by: Shouter): void {
     this.waiting = this.waiting.filter((entry) => entry.name !== name || entry.by !== by);
@@ -79,7 +89,10 @@ export class Dialogue<Name extends string> {
     this.leftSec -= dtSec;
     if (this.leftSec <= 0 || (this.by && !this.by.awake)) this.current = this.by = null;
     this.waiting = this.waiting.filter(({ by, stillTrue }) => (!by || by.awake) && stillTrue());
-    if (this.waiting.length === 0) return;
+    if (this.waiting.length === 0) {
+      if (!this.current) this.answer();
+      return;
+    }
 
     const next = this.waiting.reduce((best, entry) => (this.script[entry.name].priority < this.script[best.name].priority ? entry : best));
     if (!this.current || this.script[next.name].priority < this.currentPriority) {
@@ -93,13 +106,14 @@ export class Dialogue<Name extends string> {
   /** Silence, with nothing waiting and nothing remembered (death and restart). */
   clear(): void {
     this.current = this.by = null;
+    this.reply = null;
     this.leftSec = 0;
     this.waiting = [];
     this.quietLeftSec.clear();
     this.lastLine.clear();
   }
 
-  private say({ name, by, about }: { name: Name; by: Shouter | null; about: Shouter | null }): void {
+  private say({ name, by, about, stillTrue }: { name: Name; by: Shouter | null; about: Shouter | null; stillTrue: () => boolean }): void {
     const { lines, priority, cooldownSec } = this.script[name];
     const last = this.lastLine.get(name);
     const choices = lines.length > 1 ? lines.filter((line) => line !== last) : lines;
@@ -107,10 +121,22 @@ export class Dialogue<Name extends string> {
     this.lastLine.set(name, choice);
     const line = { ...choice, text: withName(choice.text, about) };
     this.quietLeftSec.set(name, cooldownSec);
+    this.reply = choice.reply ? { line: choice.reply, stillTrue } : null;
+    this.start(name, line, priority, by, about);
+  }
+
+  /** The line before it is over and nobody waits: its answer, now and then. Anything new cuts it off. */
+  private answer(): void {
+    const { reply } = this;
+    this.reply = null;
+    if (reply?.stillTrue() && this.mayReply()) this.start('reply', reply.line, Infinity, null, null);
+  }
+
+  private start(trigger: string, line: DialogueLine, priority: number, by: Shouter | null, about: Shouter | null): void {
     this.current = line;
     this.by = by;
     this.currentPriority = priority;
     this.leftSec = readingSec(line.text);
-    this.events.emit('dialogue:started', { trigger: name, line, by, about });
+    this.events.emit('dialogue:started', { trigger, line, by, about });
   }
 }

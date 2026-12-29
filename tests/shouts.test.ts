@@ -138,7 +138,7 @@ describe("the enemies' shouts (6.2)", () => {
     const comms = new Dialogue(dialogueLines, events);
     call('grenade_out', enemy());
     run(0.2);
-    comms.trigger('heal_used'); // the least important of all
+    comms.trigger('knife_kill'); // among the least important
     comms.update(stepSec);
     expect(comms.current).not.toBeNull();
     expect(shouts.current).not.toBeNull();
@@ -155,7 +155,7 @@ describe("the enemies' shouts (6.2)", () => {
     expect(heard[1].options!.rate!).toBeLessThan(heard[0].options!.rate!);
     heard.length = 0;
     events.emit('dialogue:started', { trigger: '', line: dialogueLines.weapon_jammed.lines[0], by: null, about: null });
-    events.emit('dialogue:started', { trigger: '', line: dialogueLines.heal_used.lines[0], by: null, about: null });
+    events.emit('dialogue:started', { trigger: '', line: dialogueLines.knife_kill.lines[0].reply, by: null, about: null });
     expect(heard.map((h) => h.name)).toEqual(['radio-blip']);
   });
 

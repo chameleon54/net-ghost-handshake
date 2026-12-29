@@ -578,7 +578,7 @@ const rookHears = (by: Shouter): boolean => {
 shoutCallouts(weaponEvents, shouts, rookHears, () => weapons.gun);
 const grenadeNear = (): boolean =>
   grenades.liveEnemyGrenades().some(({ x, z }) => Math.hypot(x - player.position.x, z - player.position.z) <= grenadeConfig.blastRadiusM + enemyGrenadeConfig.warningExtraM);
-const comms = new Comms(weaponEvents, dialogue, { health: playerHealth, heals, squad: activeEnemies, gun: () => weapons.gun, bearingRad: (x, z) => bearingRad(camera, x, z), grenadeNear });
+const comms = new Comms(weaponEvents, dialogue, { position: player.position, health: playerHealth, heals, squad: activeEnemies, gun: () => weapons.gun, bearingRad: (x, z) => bearingRad(camera, x, z), grenadeNear });
 const answering = new Answers(weaponEvents, shouts, answers, activeEnemies, rookHears);
 function silence(): void {
   for (const channel of [dialogue, comms, shouts, answering, answers]) channel.clear();

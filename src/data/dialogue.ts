@@ -21,6 +21,8 @@ export interface DialogueLine {
   text: string;
   /** The words in this colour instead of white, for a line that is a warning. */
   colour?: string;
+  /** What Rook answers now and then, right after it (6.3), if what the line says is still so. */
+  reply?: DialogueLine;
 }
 
 export interface DialogueTrigger {
@@ -32,7 +34,10 @@ export interface DialogueTrigger {
   lines: readonly DialogueLine[];
 }
 
-/** PP and Rook. The importance: 1 to 3 is Rook's life, 4 what comes at him, 5 the rest. A worse state of health cuts off a better one.
+/** The importance of PP's extras: behind everything else. */
+export const extraImportance = 6;
+
+/** PP, and Rook's answers. The importance: 1 to 3 is Rook's life, 4 what comes at him, 5 his gun, 6 the extras. A worse state of health cuts off a better one.
  * The states of health have no pause: `Vitals` tells each once, and one that a pause swallowed would leave Rook in the dark. */
 export const dialogueLines = {
   health_low: {
@@ -47,8 +52,8 @@ export const dialogueLines = {
     priority: 2,
     cooldownSec: 0,
     lines: [
-      { id: 'pp_health_below_half_01', speaker: 'pp', text: 'Under half. Careful.' },
-      { id: 'pp_health_below_half_02', speaker: 'pp', text: "You're below half, Rook." },
+      { id: 'pp_health_below_half_01', speaker: 'pp', text: 'Under half. Careful.', reply: { id: 'rook_health_below_half_01', speaker: 'rook', text: "I've had worse." } },
+      { id: 'pp_health_below_half_02', speaker: 'pp', text: "You're below half, Rook.", reply: { id: 'rook_health_below_half_02', speaker: 'rook', text: 'I noticed.' } },
     ],
   },
   /** Healed: nearly full again, or not quite. */
@@ -56,16 +61,16 @@ export const dialogueLines = {
     priority: 3,
     cooldownSec: 0,
     lines: [
-      { id: 'pp_health_good_01', speaker: 'pp', text: 'Vitals are good.' },
-      { id: 'pp_health_good_02', speaker: 'pp', text: "There he is. You're good." },
+      { id: 'pp_health_good_01', speaker: 'pp', text: 'Vitals are good.', reply: { id: 'rook_health_good_01', speaker: 'rook', text: 'Feels good.' } },
+      { id: 'pp_health_good_02', speaker: 'pp', text: "There he is. You're good.", reply: { id: 'rook_health_good_02', speaker: 'rook', text: 'Never left.' } },
     ],
   },
   health_better: {
     priority: 3,
     cooldownSec: 0,
     lines: [
-      { id: 'pp_health_better_01', speaker: 'pp', text: 'Better. Not great.' },
-      { id: 'pp_health_better_02', speaker: 'pp', text: 'Better. Still patchy.' },
+      { id: 'pp_health_better_01', speaker: 'pp', text: 'Better. Not great.', reply: { id: 'rook_health_better_01', speaker: 'rook', text: "It'll do." } },
+      { id: 'pp_health_better_02', speaker: 'pp', text: 'Better. Still patchy.', reply: { id: 'rook_health_better_02', speaker: 'rook', text: 'Good enough.' } },
     ],
   },
   /** Regeneration stopped: with a heal item left, and without. */
@@ -73,16 +78,16 @@ export const dialogueLines = {
     priority: 4,
     cooldownSec: 0,
     lines: [
-      { id: 'pp_health_capped_01', speaker: 'pp', text: "That's half back. Patch up." },
-      { id: 'pp_health_capped_02', speaker: 'pp', text: 'Half is all you get. Use a patch.' },
+      { id: 'pp_health_capped_01', speaker: 'pp', text: "That's half back. Patch up.", reply: { id: 'rook_health_capped_01', speaker: 'rook', text: 'In a second.' } },
+      { id: 'pp_health_capped_02', speaker: 'pp', text: 'Half is all you get. Use a patch.', reply: { id: 'rook_health_capped_02', speaker: 'rook', text: 'When I get a second.' } },
     ],
   },
   health_capped_no_heals: {
     priority: 4,
     cooldownSec: 0,
     lines: [
-      { id: 'pp_health_capped_no_heals_01', speaker: 'pp', text: "That's half back. No patches left." },
-      { id: 'pp_health_capped_no_heals_02', speaker: 'pp', text: "Half is all you get. You're out of patches." },
+      { id: 'pp_health_capped_no_heals_01', speaker: 'pp', text: "That's half back. No patches left.", reply: { id: 'rook_health_capped_no_heals_01', speaker: 'rook', text: 'Figures.' } },
+      { id: 'pp_health_capped_no_heals_02', speaker: 'pp', text: "Half is all you get. You're out of patches.", reply: { id: 'rook_health_capped_no_heals_02', speaker: 'rook', text: "Then I'll stop getting hit." } },
     ],
   },
   /** The first hit after a quiet spell. */
@@ -90,8 +95,8 @@ export const dialogueLines = {
     priority: 5,
     cooldownSec: 8,
     lines: [
-      { id: 'pp_health_hit_01', speaker: 'pp', text: "You're hit." },
-      { id: 'pp_health_hit_02', speaker: 'pp', text: 'That one got you.' },
+      { id: 'pp_health_hit_01', speaker: 'pp', text: "You're hit.", reply: { id: 'rook_health_hit_01', speaker: 'rook', text: "You don't say." } },
+      { id: 'pp_health_hit_02', speaker: 'pp', text: 'That one got you.', reply: { id: 'rook_health_hit_02', speaker: 'rook', text: 'Barely.' } },
     ],
   },
   /** On the death screen. */
@@ -116,32 +121,32 @@ export const dialogueLines = {
     priority: 3,
     cooldownSec: 6,
     lines: [
-      { id: 'pp_pincer_warning_01', speaker: 'pp', text: 'Both sides! They want you boxed in.' },
-      { id: 'pp_pincer_warning_02', speaker: 'pp', text: 'Two of them, one each side!' },
+      { id: 'pp_pincer_warning_01', speaker: 'pp', text: 'Both sides! They want you boxed in.', reply: { id: 'rook_pincer_warning_01', speaker: 'rook', text: 'One at a time, then.' } },
+      { id: 'pp_pincer_warning_02', speaker: 'pp', text: 'Two of them, one each side!', reply: { id: 'rook_pincer_warning_02', speaker: 'rook', text: 'Lucky me.' } },
     ],
   },
   flank_warning_left: {
     priority: 4,
     cooldownSec: 6,
     lines: [
-      { id: 'pp_flank_warning_left_01', speaker: 'pp', text: 'One coming round your left.' },
-      { id: 'pp_flank_warning_left_02', speaker: 'pp', text: 'On your left, going round you.' },
+      { id: 'pp_flank_warning_left_01', speaker: 'pp', text: 'One coming round your left.', reply: { id: 'rook_flank_warning_left_01', speaker: 'rook', text: 'Got it.' } },
+      { id: 'pp_flank_warning_left_02', speaker: 'pp', text: 'On your left, going round you.', reply: { id: 'rook_flank_warning_left_02', speaker: 'rook', text: 'Copy.' } },
     ],
   },
   flank_warning_right: {
     priority: 4,
     cooldownSec: 6,
     lines: [
-      { id: 'pp_flank_warning_right_01', speaker: 'pp', text: 'One coming round your right.' },
-      { id: 'pp_flank_warning_right_02', speaker: 'pp', text: 'On your right, going round you.' },
+      { id: 'pp_flank_warning_right_01', speaker: 'pp', text: 'One coming round your right.', reply: { id: 'rook_flank_warning_right_01', speaker: 'rook', text: 'Got it.' } },
+      { id: 'pp_flank_warning_right_02', speaker: 'pp', text: 'On your right, going round you.', reply: { id: 'rook_flank_warning_right_02', speaker: 'rook', text: 'Copy.' } },
     ],
   },
   flank_warning_behind: {
     priority: 4,
     cooldownSec: 6,
     lines: [
-      { id: 'pp_flank_warning_behind_01', speaker: 'pp', text: 'One going round behind you.' },
-      { id: 'pp_flank_warning_behind_02', speaker: 'pp', text: 'Behind you, Rook. One coming.' },
+      { id: 'pp_flank_warning_behind_01', speaker: 'pp', text: 'One going round behind you.', reply: { id: 'rook_flank_warning_behind_01', speaker: 'rook', text: 'Got it.' } },
+      { id: 'pp_flank_warning_behind_02', speaker: 'pp', text: 'Behind you, Rook. One coming.', reply: { id: 'rook_flank_warning_behind_02', speaker: 'rook', text: 'Copy.' } },
     ],
   },
   /** They come because of his gun: empty, reloading or jammed. */
@@ -149,32 +154,75 @@ export const dialogueLines = {
     priority: 4,
     cooldownSec: 10,
     lines: [
-      { id: 'pp_enemy_pushing_01', speaker: 'pp', text: "They heard that. They're coming." },
-      { id: 'pp_enemy_pushing_02', speaker: 'pp', text: 'Here they come!' },
+      { id: 'pp_enemy_pushing_01', speaker: 'pp', text: "They heard that. They're coming.", reply: { id: 'rook_enemy_pushing_01', speaker: 'rook', text: 'Good.' } },
+      { id: 'pp_enemy_pushing_02', speaker: 'pp', text: 'Here they come!', reply: { id: 'rook_enemy_pushing_02', speaker: 'rook', text: 'Let them.' } },
     ],
   },
   mag_empty: {
     priority: 5,
     cooldownSec: 15,
     lines: [
-      { id: 'pp_mag_empty_01', speaker: 'pp', text: "You're empty." },
-      { id: 'pp_mag_empty_02', speaker: 'pp', text: 'Magazine is empty. Reload.' },
+      { id: 'pp_mag_empty_01', speaker: 'pp', text: "You're empty.", reply: { id: 'rook_mag_empty_01', speaker: 'rook', text: 'I know.' } },
+      { id: 'pp_mag_empty_02', speaker: 'pp', text: 'Magazine is empty. Reload.', reply: { id: 'rook_mag_empty_02', speaker: 'rook', text: 'I can count.' } },
     ],
   },
   weapon_jammed: {
     priority: 5,
     cooldownSec: 20,
     lines: [
-      { id: 'pp_weapon_jammed_01', speaker: 'pp', text: "It's jammed. Aye, I can hear it from here." },
-      { id: 'pp_weapon_jammed_02', speaker: 'pp', text: 'Stop mashing the trigger and clear it.' },
+      { id: 'pp_weapon_jammed_01', speaker: 'pp', text: "It's jammed. Aye, I can hear it from here.", reply: { id: 'rook_weapon_jammed_01', speaker: 'rook', text: 'Working on it.' } },
+      { id: 'pp_weapon_jammed_02', speaker: 'pp', text: 'Stop mashing the trigger and clear it.', reply: { id: 'rook_weapon_jammed_02', speaker: 'rook', text: 'Thanks, PP.' } },
     ],
   },
-  heal_used: {
-    priority: 6,
+  // The extras (decision 355): one at a time with one pause for all of them, and only when the radio is quiet.
+  weapon_overheating: {
+    priority: extraImportance,
+    cooldownSec: 60,
+    lines: [
+      { id: 'pp_weapon_overheating_01', speaker: 'pp', text: "That barrel's cooking. Ease off.", reply: { id: 'rook_weapon_overheating_01', speaker: 'rook', text: 'Tell them to ease off.' } },
+      { id: 'pp_weapon_overheating_02', speaker: 'pp', text: "You're running hot, Rook.", reply: { id: 'rook_weapon_overheating_02', speaker: 'rook', text: 'Keeps my hands warm.' } },
+    ],
+  },
+  /** He looked at the magazine in the gun, and there is little in it. */
+  mag_checked_low: {
+    priority: extraImportance,
     cooldownSec: 20,
     lines: [
-      { id: 'rook_heal_used_01', speaker: 'rook', text: 'Patched up.' },
-      { id: 'rook_heal_used_02', speaker: 'rook', text: 'Better. Moving.' },
+      { id: 'pp_mag_checked_low_01', speaker: 'pp', text: "That one's nearly dry.", reply: { id: 'rook_mag_checked_low_01', speaker: 'rook', text: 'Nearly.' } },
+      { id: 'pp_mag_checked_low_02', speaker: 'pp', text: 'Not much left in there.', reply: { id: 'rook_mag_checked_low_02', speaker: 'rook', text: 'Enough.' } },
+    ],
+  },
+  grenade_looted: {
+    priority: extraImportance,
+    cooldownSec: 20,
+    lines: [
+      { id: 'pp_grenade_looted_01', speaker: 'pp', text: 'Finders keepers.', reply: { id: 'rook_grenade_looted_01', speaker: 'rook', text: "They won't miss it." } },
+      { id: 'pp_grenade_looted_02', speaker: 'pp', text: 'Oh, a present.', reply: { id: 'rook_grenade_looted_02', speaker: 'rook', text: "They shouldn't have." } },
+    ],
+  },
+  knife_kill: {
+    priority: extraImportance,
+    cooldownSec: 20,
+    lines: [
+      { id: 'pp_knife_kill_01', speaker: 'pp', text: 'Up close. Nice.', reply: { id: 'rook_knife_kill_01', speaker: 'rook', text: 'He was in the way.' } },
+      { id: 'pp_knife_kill_02', speaker: 'pp', text: 'A knife? Really?', reply: { id: 'rook_knife_kill_02', speaker: 'rook', text: 'Saves ammo.' } },
+    ],
+  },
+  glass_broken_near: {
+    priority: extraImportance,
+    cooldownSec: 40,
+    lines: [
+      { id: 'pp_glass_broken_near_01', speaker: 'pp', text: 'Mind the glass.', reply: { id: 'rook_glass_broken_near_01', speaker: 'rook', text: 'Which glass?' } },
+      { id: 'pp_glass_broken_near_02', speaker: 'pp', text: 'That sounded expensive.', reply: { id: 'rook_glass_broken_near_02', speaker: 'rook', text: 'Send me the bill.' } },
+    ],
+  },
+  /** He holds one spot for very long in a fight. */
+  idle_too_long: {
+    priority: extraImportance,
+    cooldownSec: 60,
+    lines: [
+      { id: 'pp_idle_too_long_01', speaker: 'pp', text: 'You planning to live there?', reply: { id: 'rook_idle_too_long_01', speaker: 'rook', text: "It's a good spot." } },
+      { id: 'pp_idle_too_long_02', speaker: 'pp', text: "That spot's getting old, Rook.", reply: { id: 'rook_idle_too_long_02', speaker: 'rook', text: 'So am I.' } },
     ],
   },
 } satisfies Record<string, DialogueTrigger>;
