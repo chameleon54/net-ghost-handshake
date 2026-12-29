@@ -101,12 +101,14 @@ describe('the walkway behind the platform', () => {
 });
 
 describe('standing up under a low ceiling', () => {
-  it('stays crouched under the beam after C is released, and stands when out from under it', () => {
+  it('stays crouched under the beam when C is pressed again, and stands when out from under it', () => {
     const { player, input } = newPlayer(6.2, 0, -3.5);
     input.keyDown('KeyC');
     run(player, input, 0.5);
     expect(player.stance.stance).toBe('crouching');
     input.keyUp('KeyC');
+    run(player, input, 0.5);
+    input.keyDown('KeyC');
     run(player, input, 0.5);
     expect(player.stance.stance).toBe('crouching'); // no room
     player.position.set(6.2, 0, -0.5); // out from under the beam

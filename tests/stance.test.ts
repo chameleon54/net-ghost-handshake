@@ -11,15 +11,26 @@ const settings: StanceSettings = {
 };
 const dt = 0.25; // exact in binary, so the timing below has no rounding noise
 
-const idle: StanceInput = { crouchHeld: false, crouchPressed: false, sprintHeld: false, forwardInput: 0, canStand: true };
+const idle: StanceInput = { crouchPressed: false, sprintHeld: false, forwardInput: 0, canStand: true };
 const sprinting: StanceInput = { ...idle, sprintHeld: true, forwardInput: 1 };
-const slidePress: StanceInput = { ...sprinting, crouchHeld: true, crouchPressed: true };
+const slidePress: StanceInput = { ...sprinting, crouchPressed: true };
+const press: StanceInput = { ...idle, crouchPressed: true };
 
 describe('StanceMachine', () => {
-  it('crouches while C is held and stands when it is released', () => {
+  it('crouches on one press of C, stays down, and stands on the next', () => {
     const m = new StanceMachine(settings);
-    m.update({ ...idle, crouchHeld: true, crouchPressed: true }, dt, 0);
+    m.update(press, dt, 0);
     expect(m.stance).toBe('crouching');
+    m.update(idle, dt, 0);
+    expect(m.stance).toBe('crouching');
+    m.update(press, dt, 0);
+    expect(m.stance).toBe('standing');
+  });
+
+  it('stands after a restart', () => {
+    const m = new StanceMachine(settings);
+    m.update(press, dt, 0);
+    m.reset();
     m.update(idle, dt, 0);
     expect(m.stance).toBe('standing');
   });
@@ -38,7 +49,8 @@ describe('StanceMachine', () => {
 
   it('does not sprint while crouching', () => {
     const m = new StanceMachine(settings);
-    m.update({ ...sprinting, crouchHeld: true }, dt, 4);
+    m.update(press, dt, 0);
+    m.update(sprinting, dt, 4);
     expect(m.stance).toBe('crouching');
     expect(m.sprinting).toBe(false);
   });
@@ -67,20 +79,20 @@ describe('StanceMachine', () => {
     const m = new StanceMachine(settings);
     m.update(slidePress, dt, 6);
     expect(m.slideSpeedMps).toBe(8);
-    m.update({ ...idle, crouchHeld: true }, dt, 7); // 0.25 s into 0.5 s
+    m.update(idle, dt, 7); // 0.25 s into 0.5 s
     expect(m.stance).toBe('sliding');
     expect(m.slideSpeedMps).toBeCloseTo(5.5);
-    m.update({ ...idle, crouchHeld: true }, dt, 6); // 0.5 s: finished
-    expect(m.stance).toBe('crouching');
+    m.update(idle, dt, 6); // 0.5 s: finished
+    expect(m.stance).toBe('standing');
   });
 
-  it('releasing C does not cancel the slide, but decides crouch or stand at the end', () => {
+  it('C pressed again during a slide does not cancel it, but leaves him crouched at the end', () => {
     const m = new StanceMachine(settings);
     m.update(slidePress, dt, 6);
-    m.update(idle, dt, 7); // C released mid-slide
+    m.update(press, dt, 7);
     expect(m.stance).toBe('sliding');
     m.update(idle, dt, 6);
-    expect(m.stance).toBe('standing');
+    expect(m.stance).toBe('crouching');
   });
 
   it('ends early when a wall stops the player', () => {
@@ -104,9 +116,10 @@ describe('StanceMachine', () => {
     m.update(idle, dt, 6); // slide over, cooldown starts at 1 s
     expect(m.stance).toBe('standing');
 
-    m.update(slidePress, dt, 6); // 0.75 s left
+    m.update(slidePress, dt, 6); // 0.75 s left: C only crouches him
     expect(m.slideStarted).toBe(false);
-    m.update(idle, dt, 6); // 0.5
+    expect(m.stance).toBe('crouching');
+    m.update(press, dt, 6); // 0.5: up again
     m.update(idle, dt, 6); // 0.25
     m.update(idle, dt, 6); // 0
     m.update(slidePress, dt, 6);
@@ -115,8 +128,8 @@ describe('StanceMachine', () => {
 
   it('stays crouched while there is no room to stand, and stands once there is', () => {
     const m = new StanceMachine(settings);
-    m.update({ ...idle, crouchHeld: true, crouchPressed: true }, dt, 0);
-    m.update({ ...idle, canStand: false }, dt, 0); // C released under a low beam
+    m.update(press, dt, 0);
+    m.update({ ...press, canStand: false }, dt, 0); // C pressed again under a low beam
     expect(m.stance).toBe('crouching');
     m.update({ ...idle, canStand: true }, dt, 0);
     expect(m.stance).toBe('standing');

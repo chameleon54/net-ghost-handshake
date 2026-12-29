@@ -2,6 +2,7 @@ import type { InputConfig } from '../config/input';
 import type { PlayerConfig } from '../config/player';
 import type { AudioConfig } from '../config/audio';
 import type { CasingConfig } from '../config/casing';
+import type { DialogueConfig } from '../config/dialogue';
 import type { DummyConfig } from '../config/dummy';
 import type { GrenadeConfig } from '../config/grenade';
 import type { HealthConfig } from '../config/health';
@@ -819,6 +820,19 @@ export const healthFolder: Folder<HealthKey> = {
     { key: 'fallSlowPerMpsSec', label: 'Extra slow per m/s over safe (s)', min: 0, max: 2, step: 0.05 },
     { key: 'fallSlowMaxSec', label: 'Slow lasts at most (s)', min: 0.5, max: 10, step: 0.5 },
     { key: 'fallSlowSpeedShare', label: 'Walking speed while slowed (share)', min: 0.1, max: 1, step: 0.05 },
+  ],
+};
+
+export const dialogueFolder: Folder<keyof DialogueConfig> = {
+  title: 'Dialogue (6.1)',
+  sliders: [
+    { key: 'waitSec', label: 'A line waits at most (s)', min: 0.5, max: 10, step: 0.5 },
+    { key: 'readBaseSec', label: 'Stays up: at first (s)', min: 0, max: 3, step: 0.1 },
+    { key: 'readPerLetterSec', label: 'Stays up: per letter (s)', min: 0, max: 0.15, step: 0.005 },
+    { key: 'readLeastSec', label: 'Stays up: at least (s)', min: 0.5, max: 5, step: 0.1 },
+    { key: 'fadeSec', label: 'Fades out over (s)', min: 0, max: 1, step: 0.05 },
+    { key: 'textSizePx', label: 'Text size (px)', min: 12, max: 40, step: 1 },
+    { key: 'blipVolume', label: 'Radio blip volume', min: 0, max: 1.5, step: 0.05 },
   ],
 };
 

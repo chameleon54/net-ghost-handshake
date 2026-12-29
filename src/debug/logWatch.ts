@@ -1,4 +1,5 @@
 import type { EventBus } from '../core/events';
+import { speakers } from '../data/dialogue';
 import type { StandInEnemy } from '../enemies/standInEnemy';
 import type { SquadCoordinator } from '../squad/squadCoordinator';
 import type { WeaponEvents } from '../weapons/events';
@@ -70,6 +71,7 @@ export class LogWatch {
     events.on('pickup:taken', ({ kind }) => log.add('Rook', `picked up: ${kind}`));
     // The callout hooks (4.14): what phase 6 will voice, written next to the action that caused it.
     events.on('enemy:callout', ({ kind, speaker, side }) => log.add(this.who(speaker), `callout ${kind}${side ? ` (${side}, as you see it)` : ''}`));
+    events.on('dialogue:started', ({ speaker, id, text }) => log.add(speakers[speaker].name, `says "${text}" (${id})`));
     events.on('enemy:grenade-spotted', () => log.add('squad', 'callout grenade_spotted (an enemy saw your grenade)'));
   }
 

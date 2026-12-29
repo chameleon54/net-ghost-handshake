@@ -5,6 +5,7 @@ import type { LeakKind } from '../config/leaks';
 import type { Role } from '../config/roles';
 import type { EnemyGun } from '../config/enemyGuns';
 import type { HitZone } from '../enemies/dummy';
+import type { DialogueLine } from '../data/dialogue';
 import type { Surface } from '../data/greyboxRoom';
 import type { MarkAnchor } from '../fx/bulletMarks';
 import type { PropBody } from '../props/propBody';
@@ -201,4 +202,6 @@ export type WeaponEvents = {
   'player:landed': { speedMps: number; surface: Surface; position: Vector3 };
   /** A spent casing bounced off a surface, at `speedMps` into it. For the clink. The position vector is reused. */
   'casing:bounced': { position: Vector3; speedMps: number };
+  /** Somebody started to say a line (6.1). The radio blip listens; the subtitle is drawn from the dialogue's `current`. */
+  'dialogue:started': DialogueLine;
 };

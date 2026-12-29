@@ -67,6 +67,7 @@ export const soundNames = [
   'light-crash',
   'leak-hiss',
   'gas-burn',
+  'radio-blip',
 ] as const;
 
 export type SoundName = (typeof soundNames)[number];
@@ -650,6 +651,19 @@ export const recipes: Record<SoundName, Recipe> = {
       addTone(s, sr, { duration: 0.07, freq: 2900, decay: 0.05, gain: 0.8, attack: 0.002 });
       addTone(s, sr, { duration: 0.07, freq: 5800, decay: 0.03, gain: 0.2, attack: 0.002 });
       return finish(s, sr, { peak: 0.6 });
+    },
+  },
+  // A voice comes on over the radio (6.1): a click of static and two short, soft tones. Lower and rounder than the enemy
+  // grenade's beep, so the two are never taken for each other.
+  'radio-blip': {
+    group: 'handling',
+    variants: 1,
+    make: (sr, rng) => {
+      const s = createSamples(sr, 0.16);
+      addNoise(s, sr, { duration: 0.05, decay: 0.02, gain: 0.35, highpass: 900, lowpass: 3200, attack: 0.002, rng });
+      addTone(s, sr, { start: 0.015, duration: 0.05, freq: 880, decay: 0.04, gain: 0.5, attack: 0.004 });
+      addTone(s, sr, { start: 0.07, duration: 0.07, freq: 1175, decay: 0.04, gain: 0.45, attack: 0.004 });
+      return finish(s, sr, { peak: 0.45 });
     },
   },
   // Something picked up off the floor (4.12): a quick rustle and a soft click into a pouch.

@@ -44,7 +44,10 @@ import type { HealItems } from '../player/healItems';
 import { difficultySetting } from '../config/difficulty';
 import { smokeSetting } from '../config/smoke';
 import { healthConfig, healthConfigDefaults } from '../config/health';
+import { dialogueConfig, dialogueConfigDefaults } from '../config/dialogue';
 import { healthFx, healthFxDefaults } from '../config/healthFx';
+import { dialogueLines, type TriggerName } from '../data/dialogue';
+import type { Dialogue } from '../dialogue/dialogue';
 import type { Viewmodel } from '../weapons/viewmodel/viewmodel';
 import type { WeaponSet } from '../weapons/weaponSet';
 import type { AudioSystem } from '../audio/audioSystem';
@@ -57,7 +60,7 @@ import { viewmodelConfig, viewmodelConfigDefaults } from '../config/viewmodel';
 import { weaponFeel, weaponFeelConfig, weaponFeelConfigDefaults } from '../config/weaponFeel';
 import { FreeCamera } from './freeCamera';
 import { movementConfig, movementConfigDefaults } from '../config/movement';
-import { movementFolder, healthFxFolders, healthFolder, audioFolder, casingFolder, grenadeFolder, noiseFolder, changedValues, dummyFolder, viewmodelFolders, weaponFeelFolders, inputFolder, knifeFolder, pistolFolders, playerFolders, resetToDefaults, rifleFolders, standInFolder, coverFolder, exposureFolder, squadFolder, roleSliders, tierSliders, enemyGunSliders, enemyGrenadeFolder, pickupFolder, enemySoundFolder, toCodeSnippet } from './tuning';
+import { dialogueFolder, movementFolder, healthFxFolders, healthFolder, audioFolder, casingFolder, grenadeFolder, noiseFolder, changedValues, dummyFolder, viewmodelFolders, weaponFeelFolders, inputFolder, knifeFolder, pistolFolders, playerFolders, resetToDefaults, rifleFolders, standInFolder, coverFolder, exposureFolder, squadFolder, roleSliders, tierSliders, enemyGunSliders, enemyGrenadeFolder, pickupFolder, enemySoundFolder, toCodeSnippet } from './tuning';
 
 // Developer tools: the tuning panel and the free camera. Loaded only by the dev server (see src/main.ts),
 // so none of this, including lil-gui, is in the game players get.
@@ -108,6 +111,7 @@ interface Parts {
   levelBoxMeshes: readonly THREE.Mesh[];
   /** Tells the game the editor is on or off: while on, it runs with a free cursor (5.2d). */
   setEditing: (on: boolean) => void;
+  dialogue: Dialogue<TriggerName>;
 }
 
 const maxFrameSec = 0.1; // a long pause must not fling the free camera across the room
@@ -122,7 +126,7 @@ const capsuleSegments = 12;
 const freeCameraKey = 'Backquote';
 const editModeKey = 'F2';
 
-export function installDebugTools({ scene, input, player, viewmodel, weapons, audio, thrower, health, heals, soundTap, standIns, activeStandIns, squad, respawnSquad, flankFailure, navigation, coverPoints, camera, exposure, hitChance, renderer, collision, events, level, levelBoxMeshes, setEditing }: Parts): DebugTools {
+export function installDebugTools({ scene, input, player, viewmodel, weapons, audio, thrower, health, heals, soundTap, standIns, activeStandIns, squad, respawnSquad, flankFailure, navigation, coverPoints, camera, exposure, hitChance, renderer, collision, events, level, levelBoxMeshes, setEditing, dialogue }: Parts): DebugTools {
   const freeCamera = new FreeCamera();
   // The performance readout (4.13b): rays and route searches are counted by wrapping the shared collision and navigation.
   const perf = new PerfMeter();
@@ -221,6 +225,7 @@ export function installDebugTools({ scene, input, player, viewmodel, weapons, au
       resetToDefaults(noiseConfig, noiseConfigDefaults);
       resetToDefaults(healthConfig, healthConfigDefaults);
       resetToDefaults(healthFx, healthFxDefaults);
+      resetToDefaults(dialogueConfig, dialogueConfigDefaults);
       resetToDefaults(movementConfig, movementConfigDefaults);
       resetToDefaults(standInConfig, standInConfigDefaults);
       resetToDefaults(coverConfig, coverConfigDefaults);
@@ -252,6 +257,7 @@ export function installDebugTools({ scene, input, player, viewmodel, weapons, au
           'src/config/noise.ts': changedValues(noiseConfig, noiseConfigDefaults),
           'src/config/health.ts': changedValues(healthConfig, healthConfigDefaults),
           'src/config/healthFx.ts': changedValues(healthFx, healthFxDefaults),
+          'src/config/dialogue.ts': changedValues(dialogueConfig, dialogueConfigDefaults),
           'src/config/movement.ts': changedValues(movementConfig, movementConfigDefaults),
           'src/config/standInEnemy.ts': changedValues(standInConfig, standInConfigDefaults),
           'src/config/cover.ts': changedValues(coverConfig, coverConfigDefaults),
@@ -420,6 +426,20 @@ export function installDebugTools({ scene, input, player, viewmodel, weapons, au
     for (const s of folder.sliders) f.add(healthFx, s.key, s.min, s.max, s.step).name(s.label);
   }
 
+  // Dialogue: a button per trigger, until real events pull them (6.2, 6.3). Pressed while paused, a line comes on resuming.
+  const dialoguePanel = gui.addFolder(dialogueFolder.title);
+  dialoguePanel.close();
+  const triggerNames = Object.keys(dialogueLines) as TriggerName[];
+  const say = (names: readonly TriggerName[]) => ({
+    say: () => {
+      dialogue.clear(); // or a second press would do nothing until its pause is over
+      names.forEach((name) => dialogue.trigger(name));
+    },
+  });
+  for (const name of triggerNames) dialoguePanel.add(say([name]), 'say').name(`Say: ${name} (importance ${dialogueLines[name].priority})`);
+  dialoguePanel.add(say([...triggerNames].reverse()), 'say').name('Say all at once (the least important first)');
+  for (const s of dialogueFolder.sliders) dialoguePanel.add(dialogueConfig, s.key, s.min, s.max, s.step).name(s.label);
+
   const movementPanel = gui.addFolder(movementFolder.title);
   movementPanel.close();
   for (const s of movementFolder.sliders) movementPanel.add(movementConfig, s.key, s.min, s.max, s.step).name(s.label);
@@ -470,7 +490,10 @@ export function installDebugTools({ scene, input, player, viewmodel, weapons, au
 
   function setFreeCamera(camera: THREE.PerspectiveCamera, on: boolean): void {
     if (on) freeCamera.enter(camera);
-    else freeCamera.exit();
+    else {
+      freeCamera.exit();
+      input.consumePress('KeyC'); // it flew the camera down: Rook must not crouch now
+    }
     marker.visible = on;
     readouts.freeCamera = on ? 'ON (W A S D, Space up, C down, Shift fast)' : 'off (press ` to toggle)';
   }

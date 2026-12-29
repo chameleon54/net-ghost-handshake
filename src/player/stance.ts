@@ -1,7 +1,8 @@
 import { playerConfig } from '../config/player';
 
 // Standing, crouching and sliding, as a small state machine with no browser or three.js code.
-// Standing up is refused while a ceiling is in the way (canStand false), so crouching under a low beam keeps you crouched.
+// C is a toggle: one press crouches, the next stands up. Standing up is refused while a ceiling is in the way (canStand
+// false): he stays down under a low beam and stands once he is out from under it.
 
 export type Stance = 'standing' | 'crouching' | 'sliding';
 
@@ -15,8 +16,6 @@ export interface StanceSettings {
 }
 
 export interface StanceInput {
-  /** C is held. */
-  crouchHeld: boolean;
   /** C went down since the last update. */
   crouchPressed: boolean;
   /** Shift is held. */
@@ -34,6 +33,8 @@ export class StanceMachine {
   /** True only for the update in which a slide began. */
   slideStarted = false;
 
+  /** What C was last set to: down or up. */
+  private wantsCrouch = false;
   private slideElapsedSec = 0;
   private cooldownLeftSec = 0;
 
@@ -50,6 +51,7 @@ export class StanceMachine {
     this.stance = 'standing';
     this.sprinting = false;
     this.slideStarted = false;
+    this.wantsCrouch = false;
     this.slideElapsedSec = 0;
     this.cooldownLeftSec = 0;
   }
@@ -59,12 +61,13 @@ export class StanceMachine {
     this.slideStarted = false;
 
     if (this.stance === 'sliding') {
+      if (input.crouchPressed) this.wantsCrouch = !this.wantsCrouch;
       this.slideElapsedSec += dtSec;
       const finished = this.slideElapsedSec >= this.settings.slideDurationSec;
       const blocked = measuredSpeedMps < this.settings.slideBlockedSpeedMps;
       if (finished || blocked) {
-        // Releasing C does not cancel a slide, but C still decides crouch or stand once it ends.
-        this.stance = input.crouchHeld || !input.canStand ? 'crouching' : 'standing';
+        // He stands up after a slide, unless C was pressed again during it.
+        this.stance = this.wantsCrouch || !input.canStand ? 'crouching' : 'standing';
         this.cooldownLeftSec = this.settings.slideCooldownSec;
       }
     } else {
@@ -79,10 +82,12 @@ export class StanceMachine {
 
       if (canSlide) {
         this.stance = 'sliding';
+        this.wantsCrouch = false;
         this.slideElapsedSec = 0;
         this.slideStarted = true;
       } else {
-        this.stance = input.crouchHeld || !input.canStand ? 'crouching' : 'standing';
+        if (input.crouchPressed) this.wantsCrouch = !this.wantsCrouch;
+        this.stance = this.wantsCrouch || !input.canStand ? 'crouching' : 'standing';
       }
     }
 

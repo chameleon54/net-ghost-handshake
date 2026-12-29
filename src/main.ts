@@ -3,7 +3,11 @@ import { Game } from './core/game';
 import { Input } from './core/input';
 import { clockBetween } from './core/fixedStep';
 import { Loop } from './core/loop';
+import { dialogueConfig } from './config/dialogue';
+import { dialogueLines, speakers } from './data/dialogue';
 import { uiText } from './data/uiText';
+import { Dialogue } from './dialogue/dialogue';
+import { Subtitles } from './ui/subtitles';
 import type { DebugTools } from './debug';
 import { buildGreybox } from './level/greybox';
 import { drawBoxModels, drawDressing, loadLevelModels, modelledBoxes, openShapes } from './level/models';
@@ -542,6 +546,12 @@ const explosions = new Explosions(scene, weaponEvents, level.collision);
 const cameraShake = new CameraShake(weaponEvents, () => camera.position);
 // The HUD, and health shown through the screen. Made before the overlays so they cover them.
 const hud = createHud(weaponEvents, viewmodel);
+// Dialogue (6.1): the rules pick who speaks, the subtitle shows it, and a voice on the radio comes on with a blip.
+const dialogue = new Dialogue(dialogueLines, weaponEvents);
+const subtitles = new Subtitles();
+weaponEvents.on('dialogue:started', ({ speaker }) => {
+  if (speakers[speaker].radio) sounds.play('radio-blip', { volume: dialogueConfig.blipVolume, note: `${speakers[speaker].name} on the radio` });
+});
 const healthFeel = new HealthFeelState();
 const healthScreen = new HealthScreen(renderer.domElement);
 const healthSounds = new HealthSounds(sounds);
@@ -589,12 +599,15 @@ deathOverlay.hide();
 let dead = false;
 weaponEvents.on('player:died', () => {
   dead = true;
+  dialogue.clear();
   input.consumePress('Enter'); // a stale press must not restart at once
   deathOverlay.show(uiText.died);
 });
 
 function restart(): void {
   dead = false;
+  input.consumePress('KeyC'); // pressed while dead, it must not crouch him now
+  dialogue.clear();
   deathOverlay.hide();
   playerHealth.reset();
   player.respawn();
@@ -652,7 +665,7 @@ game.events.on('game:capture-refused', () => overlay.show(uiText.captureRefused)
 let debug: DebugTools | null = null;
 if (import.meta.env.DEV) {
   void import('./debug').then((tools) => {
-    debug = tools.installDebugTools({ scene, input, player, viewmodel, weapons, audio, thrower, health: playerHealth, heals, soundTap: sounds, standIns: standIns.map((standIn) => standIn.enemy), activeStandIns: activeEnemies, squad, respawnSquad: placeSquad, flankFailure: () => flankFailure, navigation, coverPoints, camera, exposure, hitChance: () => standIns[0].world.hitChance(), renderer, collision: level.collision, events: weaponEvents, level: levelData, levelBoxMeshes: level.boxMeshes, setEditing: (on) => game.setEditing(on) });
+    debug = tools.installDebugTools({ scene, input, player, viewmodel, weapons, audio, thrower, health: playerHealth, heals, soundTap: sounds, standIns: standIns.map((standIn) => standIn.enemy), activeStandIns: activeEnemies, squad, respawnSquad: placeSquad, flankFailure: () => flankFailure, navigation, coverPoints, camera, exposure, hitChance: () => standIns[0].world.hitChance(), renderer, collision: level.collision, events: weaponEvents, level: levelData, levelBoxMeshes: level.boxMeshes, setEditing: (on) => game.setEditing(on), dialogue });
   });
 }
 
@@ -713,6 +726,7 @@ const loop = new Loop(
     healthFeel.update(stepSec, playerHealth.current);
     healthSounds.update(healthFeel);
     healthScreen.update(healthFeel);
+    dialogue.update(stepSec);
     // Aiming is allowed with a gun out that is not being drawn or put away, and not while sprinting, climbing or vaulting.
     // Reloading does not stop it (owner's choice).
     const gunInHand = weapons.gun;
@@ -1015,6 +1029,7 @@ const loop = new Loop(
     animatorInput.lookPitchRad = lookPitchRad;
     viewmodel.update(frameSec, animatorInput);
     hud.update({ weapons, aimBlend: aim.eased, grenades: thrower.count, heals: heals.count, healing: heals.busy, camera, enemyGrenades: grenades.liveEnemyGrenades() });
+    subtitles.update(dialogue.current);
     muzzleLight.update(frameSec);
     const renderStartMs = performance.now();
     // The weapon is drawn over the world, so it never sinks into walls. Not while the free camera (and the level editor) flies.

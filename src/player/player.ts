@@ -151,9 +151,8 @@ export class Player {
 
     // Always consume presses, so a tap that did nothing is not remembered for later.
     const spacePressed = input.consumePress('Space');
-    const crouchPressed = input.consumePress('KeyC');
-
     if (spacePressed && this.grounded && !this.handsBusy && !this.mantle.active && this.stance.stance !== 'sliding') this.tryStartMantle();
+    const crouchPressed = !this.mantle.active && input.consumePress('KeyC'); // pressed in a climb or a vault, it counts once he is over
 
     if (this.mantle.active) {
       this.updateMantle(dtSec, input);
@@ -200,7 +199,6 @@ export class Player {
     // this.velocity still holds last update's real movement, after walls.
     this.stance.update(
       {
-        crouchHeld: input.isKeyDown('KeyC'),
         crouchPressed,
         sprintHeld: !this.slowed && !this.handsBusy && (input.isKeyDown('ShiftLeft') || input.isKeyDown('ShiftRight')),
         forwardInput: forward,
