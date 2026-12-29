@@ -97,7 +97,7 @@ describe('the sounds of pain (6.2c)', () => {
   function listen() {
     const events = new EventBus<WeaponEvents>();
     const heard: { name: string; options?: PlayOptions }[] = [];
-    const voices = new VoiceSounds(events, { play: (name, options) => void heard.push({ name, options }) }, () => 0.5);
+    const voices = new VoiceSounds(events, { play: (name, options) => void heard.push({ name, options }) }, [], null, () => 0.5);
     return { events, voices, heard, names: () => heard.map(({ name }) => name) };
   }
 

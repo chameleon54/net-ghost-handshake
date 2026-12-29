@@ -44,6 +44,9 @@ export class Dialogue<Name extends string> {
   /** May the line that just ended be answered (`DialogueLine.reply`)? Asked once per line; never, unless somebody says so. */
   mayReply: () => boolean = () => false;
 
+  /** Is the recording of the line still to be heard (6.4)? Then the line is not over, even if it has been read. */
+  stillSpoken: () => boolean = () => false;
+
   private currentPriority = 0;
   /** The answer to the line being said, while that line was not cut off. */
   private reply: { line: DialogueLine; stillTrue: () => boolean } | null = null;
@@ -87,7 +90,7 @@ export class Dialogue<Name extends string> {
       else this.quietLeftSec.delete(name);
     }
     this.leftSec -= dtSec;
-    if (this.leftSec <= 0 || (this.by && !this.by.awake)) this.current = this.by = null;
+    if ((this.leftSec <= 0 && !this.stillSpoken()) || (this.by && !this.by.awake)) this.current = this.by = null;
     this.waiting = this.waiting.filter(({ by, stillTrue }) => (!by || by.awake) && stillTrue());
     if (this.waiting.length === 0) {
       if (!this.current) this.answer();

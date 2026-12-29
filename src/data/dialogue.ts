@@ -1,8 +1,8 @@
 import type { Role } from '../config/roles';
 import type { CalloutKind } from '../weapons/events';
 
-// Every line anyone says, by the trigger that makes them say it. Text only for now: a recording will be found by its
-// line's id (6.4). A new trigger needs its lines here and somebody who asks for it (`src/dialogue/comms.ts`). Placeholder wording; the real lines are written in 6.5.
+// Every line anyone says, by the trigger that makes them say it. A recording is found by its line's id
+// (6.4, `src/assets/voice/README.md`). A new trigger needs its lines here and somebody who asks for it (`src/dialogue/comms.ts`). Placeholder wording; the real lines are written in 6.5.
 
 /** Who can speak: the name and colour in the subtitle, and whether the voice comes over the radio (then it gets a blip). */
 export const speakers = {

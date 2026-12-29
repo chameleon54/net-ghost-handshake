@@ -4,6 +4,7 @@ import { resumeAudio, suspendAudio } from '../platform/audio';
 import { recipes, type SoundGroup, type SoundName } from './recipes';
 import { SoundBank } from './soundBank';
 import type { PlayOptions, SoundPlayer } from './soundPlayer';
+import { VoicePlayer } from './voicePlayer';
 
 const plainVoices = 20; // sounds that can play at once without a position (your own gun and handling)
 const spatialVoices = 16; // sounds that can play at once in the world (shots, impacts, tells, grenades)
@@ -40,6 +41,8 @@ const groupVolume = (group: SoundGroup): number =>
 // (so nothing is created while shooting). Sounds in the world are positional, so they come from where they happen.
 // Nothing starts until `unlock` is called from the Play click (the browser rule; see platform/audio.ts).
 export class AudioSystem implements SoundPlayer {
+  /** The recorded voices (6.4). */
+  readonly voices: VoicePlayer;
   private listener: THREE.AudioListener | null = null;
   private bank: SoundBank | null = null;
   private plain: THREE.Audio[] = [];
@@ -55,7 +58,9 @@ export class AudioSystem implements SoundPlayer {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly camera: THREE.PerspectiveCamera,
-  ) {}
+  ) {
+    this.voices = new VoicePlayer(scene);
+  }
 
   /** Call from inside the Play click: starts the sound system the first time, and resumes it after a pause. */
   unlock(): void {
@@ -120,6 +125,7 @@ export class AudioSystem implements SoundPlayer {
   private create(): void {
     const listener = new THREE.AudioListener();
     this.camera.add(listener); // the listener rides on the camera: sounds are placed around the player's head
+    listener.setMasterVolume(audioConfig.masterVolume);
     this.listener = listener;
     this.bank = new SoundBank(listener.context);
     for (let i = 0; i < plainVoices; i++) this.plain.push(new THREE.Audio(listener));
@@ -130,6 +136,7 @@ export class AudioSystem implements SoundPlayer {
       (i < spatialVoices ? this.spatial : this.steps).push(voice);
     }
     void this.bank.loadRecordings(); // real files, if any, replace the built-in sounds when they have loaded
+    this.voices.start(listener);
   }
 
   private nextPlainVoice(): THREE.Audio {

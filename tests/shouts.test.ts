@@ -17,7 +17,7 @@ function setup() {
   const said: { kind: string; by: Shouter | null }[] = [];
   events.on('dialogue:started', ({ line, by }) => said.push({ kind: line.id.replace(/^[a-z]+_|_\d+$/g, ''), by }));
   const heard: { name: string; options?: PlayOptions }[] = [];
-  new VoiceSounds(events, { play: (name, options) => void heard.push({ name, options }) }, () => 0.5);
+  new VoiceSounds(events, { play: (name, options) => void heard.push({ name, options }) }, [], null, () => 0.5);
   const shouts = new Dialogue(contractorLines, events, 'shoutWaitSec');
   const outOfEarshot = new Set<Shouter>();
   const gun = { magazines: { loadedRounds: 0 }, reloading: false, jammed: false };

@@ -582,8 +582,11 @@ const comms = new Comms(weaponEvents, dialogue, { position: player.position, hea
 const answering = new Answers(weaponEvents, shouts, answers, activeEnemies, rookHears);
 function silence(): void {
   for (const channel of [dialogue, comms, shouts, answering, answers]) channel.clear();
+  voiceSounds.update(0);
 }
-const voiceSounds = new VoiceSounds(weaponEvents, sounds);
+const rows = [dialogue, shouts, answers];
+const voiceSounds = new VoiceSounds(weaponEvents, sounds, rows, audio.voices);
+for (const row of rows) row.stillSpoken = () => voiceSounds.speaking(row);
 const healthFeel = new HealthFeelState();
 const healthScreen = new HealthScreen(renderer.domElement);
 const healthSounds = new HealthSounds(sounds);
@@ -751,6 +754,7 @@ const loop = new Loop(
     if (debug?.freeCameraActive) return; // the player is frozen while the free camera flies
     if (dead) {
       for (const channel of [shouts, answers]) channel.clear(); // what the enemies still said as he fell
+      voiceSounds.update(0);
       if (input.consumePress('Enter')) restart();
       return;
     }

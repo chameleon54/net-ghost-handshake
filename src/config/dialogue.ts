@@ -24,7 +24,15 @@ export const dialogueConfigDefaults = {
   textSizePx: 20,
   /** How loud the radio blip is, as a share (1 is as made). */
   blipVolume: 0.7,
-  /** How loud an enemy's shout is until voices are recorded (6.2). 0 is off. */
+  /** How loud a recorded line of PP or Rook is (6.4). */
+  voiceVolume: 1,
+  /** How much a recorded voice on the radio sounds like one: 0 is as recorded, 1 is all of the three below. */
+  radioStrength: 0.8,
+  /** The radio lets nothing through below and above these, and squeezes the loud parts by this much. */
+  radioLowCutHz: 350,
+  radioHighCutHz: 3000,
+  radioDrive: 3,
+  /** How loud an enemy's line is, recorded or as a shout without words (6.2). 0 is off. */
   shoutVolume: 0.8,
   /** The same for his grunts, cries and groans when he is hurt (6.2c), and how long one of them keeps him from the next sound. */
   painVolume: 0.8,
