@@ -4,9 +4,10 @@ import { Input } from './core/input';
 import { clockBetween } from './core/fixedStep';
 import { Loop } from './core/loop';
 import { dialogueConfig } from './config/dialogue';
-import { contractorLines, dialogueLines } from './data/dialogue';
+import { answerLines, contractorLines, dialogueLines } from './data/dialogue';
 import { uiText } from './data/uiText';
-import { Dialogue } from './dialogue/dialogue';
+import { Dialogue, type Shouter } from './dialogue/dialogue';
+import { Answers } from './dialogue/answers';
 import { shoutCallouts } from './dialogue/shouts';
 import { hearsNoise } from './stealth/noise';
 import { VoiceSounds } from './audio/voiceSounds';
@@ -266,10 +267,7 @@ function startPlay(movers: number): boolean {
   // Who covers each mover (4.17): the suppressor, or the heavy's own fire; if that stops on the way, the mover holds.
   play.advancer.member.beginAdvance(play.advancer.plan.point, play.suppressor ? 'squad' : 'self'); // claims its spot before the next one plans
   callout('advance_start', play.advancer.member);
-  if (play.suppressor) {
-    play.suppressor.beginSuppress(); // none when the mover is the heavy: it fires on the move (decision 237)
-    callout('suppress_start', play.suppressor);
-  }
+  play.suppressor?.beginSuppress(); // none when the mover is the heavy: it fires on the move (decision 237)
   const nearestFirst = candidates
     .filter((enemy) => enemy !== play.advancer.member && enemy !== play.suppressor)
     .sort((a, b) => a.feet.distanceTo(player.position) - b.feet.distanceTo(player.position));
@@ -321,10 +319,7 @@ function reposition(enemy: StandInEnemy): void {
   squad.assignReposition(enemy);
   enemy.beginReposition(plan.point, selfCovers ? 'self' : cover ? 'squad' : null); // a hidden route needs no cover
   callout('advance_start', enemy);
-  if (cover) {
-    cover.beginSuppress();
-    callout('suppress_start', cover);
-  }
+  cover?.beginSuppress();
 }
 /**
  * Starts the hunt (decision 235) once the squad's knowledge of Rook is old: they all take the freshest last known spot,
@@ -489,9 +484,9 @@ new MovementSounds(weaponEvents, sounds);
 // Enemy sounds (4.14): footsteps counted by distance moved, and each gun's shot.
 new EnemySounds(weaponEvents, sounds);
 const enemySteps = new EnemySteps(weaponEvents, (x, y, z) => surfaceAt(x, y, z, levelData.boxes, levelFloor.floors));
-weaponEvents.on('enemy:downed', ({ position }) => {
+weaponEvents.on('enemy:downed', ({ position, role }) => {
   const caller = downCaller(activeEnemies, position); // the one that fell is no longer awake
-  if (caller) callout('squadmate_down', caller);
+  if (caller) callout(role === 'leader' ? 'leader_down' : 'squadmate_down', caller);
 });
 player.onLanded = (speedMps) => {
   playerHealth.damage(fallDamage(speedMps), 'fall');
@@ -550,15 +545,22 @@ const cameraShake = new CameraShake(weaponEvents, () => camera.position);
 // The HUD, and health shown through the screen. Made before the overlays so they cover them.
 const hud = createHud(weaponEvents, viewmodel);
 // Dialogue: the rules pick who speaks, the subtitles show it. PP and Rook share one channel (6.1), the enemies have their
-// own (6.2), so neither ever keeps the other waiting. Rook hears a shout by the rule the enemies hear him by.
+// own (6.2), and one for their answers (6.2b), so none keeps another waiting. Rook hears a shout by the rule the enemies
+// hear him by.
 const dialogue = new Dialogue(dialogueLines, weaponEvents);
 const shouts = new Dialogue(contractorLines, weaponEvents, 'shoutWaitSec');
+const answers = new Dialogue(answerLines, weaponEvents, 'shoutWaitSec');
 const subtitles = new Subtitles();
 const mouth = new THREE.Vector3();
-shoutCallouts(weaponEvents, shouts, (by) => {
+const rookHears = (by: Shouter): boolean => {
   mouth.set(by.xM, by.yM + by.heightM, by.zM);
   return hearsNoise({ position: mouth, radiusM: dialogueConfig.shoutRangeM }, camera.position, () => standIns[0].world.noiseBlocked(mouth, camera.position));
-}, () => weapons.gun);
+};
+shoutCallouts(weaponEvents, shouts, rookHears, () => weapons.gun);
+const answering = new Answers(weaponEvents, shouts, answers, activeEnemies, rookHears);
+function silence(): void {
+  for (const channel of [dialogue, shouts, answering, answers]) channel.clear();
+}
 new VoiceSounds(weaponEvents, sounds);
 const healthFeel = new HealthFeelState();
 const healthScreen = new HealthScreen(renderer.domElement);
@@ -607,8 +609,7 @@ deathOverlay.hide();
 let dead = false;
 weaponEvents.on('player:died', () => {
   dead = true;
-  dialogue.clear();
-  shouts.clear();
+  silence();
   input.consumePress('Enter'); // a stale press must not restart at once
   deathOverlay.show(uiText.died);
 });
@@ -616,8 +617,7 @@ weaponEvents.on('player:died', () => {
 function restart(): void {
   dead = false;
   input.consumePress('KeyC'); // pressed while dead, it must not crouch him now
-  dialogue.clear();
-  shouts.clear();
+  silence();
   deathOverlay.hide();
   playerHealth.reset();
   player.respawn();
@@ -738,6 +738,8 @@ const loop = new Loop(
     healthScreen.update(healthFeel);
     dialogue.update(stepSec);
     shouts.update(stepSec);
+    answering.update(stepSec);
+    answers.update(stepSec);
     // Aiming is allowed with a gun out that is not being drawn or put away, and not while sprinting, climbing or vaulting.
     // Reloading does not stop it (owner's choice).
     const gunInHand = weapons.gun;
@@ -889,10 +891,7 @@ const loop = new Loop(
         }
         // Covering fire for the flank if someone is free (decision 225); the flank does not wait for it.
         const flankCover = squad.assignCover(coverers(job.member), (enemy) => enemy.role === 'heavy');
-        if (flankCover) {
-          flankCover.beginSuppress();
-          callout('suppress_start', flankCover);
-        }
+        flankCover?.beginSuppress();
       }
       // For the dev readout: why the attempt found nothing (the spot rules, as the first candidate saw them).
       const first = candidates.find((enemy) => enemy.role === 'flanker') ?? candidates[0];
@@ -911,10 +910,7 @@ const loop = new Loop(
       climber.beginClimb();
       callout('advance_start', climber);
       const climbCover = squad.assignCover(coverers(climber), (enemy) => enemy.role === 'heavy');
-      if (climbCover) {
-        climbCover.beginSuppress();
-        callout('suppress_start', climbCover);
-      }
+      climbCover?.beginSuppress();
     }
     // Enemy grenades (4.12): when Rook has held one spot well past the flank, the nearest enemy with a grenade and a clear
     // lob throws it from a peek. One in the air at a time, and a wait between throws.
@@ -947,7 +943,6 @@ const loop = new Loop(
         const cover = squad.assignCover(coverers(enemy), (other) => other.role === 'heavy');
         if (!cover) continue;
         cover.beginSuppress();
-        callout('suppress_start', cover);
       }
       enemy.resumePush(enemy.heldBySelf ? 'self' : 'squad');
       squad.addAdvancer(enemy);
@@ -1045,7 +1040,7 @@ const loop = new Loop(
     animatorInput.lookPitchRad = lookPitchRad;
     viewmodel.update(frameSec, animatorInput);
     hud.update({ weapons, aimBlend: aim.eased, grenades: thrower.count, heals: heals.count, healing: heals.busy, camera, enemyGrenades: grenades.liveEnemyGrenades() });
-    subtitles.update(dialogue, shouts, camera);
+    subtitles.update(dialogue, shouts, answers, camera);
     muzzleLight.update(frameSec);
     const renderStartMs = performance.now();
     // The weapon is drawn over the world, so it never sinks into walls. Not while the free camera (and the level editor) flies.

@@ -24,7 +24,7 @@ export type ReloadKind = 'quick' | 'miss' | 'empty';
  * What an enemy can call out (dialogue.md, Contractors). Sent only when the AI really does it (4.14); the lines are in
  * `contractorLines` (6.2). A flank's side is the speaker's own, as he faces Rook.
  */
-export type CalloutKind = 'grenade_out' | 'grenade_spotted' | 'reloading' | 'flank_left' | 'flank_right' | 'suppress_start' | 'advance_start' | 'player_dry' | 'player_reloading' | 'player_jammed' | 'squadmate_down' | 'suppressed' | 'player_lost' | 'need_cover';
+export type CalloutKind = 'grenade_out' | 'grenade_spotted' | 'reloading' | 'flank_left' | 'flank_right' | 'advance_start' | 'player_dry' | 'player_reloading' | 'player_jammed' | 'squadmate_down' | 'leader_down' | 'suppressed' | 'player_lost' | 'need_cover';
 export type WeaponId = GunId | 'knife';
 /** What can lie on the floor to pick up (4.12): a grenade, or a magazine for the rifle or the pistol. */
 export type PickupKind = 'grenade' | GunId;
@@ -95,8 +95,8 @@ export type WeaponEvents = {
    * `on`: the loose prop it hit, 'gap' for the air inside a prop's box, null for the level. The vectors are reused.
    */
   'bullet:struck': { surface: Struck; colour: string; position: Vector3; normal: Vector3; on: MarkAnchor | 'gap' | null };
-  /** An enemy fired a round from its muzzle at `position` (a reused vector), from `gun`. For its gunshot sound. */
-  'enemy:fired': { position: Vector3; gun: EnemyGun };
+  /** An enemy fired a round from its muzzle at `position` (a reused vector), from `gun`. For its gunshot sound, and for who really covers whom (6.2b). */
+  'enemy:fired': { by: Shouter; position: Vector3; gun: EnemyGun };
   /**
    * An enemy took a step (4.14): where its foot came down (a reused vector), on what, which foot, and how it moves.
    * Timed by distance moved until enemy animation (7b).
@@ -201,8 +201,8 @@ export type WeaponEvents = {
   /** A spent casing bounced off a surface, at `speedMps` into it. For the clink. The position vector is reused. */
   'casing:bounced': { position: Vector3; speedMps: number };
   /**
-   * Somebody started to say a line (6.1); `by`: the enemy who shouts it, if it is one. The voices' sounds listen; the
+   * Somebody started to say a line (6.1), one of `trigger`'s; `by`: the enemy who shouts it, if it is one. The voices' sounds listen; the
    * subtitle is drawn from the dialogue's `current`.
    */
-  'dialogue:started': { line: DialogueLine; by: Shouter | null };
+  'dialogue:started': { trigger: string; line: DialogueLine; by: Shouter | null };
 };

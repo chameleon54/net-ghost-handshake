@@ -18,6 +18,7 @@ import { Leaks } from '../src/life/leaks';
 import type { WeaponEvents } from '../src/weapons/events';
 import { blastDistanceM, type BlastTarget } from '../src/weapons/grenade/blast';
 import { GrenadeSystem } from '../src/weapons/grenade/grenadeSystem';
+import { shouter } from './shouter';
 
 // 5.8 part C (decisions 331 and 336): the gas store and single bottles burn as a warning, then explode.
 
@@ -153,7 +154,7 @@ describe('gas that explodes (5.8 part C)', () => {
     muzzle.update(0.01);
     expect(light.intensity).toBeGreaterThan(1);
     run(gas, gasConfig.burnSec + 0.05);
-    events.emit('enemy:fired', { position: at(9), gun: 'rifle' });
+    events.emit('enemy:fired', { by: shouter(), position: at(9), gun: 'rifle' });
     muzzle.update(0.01);
     expect(light.intensity).toBe(gasConfig.explosionCandela);
     muzzle.update(1);

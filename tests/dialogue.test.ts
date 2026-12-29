@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dialogueConfigDefaults } from '../src/config/dialogue';
 import { EventBus } from '../src/core/events';
-import { contractorLines, dialogueLines, type DialogueTrigger } from '../src/data/dialogue';
+import { answerLines, contractorLines, dialogueLines, type DialogueTrigger } from '../src/data/dialogue';
 import { dialogueFolder } from '../src/debug/tuning';
 import { Dialogue, readingSec } from '../src/dialogue/dialogue';
 import type { WeaponEvents } from '../src/weapons/events';
@@ -130,7 +130,7 @@ describe('dialogue (6.1)', () => {
 describe('the lines', () => {
   it('have ids that are used once and name their speaker and trigger', () => {
     const seen = new Set<string>();
-    for (const [name, { lines }] of [...Object.entries(dialogueLines), ...Object.entries(contractorLines)]) {
+    for (const [name, { lines }] of [...Object.entries(dialogueLines), ...Object.entries(contractorLines), ...Object.entries(answerLines)]) {
       expect(lines.length, name).toBeGreaterThan(0);
       for (const { id, speaker, text } of lines) {
         expect(seen.has(id), `${id} is used twice`).toBe(false);

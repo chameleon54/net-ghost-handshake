@@ -6,6 +6,14 @@ export const dialogueConfigDefaults = {
   shoutWaitSec: 2,
   /** How far an enemy's shout carries. Through a wall or prop it is `wallMuffleShare` of that, as for every noise. */
   shoutRangeM: 30,
+  /** An answer to a shout (6.2b) comes this long after the shout began, at the soonest and at the latest. */
+  answerSoonestSec: 0.6,
+  answerLatestSec: 2,
+  /** After an answer, no shout is answered for this long, so a fight is not a wall of talk. */
+  answerGapSec: 4,
+  /** An enemy counts as firing for this long after a shot, and as pinned for this long after Rook sent him into cover. */
+  firingWithinSec: 1,
+  pinnedWithinSec: 1.5,
   /** A line stays up this long, plus `readPerLetterSec` for each letter, and never less than `readLeastSec`. */
   readBaseSec: 1,
   readPerLetterSec: 0.06,

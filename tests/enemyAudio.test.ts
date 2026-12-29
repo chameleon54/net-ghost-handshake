@@ -10,6 +10,7 @@ import type { SoundName } from '../src/audio/recipes';
 import type { PlayOptions } from '../src/audio/soundPlayer';
 import type { Role } from '../src/config/roles';
 import type { StandInState } from '../src/enemies/standInEnemy';
+import { shouter } from './shouter';
 
 const stepSec = 1 / 60;
 
@@ -109,7 +110,7 @@ describe('enemy sounds (4.14)', () => {
   it('each gun has its own shot: pistol, rifle, machine gun', () => {
     const { events, played } = makeSounds();
     const at = { x: 0, y: 1.5, z: 0 } as never;
-    for (const gun of ['pistol', 'rifle', 'lmg'] as const) events.emit('enemy:fired', { position: at, gun });
+    for (const gun of ['pistol', 'rifle', 'lmg'] as const) events.emit('enemy:fired', { by: shouter(), position: at, gun });
     expect(played.map((p) => p.name)).toEqual(['enemy-pistol-fire', 'rifle-fire', 'enemy-mg-fire']);
     expect(played.every((p) => p.options.position === at)).toBe(true);
   });

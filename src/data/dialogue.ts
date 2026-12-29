@@ -135,6 +135,14 @@ export const contractorLines = {
       { id: 'contractor_squadmate_down_02', speaker: 'contractor', text: "We've lost one!" },
     ],
   },
+  leader_down: {
+    priority: 3,
+    cooldownSec: 4,
+    lines: [
+      { id: 'contractor_leader_down_01', speaker: 'contractor', text: "Leader's down!" },
+      { id: 'contractor_leader_down_02', speaker: 'contractor', text: 'He got the leader!' },
+    ],
+  },
   need_cover: {
     priority: 4,
     cooldownSec: 6,
@@ -159,14 +167,6 @@ export const contractorLines = {
       { id: 'contractor_reloading_02', speaker: 'contractor', text: 'Changing mags!' },
     ],
   },
-  suppress_start: {
-    priority: 5,
-    cooldownSec: 8,
-    lines: [
-      { id: 'contractor_suppress_start_01', speaker: 'contractor', text: 'Covering!' },
-      { id: 'contractor_suppress_start_02', speaker: 'contractor', text: 'Suppressing!' },
-    ],
-  },
   advance_start: {
     priority: 5,
     cooldownSec: 8,
@@ -184,3 +184,66 @@ export const contractorLines = {
     ],
   },
 } satisfies Record<CalloutKind, DialogueTrigger>;
+
+/**
+ * What an enemy answers a squadmate's shout (6.2b, decision 352), by what he is really doing; which shout gets which answer
+ * is in `src/dialogue/answers.ts`. One answer at a time, with one pause for all of them (`answerGapSec`).
+ */
+export const answerLines = {
+  /** Told to cover a move, and firing. */
+  covering: {
+    priority: 1,
+    cooldownSec: 0,
+    lines: [
+      { id: 'contractor_covering_01', speaker: 'contractor', text: 'Covering fire!' },
+      { id: 'contractor_covering_02', speaker: 'contractor', text: "Go, I've got you!" },
+    ],
+  },
+  /** Firing while the other reloads. */
+  got_you: {
+    priority: 1,
+    cooldownSec: 0,
+    lines: [
+      { id: 'contractor_got_you_01', speaker: 'contractor', text: 'Got you covered!' },
+      { id: 'contractor_got_you_02', speaker: 'contractor', text: "I'm on him!" },
+    ],
+  },
+  /** On the move after "push!". */
+  going: {
+    priority: 1,
+    cooldownSec: 0,
+    lines: [
+      { id: 'contractor_going_01', speaker: 'contractor', text: 'Moving!' },
+      { id: 'contractor_going_02', speaker: 'contractor', text: 'On it!' },
+    ],
+  },
+  /** The leader, when somebody fell. */
+  keep_on: {
+    priority: 1,
+    cooldownSec: 0,
+    lines: [
+      { id: 'contractor_keep_on_01', speaker: 'contractor', text: 'Keep on him!' },
+      { id: 'contractor_keep_on_02', speaker: 'contractor', text: 'Stay on him!' },
+    ],
+  },
+  /** Asked for cover, but Rook just sent him back into his own. */
+  cant_pinned: {
+    priority: 1,
+    cooldownSec: 0,
+    lines: [
+      { id: 'contractor_cant_pinned_01', speaker: 'contractor', text: "Can't, I'm pinned!" },
+      { id: 'contractor_cant_pinned_02', speaker: 'contractor', text: "Pinned, can't help!" },
+    ],
+  },
+  /** Asked for cover, but he reloads. */
+  cant_reloading: {
+    priority: 1,
+    cooldownSec: 0,
+    lines: [
+      { id: 'contractor_cant_reloading_01', speaker: 'contractor', text: "Can't, reloading!" },
+      { id: 'contractor_cant_reloading_02', speaker: 'contractor', text: 'Wait, reloading!' },
+    ],
+  },
+} satisfies Record<string, DialogueTrigger>;
+
+export type AnswerName = keyof typeof answerLines;

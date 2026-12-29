@@ -28,7 +28,8 @@ export function readingSec(text: string): number {
 // Who speaks when (dialogue.md): one line at a time. A more important line cuts off the one being said, which does not
 // come back; the others wait their turn, and are dropped when they have waited too long. Rules only, on game time, so a
 // pause holds them. A line that belongs to somebody in the room stops when he goes down, and one that had to wait is said
-// only if it is still true. PP and Rook share one of these, the enemies have their own. Each line that starts is sent as `dialogue:started`; the subtitle is drawn from `current`.
+// only if it is still true. PP and Rook share one of these; the enemies' shouts and their answers have one each. Each line
+// that starts is sent as `dialogue:started`; the subtitle is drawn from `current`.
 export class Dialogue<Name extends string> {
   /** The line being said, or null. */
   current: DialogueLine | null = null;
@@ -57,6 +58,11 @@ export class Dialogue<Name extends string> {
   trigger(name: Name, by: Shouter | null = null, stillTrue: () => boolean = () => true): void {
     if (this.quietLeftSec.has(name) || this.waiting.some((entry) => entry.name === name)) return;
     this.waiting.push({ name, by, stillTrue, waitedSec: 0 });
+  }
+
+  /** `by` no longer needs to say `name`: he has just said as much another way. */
+  forget(name: Name, by: Shouter): void {
+    this.waiting = this.waiting.filter((entry) => entry.name !== name || entry.by !== by);
   }
 
   /** Once per game update. */
@@ -99,6 +105,6 @@ export class Dialogue<Name extends string> {
     this.by = by;
     this.currentPriority = priority;
     this.leftSec = readingSec(line.text);
-    this.events.emit('dialogue:started', { line, by });
+    this.events.emit('dialogue:started', { trigger: name, line, by });
   }
 }

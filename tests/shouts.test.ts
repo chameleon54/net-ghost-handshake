@@ -8,6 +8,7 @@ import { contractorLines, dialogueLines } from '../src/data/dialogue';
 import { Dialogue, type Shouter } from '../src/dialogue/dialogue';
 import { shoutCallouts } from '../src/dialogue/shouts';
 import type { CalloutKind, WeaponEvents } from '../src/weapons/events';
+import { shouter } from './shouter';
 
 const stepSec = 1 / 60;
 
@@ -21,10 +22,8 @@ function setup() {
   const outOfEarshot = new Set<Shouter>();
   const gun = { magazines: { loadedRounds: 0 }, reloading: false, jammed: false };
   shoutCallouts(events, shouts, (by) => !outOfEarshot.has(by), () => gun);
-  // Reloading and suppressing at once: every shout below is true until a test says otherwise.
-  const enemy = (role: Role = 'trooper') => ({
-    xM: 3, yM: 1, zM: 4, heightM: 1.8, role, awake: true, state: 'cover', reloading: true, isSuppressing: true, holdingPush: false, knowsFresh: true,
-  });
+  // Reloading in cover: every shout below is true until a test says otherwise.
+  const enemy = (role: Role = 'trooper') => shouter({ role, reloading: true });
   const call = (kind: CalloutKind, speaker: Shouter) => events.emit('enemy:callout', { kind, speaker });
   const run = (sec: number) => {
     for (let i = 0; i < Math.round(sec / stepSec); i++) shouts.update(stepSec);
@@ -36,9 +35,9 @@ describe("the enemies' shouts (6.2)", () => {
   it('a callout becomes a line of the enemy who really does it', () => {
     const { said, shouts, enemy, call, run } = setup();
     const heavy = enemy('heavy');
-    call('suppress_start', heavy);
+    call('suppressed', heavy);
     run(stepSec);
-    expect(said).toEqual([{ kind: 'suppress_start', by: heavy }]);
+    expect(said).toEqual([{ kind: 'suppressed', by: heavy }]);
     expect(shouts.by).toBe(heavy);
   });
 
@@ -96,7 +95,7 @@ describe("the enemies' shouts (6.2)", () => {
     const speaker = enemy();
     const waiting = enemy();
     call('reloading', speaker);
-    call('suppress_start', waiting);
+    call('suppressed', waiting);
     run(0.3);
     expect(shouts.by).toBe(speaker);
     speaker.awake = waiting.awake = false;
@@ -122,14 +121,14 @@ describe("the enemies' shouts (6.2)", () => {
     const { events, heard, enemy, call, run } = setup();
     call('reloading', enemy());
     run(4);
-    call('suppress_start', enemy('heavy'));
+    call('suppressed', enemy('heavy'));
     run(stepSec);
     expect(heard.map((h) => h.name)).toEqual(['enemy-shout', 'enemy-shout']);
     expect(heard[0].options?.position?.toArray()).toEqual([3, 2.8, 4]);
     expect(heard[1].options!.rate!).toBeLessThan(heard[0].options!.rate!);
     heard.length = 0;
-    events.emit('dialogue:started', { line: dialogueLines.weapon_jammed.lines[0], by: null });
-    events.emit('dialogue:started', { line: dialogueLines.heal_used.lines[0], by: null });
+    events.emit('dialogue:started', { trigger: '', line: dialogueLines.weapon_jammed.lines[0], by: null });
+    events.emit('dialogue:started', { trigger: '', line: dialogueLines.heal_used.lines[0], by: null });
     expect(heard.map((h) => h.name)).toEqual(['radio-blip']);
   });
 

@@ -823,11 +823,16 @@ export const healthFolder: Folder<HealthKey> = {
 };
 
 export const dialogueFolder: Folder<keyof DialogueConfig> = {
-  title: 'Dialogue (6.1, 6.2)',
+  title: 'Dialogue (phase 6)',
   sliders: [
     { key: 'waitSec', label: 'A line waits at most (s)', min: 0.5, max: 10, step: 0.5 },
     { key: 'shoutWaitSec', label: 'An enemy\'s line waits at most (s)', min: 0.5, max: 10, step: 0.5 },
     { key: 'shoutRangeM', label: 'An enemy\'s shout carries (m)', min: 0, max: 80, step: 1 },
+    { key: 'answerSoonestSec', label: 'An answer comes at the soonest after (s)', min: 0, max: 2, step: 0.1 },
+    { key: 'answerLatestSec', label: 'An answer comes at the latest after (s)', min: 0.5, max: 5, step: 0.1 },
+    { key: 'answerGapSec', label: 'Pause between answers (s)', min: 0, max: 30, step: 0.5 },
+    { key: 'firingWithinSec', label: 'Counts as firing after a shot for (s)', min: 0.2, max: 3, step: 0.1 },
+    { key: 'pinnedWithinSec', label: 'Counts as pinned for (s)', min: 0.2, max: 5, step: 0.1 },
     { key: 'readBaseSec', label: 'Stays up: at first (s)', min: 0, max: 3, step: 0.1 },
     { key: 'readPerLetterSec', label: 'Stays up: per letter (s)', min: 0, max: 0.15, step: 0.005 },
     { key: 'readLeastSec', label: 'Stays up: at least (s)', min: 0.5, max: 5, step: 0.1 },

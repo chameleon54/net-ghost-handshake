@@ -22,7 +22,6 @@ const stillSo: Partial<Record<CalloutKind, (by: Shouter, gun: RookGun | null) =>
   grenade_spotted: ({ state }) => state === 'flee',
   need_cover: ({ holdingPush }) => holdingPush,
   reloading: ({ reloading }) => reloading,
-  suppress_start: ({ isSuppressing }) => isSuppressing,
   advance_start: walks,
   suppressed: ({ state }) => state === 'cover',
   player_lost: ({ knowsFresh }) => !knowsFresh,

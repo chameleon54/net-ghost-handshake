@@ -51,9 +51,11 @@ class Row {
   }
 }
 
-// What is being said, bottom centre (ui.md): PP and Rook on the lower row, the enemies on a smaller one above it.
+// What is being said, bottom centre (ui.md): PP and Rook on the lowest row; above it, smaller, an enemy's
+// shout and under it a squadmate's answer (6.2b). Each row keeps its place, so nothing jumps.
 export class Subtitles {
   private readonly shouts = new Row(shoutSizeShare);
+  private readonly answers = new Row(shoutSizeShare);
   private readonly comms = new Row(1);
 
   constructor() {
@@ -61,13 +63,14 @@ export class Subtitles {
     box.style.cssText =
       'position:fixed;left:50%;bottom:16%;transform:translateX(-50%);width:max-content;max-width:min(60vw,46em);text-align:center;' +
       `font-family:system-ui,sans-serif;font-weight:500;line-height:1.35;text-shadow:${darkEdge};pointer-events:none;user-select:none`;
-    box.append(this.shouts.element, this.comms.element);
+    box.append(this.shouts.element, this.answers.element, this.comms.element);
     document.body.appendChild(box);
   }
 
   /** Once per screen frame. */
-  update(comms: Said, shouts: Said, camera: Camera): void {
+  update(comms: Said, shouts: Said, answers: Said, camera: Camera): void {
     this.comms.update(comms, camera);
     this.shouts.update(shouts, camera);
+    this.answers.update(answers, camera);
   }
 }

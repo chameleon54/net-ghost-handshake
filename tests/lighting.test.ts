@@ -10,6 +10,7 @@ import { castsShadow, ceilingPools, Lighting, placedLights } from '../src/level/
 import type { LoadedModel } from '../src/level/models';
 import { buildCodeModel } from '../src/life/codeModels';
 import type { WeaponEvents } from '../src/weapons/events';
+import { shouter } from './shouter';
 
 // 5.6 (decision 307): the lights the chamber's fittings carry, what casts the shadows drawn once, and the muzzle light.
 
@@ -128,7 +129,7 @@ describe('lighting', () => {
     muzzle.update(lightingConfig.muzzle.flashSec);
     expect(light.intensity).toBe(0);
 
-    events.emit('enemy:fired', { position: new THREE.Vector3(5, 1.5, -3), gun: 'rifle' });
+    events.emit('enemy:fired', { by: shouter(), position: new THREE.Vector3(5, 1.5, -3), gun: 'rifle' });
     muzzle.update(0.01);
     expect(light.position.toArray()).toEqual([5, 1.5, -3]);
     expect(light.intensity).toBeGreaterThan(0);
