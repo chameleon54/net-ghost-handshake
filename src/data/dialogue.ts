@@ -183,6 +183,46 @@ export const contractorLines = {
       { id: 'contractor_suppressed_02', speaker: 'contractor', text: "I'm pinned!" },
     ],
   },
+  contact: {
+    priority: 3,
+    cooldownSec: 5,
+    lines: [
+      { id: 'contractor_contact_01', speaker: 'contractor', text: 'Contact!' },
+      { id: 'contractor_contact_02', speaker: 'contractor', text: 'There he is!' },
+    ],
+  },
+  contact_again: {
+    priority: 3,
+    cooldownSec: 5,
+    lines: [
+      { id: 'contractor_contact_again_01', speaker: 'contractor', text: 'Got him again!' },
+      { id: 'contractor_contact_again_02', speaker: 'contractor', text: 'There, I see him!' },
+    ],
+  },
+  flank_spotted: {
+    priority: 3,
+    cooldownSec: 5,
+    lines: [
+      { id: 'contractor_flank_spotted_01', speaker: 'contractor', text: 'Shit, he saw me!' },
+      { id: 'contractor_flank_spotted_02', speaker: 'contractor', text: "Fuck, I'm spotted!" },
+    ],
+  },
+  badly_hurt: {
+    priority: 3,
+    cooldownSec: 2,
+    lines: [
+      { id: 'contractor_badly_hurt_01', speaker: 'contractor', text: "Fuck, I'm hit bad! I have to fall back!" },
+      { id: 'contractor_badly_hurt_02', speaker: 'contractor', text: "Shit, I'm bleeding! I have to pull back!" },
+    ],
+  },
+  hit: {
+    priority: 4,
+    cooldownSec: 2,
+    lines: [
+      { id: 'contractor_hit_01', speaker: 'contractor', text: "I'm hit!" },
+      { id: 'contractor_hit_02', speaker: 'contractor', text: "Shit, I'm hit!" },
+    ],
+  },
 } satisfies Record<CalloutKind, DialogueTrigger>;
 
 /**

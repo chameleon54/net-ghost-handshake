@@ -17,6 +17,7 @@ export interface Shouter {
   readonly isSuppressing: boolean;
   readonly holdingPush: boolean;
   readonly knowsFresh: boolean;
+  readonly wounded: boolean;
 }
 
 /** How long a line stays up: as long as it takes to read. */

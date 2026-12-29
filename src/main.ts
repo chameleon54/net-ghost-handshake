@@ -52,6 +52,7 @@ import { standInConfig } from './config/standInEnemy';
 import { dummyConfig } from './config/dummy';
 import { keepApart } from './enemies/bodies';
 import { StoreyPush } from './squad/storeyPush';
+import { Reactions } from './squad/reactions';
 import { SquadCoordinator, type PushKind } from './squad/squadCoordinator';
 import { downCaller, flankCall, pushCaller } from './squad/callouts';
 import { EnemySteps } from './enemies/enemySteps';
@@ -247,6 +248,8 @@ const worldOf = new Map(standIns.map(({ enemy, world }) => [enemy, world]));
 function callout(kind: CalloutKind, enemy: StandInEnemy): void {
   weaponEvents.emit('enemy:callout', { kind, speaker: enemy });
 }
+/** Contact, and badly hurt (6.2c). */
+const reactions = new Reactions<StandInEnemy>(callout);
 /** Dev readout: why the last flank attempt found nothing, or null. */
 let flankFailure: string | null = null;
 /**
@@ -524,6 +527,7 @@ function placeSquad(): void {
   activeEnemies.length = 0;
   activeEnemies.push(...activeStandIns.map((standIn) => standIn.enemy));
   storeyPush.reset();
+  reactions.reset();
   targets.length = 0;
   targets.push(...dummies, ...activeEnemies);
   blastTargets.length = 0;
@@ -561,7 +565,7 @@ const answering = new Answers(weaponEvents, shouts, answers, activeEnemies, rook
 function silence(): void {
   for (const channel of [dialogue, shouts, answering, answers]) channel.clear();
 }
-new VoiceSounds(weaponEvents, sounds);
+const voiceSounds = new VoiceSounds(weaponEvents, sounds);
 const healthFeel = new HealthFeelState();
 const healthScreen = new HealthScreen(renderer.domElement);
 const healthSounds = new HealthSounds(sounds);
@@ -736,6 +740,7 @@ const loop = new Loop(
     healthFeel.update(stepSec, playerHealth.current);
     healthSounds.update(healthFeel);
     healthScreen.update(healthFeel);
+    voiceSounds.update(stepSec);
     dialogue.update(stepSec);
     shouts.update(stepSec);
     answering.update(stepSec);
@@ -966,6 +971,7 @@ const loop = new Loop(
     keepApart(spacedNow, 2 * standInConfig.capsuleRadiusM, spacedMoved, dummyConfig.heightM);
     for (const { enemy } of spacedMoved) worldOf.get(enemy)?.pushOut(enemy.feet);
     enemySteps.update(stepSec, activeEnemies);
+    reactions.update(activeEnemies);
     // Playtests (4.16): the whole squad comes back together, the respawn delay after the last one is down.
     if (squadConfig.respawnTogether && activeEnemies.length > 0 && activeEnemies.every((enemy) => enemy.state === 'down')) {
       allDownSec += stepSec;

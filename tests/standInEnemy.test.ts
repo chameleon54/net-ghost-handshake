@@ -7,7 +7,7 @@ import { roleConfig, roles, type Role } from '../src/config/roles';
 import { aggressionConfig, aggressionSetting } from '../src/config/aggression';
 import { SquadCoordinator } from '../src/squad/squadCoordinator';
 import { EventBus } from '../src/core/events';
-import { StandInEnemy, type StandInHooks, type StandInShot, type ThrowPlan } from '../src/enemies/standInEnemy';
+import { StandInEnemy, type Pain, type StandInHooks, type StandInShot, type ThrowPlan } from '../src/enemies/standInEnemy';
 import { describeFlankRejects, StandInWorld, type FlankRejects } from '../src/enemies/standInWorld';
 import { leakLooks } from '../src/config/leaks';
 import { Clouds } from '../src/life/clouds';
@@ -75,6 +75,8 @@ function setup(roll = 0.99, squad = new SquadCoordinator(), role: Role = 'troope
     /** Spots claimed for a flank, and how many times it said its flank was over. */
     claimed: [] as CoverPoint[],
     flankOvers: 0,
+    flanksSpotted: 0,
+    pains: [] as Pain[],
     /** Whether the squad wants it to keep suppressing, and how many times it said it stopped, or its advance ended. */
     keepSuppressing: true,
     suppressOvers: 0,
@@ -136,6 +138,8 @@ function setup(roll = 0.99, squad = new SquadCoordinator(), role: Role = 'troope
     mayHit: (e) => squad.mayHit(e),
     hitLanded: (e) => squad.hitLanded(e),
     claimCover: (_e, point) => world.claimed.push(point),
+    pain: (_e, kind) => world.pains.push(kind),
+    flankSpotted: () => world.flanksSpotted++,
     flankOver: (e) => {
       world.flankOvers++;
       squad.flankOver(e);
@@ -219,6 +223,24 @@ describe('StandInEnemy waking up', () => {
     expect(enemy.state).toBe('idle');
     enemy.hear(noiseAt(new Vector3(0, standInConfig.eyeHeightM, -5), 6));
     expect(enemy.awake).toBe(true);
+  });
+
+  it('cries out over a hit, a flinch and its death, but not when it is killed outright (6.2c)', () => {
+    const { enemy, world } = setup();
+    enemy.hit('body', 1);
+    enemy.hit('body', 1);
+    enemy.hit('body', roleConfig.trooper.flinchDamage);
+    expect(world.pains).toEqual(['hurt', 'hurt', 'flinch']);
+    enemy.hit('body', 1000);
+    expect(world.pains).toEqual(['hurt', 'hurt', 'flinch', 'death']);
+    enemy.hit('body', 1000); // already falling
+    for (const outright of [(e: StandInEnemy) => e.hit('head', 1), (e: StandInEnemy) => e.kill()]) {
+      const other = setup();
+      outright(other.enemy);
+      expect(other.enemy.state).toBe('falling');
+      expect(other.world.pains).toEqual([]);
+    }
+    expect(world.pains).toHaveLength(4);
   });
 
   it('wakes when shot in the body; a headshot always kills', () => {
@@ -474,6 +496,7 @@ describe('StandInEnemy flanking (4.7)', () => {
     expect(enemy.state).not.toBe('flank');
     expect(world.flankOvers).toBe(1);
     expect(world.releases).toBeGreaterThan(releasesBefore); // it let the flank spot go
+    expect(world.flanksSpotted).toBe(1); // and says so (6.2c)
   });
 
   /** A stand-in that has just arrived at its flank spot: hidden there, but it sees Rook once fully out of a peek. */

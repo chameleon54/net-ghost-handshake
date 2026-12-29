@@ -7,6 +7,7 @@ import type { EnemyGun } from '../config/enemyGuns';
 import type { HitZone } from '../enemies/dummy';
 import type { DialogueLine } from '../data/dialogue';
 import type { Shouter } from '../dialogue/dialogue';
+import type { Pain } from '../enemies/standInEnemy';
 import type { Surface } from '../data/greyboxRoom';
 import type { MarkAnchor } from '../fx/bulletMarks';
 import type { PropBody } from '../props/propBody';
@@ -24,7 +25,7 @@ export type ReloadKind = 'quick' | 'miss' | 'empty';
  * What an enemy can call out (dialogue.md, Contractors). Sent only when the AI really does it (4.14); the lines are in
  * `contractorLines` (6.2). A flank's side is the speaker's own, as he faces Rook.
  */
-export type CalloutKind = 'grenade_out' | 'grenade_spotted' | 'reloading' | 'flank_left' | 'flank_right' | 'advance_start' | 'player_dry' | 'player_reloading' | 'player_jammed' | 'squadmate_down' | 'leader_down' | 'suppressed' | 'player_lost' | 'need_cover';
+export type CalloutKind = 'grenade_out' | 'grenade_spotted' | 'reloading' | 'flank_left' | 'flank_right' | 'advance_start' | 'player_dry' | 'player_reloading' | 'player_jammed' | 'squadmate_down' | 'leader_down' | 'suppressed' | 'player_lost' | 'need_cover' | 'contact' | 'contact_again' | 'flank_spotted' | 'hit' | 'badly_hurt';
 export type WeaponId = GunId | 'knife';
 /** What can lie on the floor to pick up (4.12): a grenade, or a magazine for the rifle or the pistol. */
 export type PickupKind = 'grenade' | GunId;
@@ -110,6 +111,8 @@ export type WeaponEvents = {
   'enemy:callout': { kind: CalloutKind; speaker: Shouter };
   /** Suppressing fire landed on one side of Rook's cover (4.9): `anchor` is where he hides, `side` points to that side. */
   'cover:pinned': { anchor: Vector3; side: Vector3 };
+  /** An enemy was hurt and lives, flinched, or died of it (6.2c), for its voice. Not sent when it is killed outright. */
+  'enemy:pain': { by: Shouter; kind: Pain };
   /** An enemy round passed close by Rook's head without hitting him (4.5): `position` is the nearest point of its path. */
   'shot:near-miss': { position: Vector3; distanceM: number; /** His exposure then, 0 to 1: the crack is louder as it rises. */ exposure: number };
   /** An enemy is about to peek out of cover (the tell, 4.4): a sound from `position` (a reused vector) warns the player. */

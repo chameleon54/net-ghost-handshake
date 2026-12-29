@@ -840,6 +840,8 @@ export const dialogueFolder: Folder<keyof DialogueConfig> = {
     { key: 'textSizePx', label: 'Text size (px)', min: 12, max: 40, step: 1 },
     { key: 'blipVolume', label: 'Radio blip volume', min: 0, max: 1.5, step: 0.05 },
     { key: 'shoutVolume', label: 'Enemy shout volume (0 is off)', min: 0, max: 1.5, step: 0.05 },
+    { key: 'painVolume', label: 'Enemy pain volume (0 is off)', min: 0, max: 1.5, step: 0.05 },
+    { key: 'painGapSec', label: 'Pause between an enemy\'s grunts (s)', min: 0, max: 3, step: 0.1 },
   ],
 };
 

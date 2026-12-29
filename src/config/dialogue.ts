@@ -25,6 +25,9 @@ export const dialogueConfigDefaults = {
   blipVolume: 0.7,
   /** How loud an enemy's shout is until voices are recorded (6.2). 0 is off. */
   shoutVolume: 0.8,
+  /** The same for his grunts, cries and groans when he is hurt (6.2c), and how long one of them keeps him from the next sound. */
+  painVolume: 0.8,
+  painGapSec: 0.4,
 } as const;
 
 /** The live values the game reads. The debug panel (dev server only) changes these; Reset puts the defaults above back. */

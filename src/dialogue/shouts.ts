@@ -25,6 +25,10 @@ const stillSo: Partial<Record<CalloutKind, (by: Shouter, gun: RookGun | null) =>
   advance_start: walks,
   suppressed: ({ state }) => state === 'cover',
   player_lost: ({ knowsFresh }) => !knowsFresh,
+  contact: ({ knowsFresh }) => knowsFresh,
+  contact_again: ({ knowsFresh }) => knowsFresh,
+  flank_spotted: (by) => !flanks(by),
+  badly_hurt: ({ wounded, state }) => wounded && (state === 'retreat' || state === 'cover'),
 };
 
 // What the enemies do becomes what they shout (6.2): each callout that Rook can hear asks for its line. An enemy grenade
@@ -32,6 +36,7 @@ const stillSo: Partial<Record<CalloutKind, (by: Shouter, gun: RookGun | null) =>
 export function shoutCallouts(events: EventBus<WeaponEvents>, shouts: Dialogue<CalloutKind>, heard: (by: Shouter) => boolean, rookGun: () => RookGun | null): void {
   events.on('enemy:callout', ({ kind, speaker }) => {
     if (kind !== 'grenade_out' && !heard(speaker)) return;
+    if (kind === 'badly_hurt') shouts.forget('hit', speaker); // it says as much, and more
     shouts.trigger(kind, speaker, () => stillSo[kind]?.(speaker, rookGun()) ?? true);
   });
 }

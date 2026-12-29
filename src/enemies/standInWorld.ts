@@ -22,7 +22,7 @@ import { coverConfig } from '../config/cover';
 import { SquadCoordinator } from '../squad/squadCoordinator';
 import type { WeaponEvents } from '../weapons/events';
 import { lobIsClear, lobVelocity } from './grenadeLob';
-import { peekEyesAt, peekGunAt, peekWays, type StandInEnemy, type StandInHooks, type StandInShot, type ThrowPlan } from './standInEnemy';
+import { peekEyesAt, peekGunAt, peekWays, type Pain, type StandInEnemy, type StandInHooks, type StandInShot, type ThrowPlan } from './standInEnemy';
 
 /** What the stand-in needs to know about Rook. */
 export interface StandInQuarry {
@@ -187,6 +187,15 @@ export class StandInWorld implements StandInHooks {
 
   claimCover(enemy: StandInEnemy, point: CoverPoint): void {
     this.coverPoints.claim(point, enemy);
+  }
+
+  pain(enemy: StandInEnemy, kind: Pain): void {
+    this.events.emit('enemy:pain', { by: enemy, kind });
+    if (kind === 'flinch') this.events.emit('enemy:callout', { kind: 'hit', speaker: enemy });
+  }
+
+  flankSpotted(enemy: StandInEnemy): void {
+    this.events.emit('enemy:callout', { kind: 'flank_spotted', speaker: enemy });
   }
 
   flankOver(enemy: StandInEnemy): void {

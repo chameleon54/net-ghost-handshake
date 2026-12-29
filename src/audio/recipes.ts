@@ -69,6 +69,9 @@ export const soundNames = [
   'gas-burn',
   'radio-blip',
   'enemy-shout',
+  'enemy-grunt',
+  'enemy-cry',
+  'enemy-death',
 ] as const;
 
 export type SoundName = (typeof soundNames)[number];
@@ -678,6 +681,39 @@ export const recipes: Record<SoundName, Recipe> = {
       syllable(s, sr, rng, 0, 0.17, pitchHz, variant % 2 === 0 ? [650, 1150] : [520, 1500], 0.6);
       if (variant !== 3) syllable(s, sr, rng, 0.16, 0.22, pitchHz * 0.92, variant === 1 ? [650, 1150] : [450, 1000], 0.5);
       return finish(s, sr, { peak: 0.7, drive: 2 });
+    },
+  },
+  // An enemy is hit (6.2c): a short grunt through the teeth. These three stand in until voices are recorded.
+  'enemy-grunt': {
+    group: 'handling',
+    variants: 3,
+    make: (sr, rng, variant) => {
+      const s = createSamples(sr, 0.2);
+      syllable(s, sr, rng, 0, 0.15, [128, 116, 140][variant], [[480, 900], [420, 1000], [520, 850]][variant] as [number, number], 0.6);
+      return finish(s, sr, { peak: 0.6, drive: 2 });
+    },
+  },
+  // He flinches under heavy fire: a longer, open cry, higher than his shout.
+  'enemy-cry': {
+    group: 'handling',
+    variants: 3,
+    make: (sr, rng, variant) => {
+      const s = createSamples(sr, 0.5);
+      const pitchHz = [205, 185, 220][variant];
+      syllable(s, sr, rng, 0, 0.12, pitchHz * 0.85, [600, 1100], 0.4);
+      syllable(s, sr, rng, 0.08, 0.38, pitchHz, [760, 1250], 0.6);
+      return finish(s, sr, { peak: 0.75, drive: 2 });
+    },
+  },
+  // He dies: a low groan that breaks off instead of dying away.
+  'enemy-death': {
+    group: 'handling',
+    variants: 3,
+    make: (sr, rng, variant) => {
+      const s = createSamples(sr, 0.36);
+      const pitchHz = [132, 120, 145][variant];
+      syllable(s, sr, rng, 0, 0.5, pitchHz, [560, 980], 0.6); // longer than the sound: the end cuts it off
+      return finish(s, sr, { peak: 0.65, drive: 2 });
     },
   },
   // A voice comes on over the radio (6.1): a click of static and two short, soft tones. Lower and rounder than the enemy

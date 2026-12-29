@@ -22,6 +22,9 @@ import type { Target } from './target';
  */
 export type StandInState = 'idle' | 'approach' | 'cover' | 'fight' | 'retreat' | 'shoot' | 'flee' | 'flank' | 'advance' | 'hunt' | 'falling' | 'down';
 
+/** What an enemy cries out over: a hit, a flinch under heavy fire, or its death. */
+export type Pain = 'hurt' | 'flinch' | 'death';
+
 /**
  * A round's outcome, decided when it is fired: it hits Rook, misses near him, is fired at his cover while he is hidden,
  * or is suppressing fire at the edge of his cover (4.9).
@@ -86,6 +89,10 @@ export interface StandInHooks {
   hitLanded(enemy: StandInEnemy): void;
   /** Claims a cover spot for it (its old one let go): the flank spot the squad gave it. */
   claimCover(enemy: StandInEnemy, point: CoverPoint): void;
+  /** It was hurt and lives, flinched, or died of it: for its voice (6.2c). Not sent when it is killed outright (a headshot, a knife from behind). */
+  pain(enemy: StandInEnemy, kind: Pain): void;
+  /** Rook saw it on its flank and it calls the flank off: for the callout (6.2c). */
+  flankSpotted(enemy: StandInEnemy): void;
   /** Its flank is over (arrived, called off, or anything else): tells the squad. */
   flankOver(enemy: StandInEnemy): void;
   /** True while the squad is disorganised (its leader went down, 4.8): it holds longer between peeks. */
@@ -235,7 +242,7 @@ export class StandInEnemy implements Target {
   /** How long ago it last saw or heard him. */
   lastKnownAgeSec = Infinity;
   private stateSec = 0;
-  private seesPlayer = false;
+  seesPlayer = false;
   private sightTimerSec = 0;
   /** True once it has started a firing run at Rook (the reaction pause has begun). */
   private engaged = false;
@@ -513,16 +520,22 @@ export class StandInEnemy implements Target {
     if (!this.hittable) return false;
     if (zone === 'head') return this.kill();
     const killed = this.health.damage(bodyDamage);
-    if (killed) this.die();
-    else if (this.state === 'idle') this.wake();
+    if (killed) {
+      this.hooks.pain(this, 'death');
+      this.die();
+      return true;
+    }
+    let flinched = false;
+    if (this.state === 'idle') this.wake();
     else {
       if (this.peekPhase === 'tell' || this.peekPhase === 'out' || this.peekPhase === 'fire') {
         this.wantsMove = true; // hurt while peeking: this spot is known, it moves on after (decision 237)
         if (this.pressing) this.startPeekBack(); // a flank attack or suppressing: back in at once
       }
-      this.countDamage(bodyDamage);
+      flinched = this.countDamage(bodyDamage);
     }
-    return killed;
+    this.hooks.pain(this, flinched ? 'flinch' : 'hurt');
+    return false;
   }
 
   /** True during a flinch (decision 246). */
@@ -535,13 +548,15 @@ export class StandInEnemy implements Target {
     return standInConfig.flinchSec > 0 ? Math.max(this.flinchLeftSec, 0) / standInConfig.flinchSec : 0;
   }
 
-  /** Adds a hit to the damage within the flinch window; enough of it, and it flinches (decision 246). */
-  private countDamage(damage: number): void {
+  /** Adds a hit to the damage within the flinch window; enough of it, and it flinches (decision 246): true then. */
+  private countDamage(damage: number): boolean {
     const hits = this.recentHits;
     hits.push({ atSec: this.clockSec, damage });
     while (hits.length > 0 && hits[0].atSec < this.clockSec - standInConfig.flinchWindowSec) hits.shift();
     const totalDamage = hits.reduce((sum, hit) => sum + hit.damage, 0);
-    if (totalDamage >= this.values.flinchDamage && this.clockSec >= this.flinchFreeAtSec) this.flinch();
+    if (this.state === 'flee' || totalDamage < this.values.flinchDamage || this.clockSec < this.flinchFreeAtSec) return false;
+    this.flinch();
+    return true;
   }
 
   /**
@@ -550,7 +565,6 @@ export class StandInEnemy implements Target {
    * fire); with none, it fights where it stands. Standing its ground, it only flinches; running from a grenade, not even that.
    */
   private flinch(): void {
-    if (this.state === 'flee') return;
     const { flinchSec, flinchImmuneSec } = standInConfig;
     this.recentHits.length = 0;
     this.flinchLeftSec = flinchSec;
@@ -983,6 +997,7 @@ export class StandInEnemy implements Target {
     this.flankSpottedSec = flanking && this.rookSeesIt ? this.flankSpottedSec + dtSec : 0;
     if (this.flankSpottedSec >= squadConfig.spottedSec) {
       this.giveUpWalk(); // spotted: lets the spot go and looks for cover straight away
+      this.hooks.flankSpotted(this);
       return;
     }
     const toSpotM = Math.hypot(this.coverSpot.x - this.feet.x, this.coverSpot.z - this.feet.z);
