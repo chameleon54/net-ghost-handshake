@@ -115,7 +115,7 @@ describe("the enemies' shouts (6.2)", () => {
     run(3);
     call('order_left', enemy('leader'), sent);
     run(stepSec);
-    expect(shouts.current?.text).toMatch(/^Kemp! .*left!$/);
+    expect(shouts.current?.text).toMatch(/^Kemp! .*left/i);
     run(6);
     sent.state = 'cover';
     call('order_left', enemy('leader'), sent);

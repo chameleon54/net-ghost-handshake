@@ -2,7 +2,7 @@ import type { Role } from '../config/roles';
 import type { CalloutKind } from '../weapons/events';
 
 // Every line anyone says, by the trigger that makes them say it. Text only for now: a recording will be found by its
-// line's id (6.4). Placeholder wording; the real lines are written in 6.5.
+// line's id (6.4). A new trigger needs its lines here and somebody who asks for it (`src/dialogue/comms.ts`). Placeholder wording; the real lines are written in 6.5.
 
 /** Who can speak: the name and colour in the subtitle, and whether the voice comes over the radio (then it gets a blip). */
 export const speakers = {
@@ -32,17 +32,137 @@ export interface DialogueTrigger {
   lines: readonly DialogueLine[];
 }
 
+/** PP and Rook. The importance: 1 to 3 is Rook's life, 4 what comes at him, 5 the rest. A worse state of health cuts off a better one.
+ * The states of health have no pause: `Vitals` tells each once, and one that a pause swallowed would leave Rook in the dark. */
 export const dialogueLines = {
   health_low: {
     priority: 1,
+    cooldownSec: 0,
+    lines: [
+      { id: 'pp_health_low_01', speaker: 'pp', text: "You're low! Get down!" },
+      { id: 'pp_health_low_02', speaker: 'pp', text: "You're nearly gone! Cover, now!" },
+    ],
+  },
+  health_below_half: {
+    priority: 2,
+    cooldownSec: 0,
+    lines: [
+      { id: 'pp_health_below_half_01', speaker: 'pp', text: 'Under half. Careful.' },
+      { id: 'pp_health_below_half_02', speaker: 'pp', text: "You're below half, Rook." },
+    ],
+  },
+  /** Healed: nearly full again, or not quite. */
+  health_good: {
+    priority: 3,
+    cooldownSec: 0,
+    lines: [
+      { id: 'pp_health_good_01', speaker: 'pp', text: 'Vitals are good.' },
+      { id: 'pp_health_good_02', speaker: 'pp', text: "There he is. You're good." },
+    ],
+  },
+  health_better: {
+    priority: 3,
+    cooldownSec: 0,
+    lines: [
+      { id: 'pp_health_better_01', speaker: 'pp', text: 'Better. Not great.' },
+      { id: 'pp_health_better_02', speaker: 'pp', text: 'Better. Still patchy.' },
+    ],
+  },
+  /** Regeneration stopped: with a heal item left, and without. */
+  health_capped: {
+    priority: 4,
+    cooldownSec: 0,
+    lines: [
+      { id: 'pp_health_capped_01', speaker: 'pp', text: "That's half back. Patch up." },
+      { id: 'pp_health_capped_02', speaker: 'pp', text: 'Half is all you get. Use a patch.' },
+    ],
+  },
+  health_capped_no_heals: {
+    priority: 4,
+    cooldownSec: 0,
+    lines: [
+      { id: 'pp_health_capped_no_heals_01', speaker: 'pp', text: "That's half back. No patches left." },
+      { id: 'pp_health_capped_no_heals_02', speaker: 'pp', text: "Half is all you get. You're out of patches." },
+    ],
+  },
+  /** The first hit after a quiet spell. */
+  health_hit: {
+    priority: 5,
+    cooldownSec: 8,
+    lines: [
+      { id: 'pp_health_hit_01', speaker: 'pp', text: "You're hit." },
+      { id: 'pp_health_hit_02', speaker: 'pp', text: 'That one got you.' },
+    ],
+  },
+  /** On the death screen. */
+  player_death: {
+    priority: 1,
+    cooldownSec: 0,
+    lines: [
+      { id: 'pp_player_death_01', speaker: 'pp', text: 'Rook? Rook!' },
+      { id: 'pp_player_death_02', speaker: 'pp', text: 'No, no. Rook, answer me!' },
+    ],
+  },
+  grenade_incoming: {
+    priority: 2,
+    cooldownSec: 4,
+    lines: [
+      { id: 'pp_grenade_incoming_01', speaker: 'pp', text: 'Grenade! Move!' },
+      { id: 'pp_grenade_incoming_02', speaker: 'pp', text: 'Grenade, right by you!' },
+    ],
+  },
+  /** Flanks: the side is from where Rook looks as the line begins (the enemies call their own). */
+  pincer_warning: {
+    priority: 3,
+    cooldownSec: 6,
+    lines: [
+      { id: 'pp_pincer_warning_01', speaker: 'pp', text: 'Both sides! They want you boxed in.' },
+      { id: 'pp_pincer_warning_02', speaker: 'pp', text: 'Two of them, one each side!' },
+    ],
+  },
+  flank_warning_left: {
+    priority: 4,
+    cooldownSec: 6,
+    lines: [
+      { id: 'pp_flank_warning_left_01', speaker: 'pp', text: 'One coming round your left.' },
+      { id: 'pp_flank_warning_left_02', speaker: 'pp', text: 'On your left, going round you.' },
+    ],
+  },
+  flank_warning_right: {
+    priority: 4,
+    cooldownSec: 6,
+    lines: [
+      { id: 'pp_flank_warning_right_01', speaker: 'pp', text: 'One coming round your right.' },
+      { id: 'pp_flank_warning_right_02', speaker: 'pp', text: 'On your right, going round you.' },
+    ],
+  },
+  flank_warning_behind: {
+    priority: 4,
+    cooldownSec: 6,
+    lines: [
+      { id: 'pp_flank_warning_behind_01', speaker: 'pp', text: 'One going round behind you.' },
+      { id: 'pp_flank_warning_behind_02', speaker: 'pp', text: 'Behind you, Rook. One coming.' },
+    ],
+  },
+  /** They come because of his gun: empty, reloading or jammed. */
+  enemy_pushing: {
+    priority: 4,
+    cooldownSec: 10,
+    lines: [
+      { id: 'pp_enemy_pushing_01', speaker: 'pp', text: "They heard that. They're coming." },
+      { id: 'pp_enemy_pushing_02', speaker: 'pp', text: 'Here they come!' },
+    ],
+  },
+  mag_empty: {
+    priority: 5,
     cooldownSec: 15,
     lines: [
-      { id: 'pp_health_low_01', speaker: 'pp', text: 'Your vitals are dropping. Get out of there.' },
-      { id: 'pp_health_low_02', speaker: 'pp', text: "You're badly hurt. Find cover, now." },
+      { id: 'pp_mag_empty_01', speaker: 'pp', text: "You're empty." },
+      { id: 'pp_mag_empty_02', speaker: 'pp', text: 'Magazine is empty. Reload.' },
     ],
   },
   weapon_jammed: {
-    priority: 2,
+    priority: 5,
     cooldownSec: 20,
     lines: [
       { id: 'pp_weapon_jammed_01', speaker: 'pp', text: "It's jammed. Aye, I can hear it from here." },
@@ -50,7 +170,7 @@ export const dialogueLines = {
     ],
   },
   heal_used: {
-    priority: 3,
+    priority: 6,
     cooldownSec: 20,
     lines: [
       { id: 'rook_heal_used_01', speaker: 'rook', text: 'Patched up.' },

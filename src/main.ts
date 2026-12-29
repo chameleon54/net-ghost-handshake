@@ -10,6 +10,7 @@ import { surnames } from './data/contractors';
 import { Dialogue, type Shouter } from './dialogue/dialogue';
 import { Answers } from './dialogue/answers';
 import { shoutCallouts } from './dialogue/shouts';
+import { Comms } from './dialogue/comms';
 import { hearsNoise } from './stealth/noise';
 import { VoiceSounds } from './audio/voiceSounds';
 import { Subtitles } from './ui/subtitles';
@@ -31,6 +32,7 @@ import { HealItems } from './player/healItems';
 import { healthConfig } from './config/health';
 import { standsOnHazard } from './level/hazards';
 import { createOverlay } from './ui/overlay';
+import { bearingRad } from './ui/bearing';
 import { createHud } from './ui/hud';
 import { HealthScreen } from './ui/healthScreen';
 import { HealthFeelState } from './player/healthFeel';
@@ -93,6 +95,7 @@ import { Exposure, type Glimpse } from './player/exposure';
 import { pistolConfig } from './config/pistol';
 import { viewConfig } from './config/view';
 import { grenadeConfig } from './config/grenade';
+import { enemyGrenadeConfig } from './config/enemyGrenades';
 import { healAction } from './config/leftHand';
 import { editorLookButton, inputConfig } from './config/input';
 import { BarrelSmoke } from './fx/barrelSmoke';
@@ -252,6 +255,7 @@ function callout(kind: CalloutKind, enemy: StandInEnemy, about?: Shouter): void 
 }
 /** `flanker` starts for `spot`: the leader sends him by name, or he calls it himself (6.2d). */
 function calloutFlank(flanker: StandInEnemy, spot: { readonly xM: number; readonly zM: number }): void {
+  weaponEvents.emit('enemy:flanks', { by: flanker, spot });
   const side = flankSideOf(flanker, player.position, spot);
   const leader = orderCaller(activeEnemies, flanker, rookHears);
   if (leader) callout(`order_${side}`, leader, flanker);
@@ -572,9 +576,12 @@ const rookHears = (by: Shouter): boolean => {
   return hearsNoise({ position: mouth, radiusM: dialogueConfig.shoutRangeM }, camera.position, () => standIns[0].world.noiseBlocked(mouth, camera.position));
 };
 shoutCallouts(weaponEvents, shouts, rookHears, () => weapons.gun);
+const grenadeNear = (): boolean =>
+  grenades.liveEnemyGrenades().some(({ x, z }) => Math.hypot(x - player.position.x, z - player.position.z) <= grenadeConfig.blastRadiusM + enemyGrenadeConfig.warningExtraM);
+const comms = new Comms(weaponEvents, dialogue, { health: playerHealth, heals, squad: activeEnemies, gun: () => weapons.gun, bearingRad: (x, z) => bearingRad(camera, x, z), grenadeNear });
 const answering = new Answers(weaponEvents, shouts, answers, activeEnemies, rookHears);
 function silence(): void {
-  for (const channel of [dialogue, shouts, answering, answers]) channel.clear();
+  for (const channel of [dialogue, comms, shouts, answering, answers]) channel.clear();
 }
 const voiceSounds = new VoiceSounds(weaponEvents, sounds);
 const healthFeel = new HealthFeelState();
@@ -627,6 +634,8 @@ weaponEvents.on('player:died', () => {
   silence();
   input.consumePress('Enter'); // a stale press must not restart at once
   deathOverlay.show(uiText.died);
+  dialogue.trigger('player_death');
+  dialogue.update(0); // the game stands still now, so the line stays up until Enter
 });
 
 function restart(): void {
@@ -741,6 +750,7 @@ const loop = new Loop(
     aimBefore = aim.blend;
     if (debug?.freeCameraActive) return; // the player is frozen while the free camera flies
     if (dead) {
+      for (const channel of [shouts, answers]) channel.clear(); // what the enemies still said as he fell
       if (input.consumePress('Enter')) restart();
       return;
     }
@@ -752,6 +762,7 @@ const loop = new Loop(
     healthSounds.update(healthFeel);
     healthScreen.update(healthFeel);
     voiceSounds.update(stepSec);
+    comms.update(stepSec);
     dialogue.update(stepSec);
     shouts.update(stepSec);
     answering.update(stepSec);

@@ -110,6 +110,8 @@ export type WeaponEvents = {
    * he names one (6.2d): who fell, or whom he sends.
    */
   'enemy:callout': { kind: CalloutKind; speaker: Shouter; about?: Shouter };
+  /** `by` sets off to flank Rook and will come out at `spot` (6.3). For PP, who sees it on the cameras. */
+  'enemy:flanks': { by: Shouter; spot: { readonly xM: number; readonly zM: number } };
   /** Suppressing fire landed on one side of Rook's cover (4.9): `anchor` is where he hides, `side` points to that side. */
   'cover:pinned': { anchor: Vector3; side: Vector3 };
   /** An enemy was hurt and lives, flinched, or died of it (6.2c), for its voice. Not sent when it is killed outright. */

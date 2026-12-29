@@ -842,6 +842,14 @@ export const dialogueFolder: Folder<keyof DialogueConfig> = {
     { key: 'shoutVolume', label: 'Enemy shout volume (0 is off)', min: 0, max: 1.5, step: 0.05 },
     { key: 'painVolume', label: 'Enemy pain volume (0 is off)', min: 0, max: 1.5, step: 0.05 },
     { key: 'painGapSec', label: 'Pause between an enemy\'s grunts (s)', min: 0, max: 3, step: 0.1 },
+    { key: 'halfHealth', label: 'PP: "half" below (health)', min: 1, max: 100, step: 1 },
+    { key: 'lowHealth', label: 'PP: "low" below (health)', min: 1, max: 100, step: 1 },
+    { key: 'lowOverHealth', label: 'PP: "low" is over from (health)', min: 1, max: 100, step: 1 },
+    { key: 'goodHealth', label: 'PP: "good" after a heal from (health)', min: 1, max: 100, step: 1 },
+    { key: 'hitQuietSec', label: 'PP: "You\'re hit" after quiet for (s)', min: 0, max: 60, step: 1 },
+    { key: 'flankWarnDelaySec', label: 'PP: warns of a flanker after (s)', min: 0, max: 5, step: 0.1 },
+    { key: 'flankWarnLatestSec', label: 'PP: at the latest after (s)', min: 0.5, max: 10, step: 0.5 },
+    { key: 'behindFromDeg', label: 'PP: "behind you" from (degrees)', min: 90, max: 180, step: 5 },
   ],
 };
 

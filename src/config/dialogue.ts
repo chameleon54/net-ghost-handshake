@@ -29,6 +29,19 @@ export const dialogueConfigDefaults = {
   /** The same for his grunts, cries and groans when he is hurt (6.2c), and how long one of them keeps him from the next sound. */
   painVolume: 0.8,
   painGapSec: 0.4,
+  /** What PP calls Rook's health (6.3): below this it is half, below this low, and low is over from here on. */
+  halfHealth: 50,
+  lowHealth: 30,
+  lowOverHealth: 45,
+  /** After a heal: good from here on. */
+  goodHealth: 80,
+  /** "You're hit" comes for the first hit after this long without one. */
+  hitQuietSec: 10,
+  /** PP warns of a flanker this long after he set off, at the soonest and at the latest. */
+  flankWarnDelaySec: 1,
+  flankWarnLatestSec: 4,
+  /** Somebody who comes out this far to the side of where Rook looks, or further, is behind him. */
+  behindFromDeg: 135,
 } as const;
 
 /** The live values the game reads. The debug panel (dev server only) changes these; Reset puts the defaults above back. */

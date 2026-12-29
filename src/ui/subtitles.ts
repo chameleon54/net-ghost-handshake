@@ -52,7 +52,7 @@ class Row {
 }
 
 // What is being said, bottom centre (ui.md): PP and Rook on the lowest row; above it, smaller, an enemy's
-// shout and under it a squadmate's answer (6.2b). Each row keeps its place, so nothing jumps.
+// shout and under it a squadmate's answer (6.2b). Each row keeps its place, so nothing jumps. Above the overlays, for PP's line on the death screen.
 export class Subtitles {
   private readonly shouts = new Row(shoutSizeShare);
   private readonly answers = new Row(shoutSizeShare);
@@ -61,7 +61,7 @@ export class Subtitles {
   constructor() {
     const box = document.createElement('div');
     box.style.cssText =
-      'position:fixed;left:50%;bottom:16%;transform:translateX(-50%);width:max-content;max-width:min(60vw,46em);text-align:center;' +
+      'position:fixed;z-index:1;left:50%;bottom:16%;transform:translateX(-50%);width:max-content;max-width:min(60vw,46em);text-align:center;' +
       `font-family:system-ui,sans-serif;font-weight:500;line-height:1.35;text-shadow:${darkEdge};pointer-events:none;user-select:none`;
     box.append(this.shouts.element, this.answers.element, this.comms.element);
     document.body.appendChild(box);
