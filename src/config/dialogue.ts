@@ -2,6 +2,10 @@
 export const dialogueConfigDefaults = {
   /** A line that could not be said within this long is dropped: it would be old news. Longer than most lines last. */
   waitSec: 4,
+  /** An enemy's shout waits this long at most: news from a fight gets old fast. */
+  shoutWaitSec: 2,
+  /** How far an enemy's shout carries. Through a wall or prop it is `wallMuffleShare` of that, as for every noise. */
+  shoutRangeM: 30,
   /** A line stays up this long, plus `readPerLetterSec` for each letter, and never less than `readLeastSec`. */
   readBaseSec: 1,
   readPerLetterSec: 0.06,
@@ -11,6 +15,8 @@ export const dialogueConfigDefaults = {
   textSizePx: 20,
   /** How loud the radio blip is, as a share (1 is as made). */
   blipVolume: 0.7,
+  /** How loud an enemy's shout is until voices are recorded (6.2). 0 is off. */
+  shoutVolume: 0.8,
 } as const;
 
 /** The live values the game reads. The debug panel (dev server only) changes these; Reset puts the defaults above back. */

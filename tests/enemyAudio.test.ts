@@ -4,7 +4,7 @@ import type { WeaponEvents } from '../src/weapons/events';
 import { EnemySteps, type Walker } from '../src/enemies/enemySteps';
 import { EnemySounds } from '../src/audio/enemySounds';
 import { farthestBeyond } from '../src/audio/audioSystem';
-import { downCaller, pushCaller, sideWord } from '../src/squad/callouts';
+import { downCaller, flankCall, pushCaller } from '../src/squad/callouts';
 import { enemySoundConfig } from '../src/config/enemySounds';
 import type { SoundName } from '../src/audio/recipes';
 import type { PlayOptions } from '../src/audio/soundPlayer';
@@ -139,8 +139,12 @@ describe('who calls out (4.14)', () => {
     expect(downCaller(squad, { x: 5, z: 0 })).toBe(squad[1]);
   });
 
-  it('a flank side as Rook sees it', () => {
-    expect(sideWord(1)).toBe('right');
-    expect(sideWord(-1)).toBe('left');
+  it("a flank's side is the enemy's own left or right as he faces Rook, wherever Rook looks", () => {
+    const enemy = { xM: 0, zM: -10 }; // north of Rook, facing south: his left is east
+    const rook = { x: 0, z: 0 };
+    expect(flankCall(enemy, rook, { xM: 8, zM: 0 })).toBe('flank_left');
+    expect(flankCall(enemy, rook, { xM: -8, zM: 3 })).toBe('flank_right');
+    // From the south side, facing north, it is the other way round.
+    expect(flankCall({ xM: 0, zM: 10 }, rook, { xM: 8, zM: 0 })).toBe('flank_right');
   });
 });

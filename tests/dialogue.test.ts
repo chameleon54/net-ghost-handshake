@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dialogueConfigDefaults } from '../src/config/dialogue';
 import { EventBus } from '../src/core/events';
-import { dialogueLines, type DialogueTrigger } from '../src/data/dialogue';
+import { contractorLines, dialogueLines, type DialogueTrigger } from '../src/data/dialogue';
 import { dialogueFolder } from '../src/debug/tuning';
 import { Dialogue, readingSec } from '../src/dialogue/dialogue';
 import type { WeaponEvents } from '../src/weapons/events';
@@ -16,11 +16,11 @@ const script = {
 } satisfies Record<string, DialogueTrigger>;
 const stepSec = 1 / 60;
 
-function setup(random = Math.random) {
+function setup() {
   const events = new EventBus<WeaponEvents>();
   const said: string[] = [];
-  events.on('dialogue:started', ({ id }) => said.push(id));
-  const dialogue = new Dialogue(script, events, random);
+  events.on('dialogue:started', ({ line }) => said.push(line.id));
+  const dialogue = new Dialogue(script, events);
   const run = (sec: number) => {
     for (let i = 0; i < Math.round(sec / stepSec); i++) dialogue.update(stepSec);
   };
@@ -130,7 +130,7 @@ describe('dialogue (6.1)', () => {
 describe('the lines', () => {
   it('have ids that are used once and name their speaker and trigger', () => {
     const seen = new Set<string>();
-    for (const [name, { lines }] of Object.entries(dialogueLines)) {
+    for (const [name, { lines }] of [...Object.entries(dialogueLines), ...Object.entries(contractorLines)]) {
       expect(lines.length, name).toBeGreaterThan(0);
       for (const { id, speaker, text } of lines) {
         expect(seen.has(id), `${id} is used twice`).toBe(false);

@@ -1,7 +1,7 @@
 import type { Role } from '../config/roles';
 
 // Who calls out what (4.14, decision 264; dialogue.md "Contractors"). The hooks themselves are sent where the squad's
-// actions start (main.ts), only when the AI really does the thing; these pick the speaker when it is not the one acting.
+// actions start (main.ts and StandInWorld), only when the AI really does the thing; these pick the speaker when it is not the one acting.
 
 /** What a possible speaker needs: where it is, its role, and whether it is up and fighting. */
 export interface Speaker {
@@ -36,5 +36,10 @@ export function downCaller<T extends Speaker>(squad: readonly T[], at: { readonl
   return nearestAwake(squad, at.x, at.z);
 }
 
-/** A flank's side as Rook sees it, from `StandInWorld.flankSide` (1 or -1). */
-export const sideWord = (sign: number): 'left' | 'right' => (sign < 0 ? 'left' : 'right');
+/** Which way an enemy at `from` goes round Rook to get to `spot`: his own left or right, as he faces Rook (decision 351). */
+export function flankCall(from: { readonly xM: number; readonly zM: number }, rook: { readonly x: number; readonly z: number }, spot: { readonly xM: number; readonly zM: number }): 'flank_left' | 'flank_right' {
+  const facingX = rook.x - from.xM;
+  const facingZ = rook.z - from.zM;
+  const toHisRight = facingX * (spot.zM - from.zM) - facingZ * (spot.xM - from.xM);
+  return toHisRight < 0 ? 'flank_left' : 'flank_right';
+}

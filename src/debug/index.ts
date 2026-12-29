@@ -357,9 +357,9 @@ export function installDebugTools({ scene, input, player, viewmodel, weapons, au
   standInPanel.add(coverOverlay, 'shown').name('Show cover points');
   const labels = new EnemyLabels(scene, activeStandIns, (standIn) => squad.holdsSlot(standIn));
   standInPanel.add(labels, 'shown').name('Show labels (orange: firing, blue: moving, purple: pinning, green: hunting)');
-  // Callouts above heads (4.17): placeholder words for each callout hook, over the enemy who says it.
+  // Callouts above heads (4.17): every callout, also those Rook does not get to hear, over the enemy who says it.
   const speech = new EnemySpeech(scene, activeStandIns);
-  events.on('enemy:callout', ({ kind, speaker, side }) => speech.say(speaker, kind, side));
+  events.on('enemy:callout', ({ kind, speaker }) => speech.say(speaker, kind));
   standInPanel.add(speech, 'shown').name('Show callouts above heads');
   const squadPanel = standInPanel.addFolder(squadFolder.title);
   // The aggression tier (4.11): the game starts on Assertive; switch between the four here, even mid-fight.

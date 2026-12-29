@@ -69,10 +69,9 @@ export class LogWatch {
       this.squadSeen.delete('setup'); // the restart's tier and count get a line again
     });
     events.on('pickup:taken', ({ kind }) => log.add('Rook', `picked up: ${kind}`));
-    // The callout hooks (4.14): what phase 6 will voice, written next to the action that caused it.
-    events.on('enemy:callout', ({ kind, speaker, side }) => log.add(this.who(speaker), `callout ${kind}${side ? ` (${side}, as you see it)` : ''}`));
-    events.on('dialogue:started', ({ speaker, id, text }) => log.add(speakers[speaker].name, `says "${text}" (${id})`));
-    events.on('enemy:grenade-spotted', () => log.add('squad', 'callout grenade_spotted (an enemy saw your grenade)'));
+    // The callouts (4.14), written next to the action that caused them, and the lines somebody really said (phase 6).
+    events.on('enemy:callout', ({ kind, speaker }) => log.add(this.who(speaker), `callout ${kind}`));
+    events.on('dialogue:started', ({ line, by }) => log.add(by ? this.who(by) : speakers[line.speaker].name, `says "${line.text}" (${line.id})`));
   }
 
   /** "C flanker". The squad keeps its members as plain objects, so they are looked up by identity. */

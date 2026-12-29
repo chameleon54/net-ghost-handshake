@@ -1,10 +1,10 @@
 import * as THREE from 'three';
+import { contractorLines } from '../data/dialogue';
 import type { CalloutKind } from '../weapons/events';
 
 // Dev-only speech above enemies' heads (4.17, decision 269): each callout hook (`enemy:callout`) shows as a short line
-// over the enemy who says it, for a moment, seen through walls, so a playtest shows who called what and when. The words
-// are placeholders from dialogue.md's table; phase 6 replaces them with real lines and subtitles. Loaded by the dev
-// server only.
+// over the enemy who says it, for a moment, seen through walls, so a playtest shows who called what and when, also what
+// the subtitles leave out (6.2: out of earshot, or too much at once). Loaded by the dev server only.
 
 /** How long a line stays up. A newer line from the same enemy replaces it. */
 const lineLifeSec = 2;
@@ -13,24 +13,6 @@ const aboveHeadM = 0.75;
 const lineHeightM = 0.28;
 const texturePx = 48;
 const paddingPx = 10;
-
-const words: Record<CalloutKind, string> = {
-  reloading: 'Reloading!',
-  flank_start: 'Flanking!',
-  suppress_start: 'Covering!',
-  advance_start: 'Moving up!',
-  player_dry: "He's dry, push!",
-  player_jammed: "Weapon's down, go!",
-  squadmate_down: 'Man down!',
-  suppressed: 'Pinned!',
-  player_lost: 'Lost him!',
-  need_cover: 'Need cover!',
-};
-
-/** The placeholder line for a callout ("Flanking left!" with a side, as Rook sees it). */
-export function calloutText(kind: CalloutKind, side?: 'left' | 'right'): string {
-  return kind === 'flank_start' && side ? `Flanking ${side}!` : words[kind];
-}
 
 /** Each speaker's current line and how long it has been up. No drawing, so it can be tested. */
 export class SpeechLines<Speaker> {
@@ -88,7 +70,7 @@ interface Placed {
 /** The lines in the scene: one sprite per enemy, its texture redrawn when its line changes. */
 export class EnemySpeech {
   readonly lines = new SpeechLines<object>();
-  shown = true;
+  shown = false;
   private readonly sprites = new Map<object, { sprite: THREE.Sprite; text: string }>();
 
   constructor(
@@ -97,8 +79,8 @@ export class EnemySpeech {
     private readonly speakers: readonly Placed[],
   ) {}
 
-  say(speaker: object, kind: CalloutKind, side?: 'left' | 'right'): void {
-    this.lines.say(speaker, calloutText(kind, side));
+  say(speaker: object, kind: CalloutKind): void {
+    this.lines.say(speaker, contractorLines[kind].lines[0].text);
   }
 
   /** Once per screen frame. */

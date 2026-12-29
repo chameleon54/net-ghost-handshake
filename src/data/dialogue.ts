@@ -1,3 +1,6 @@
+import type { Role } from '../config/roles';
+import type { CalloutKind } from '../weapons/events';
+
 // Every line anyone says, by the trigger that makes them say it. Text only for now: a recording will be found by its
 // line's id (6.4). Placeholder wording; the real lines are written in 6.5.
 
@@ -5,6 +8,8 @@
 export const speakers = {
   pp: { name: 'PP', colour: '#8fd3ff', radio: true },
   rook: { name: 'Rook', colour: '#ffd9a0', radio: false },
+  /** Any enemy: his subtitle shows his role (`contractorNames`), until they have names (6.2d). */
+  contractor: { name: 'Contractor', colour: '#ff9d85', radio: false },
 } as const;
 export type Speaker = keyof typeof speakers;
 
@@ -13,6 +18,8 @@ export interface DialogueLine {
   id: string;
   speaker: Speaker;
   text: string;
+  /** The words in this colour instead of white, for a line that is a warning. */
+  colour?: string;
 }
 
 export interface DialogueTrigger {
@@ -52,3 +59,128 @@ export const dialogueLines = {
 } satisfies Record<string, DialogueTrigger>;
 
 export type TriggerName = keyof typeof dialogueLines;
+
+/** The orange of an enemy grenade's warnings: its trail, its marker on the HUD and "Frag out!". */
+export const grenadeColour = '#ffb040';
+
+/** What an enemy is called in his subtitle. */
+export const contractorNames: Record<Role, string> = { leader: 'Leader', trooper: 'Trooper', flanker: 'Flanker', heavy: 'Heavy' };
+
+/**
+ * What the enemies shout, by what they are really doing. They have a channel of their own, so these priorities count only
+ * among themselves. Left and right are the speaker's own, as he faces Rook (decision 351).
+ */
+export const contractorLines = {
+  grenade_out: {
+    priority: 1,
+    cooldownSec: 0,
+    lines: [
+      { id: 'contractor_grenade_out_01', speaker: 'contractor', text: 'Frag out!', colour: grenadeColour },
+      { id: 'contractor_grenade_out_02', speaker: 'contractor', text: 'Grenade out!', colour: grenadeColour },
+    ],
+  },
+  flank_left: {
+    priority: 2,
+    cooldownSec: 5,
+    lines: [
+      { id: 'contractor_flank_left_01', speaker: 'contractor', text: 'Flanking left!' },
+      { id: 'contractor_flank_left_02', speaker: 'contractor', text: 'Going round left!' },
+    ],
+  },
+  flank_right: {
+    priority: 2,
+    cooldownSec: 5,
+    lines: [
+      { id: 'contractor_flank_right_01', speaker: 'contractor', text: 'Flanking right!' },
+      { id: 'contractor_flank_right_02', speaker: 'contractor', text: 'Going round right!' },
+    ],
+  },
+  player_dry: {
+    priority: 3,
+    cooldownSec: 6,
+    lines: [
+      { id: 'contractor_player_dry_01', speaker: 'contractor', text: "He's dry, push!" },
+      { id: 'contractor_player_dry_02', speaker: 'contractor', text: "He's out, go!" },
+    ],
+  },
+  player_reloading: {
+    priority: 3,
+    cooldownSec: 6,
+    lines: [
+      { id: 'contractor_player_reloading_01', speaker: 'contractor', text: "He's reloading, push!" },
+      { id: 'contractor_player_reloading_02', speaker: 'contractor', text: 'He is reloading, go!' },
+    ],
+  },
+  player_jammed: {
+    priority: 3,
+    cooldownSec: 6,
+    lines: [
+      { id: 'contractor_player_jammed_01', speaker: 'contractor', text: "Weapon's down, go!" },
+      { id: 'contractor_player_jammed_02', speaker: 'contractor', text: "His gun's jammed, push!" },
+    ],
+  },
+  grenade_spotted: {
+    priority: 3,
+    cooldownSec: 4,
+    lines: [
+      { id: 'contractor_grenade_spotted_01', speaker: 'contractor', text: 'Grenade, move!' },
+      { id: 'contractor_grenade_spotted_02', speaker: 'contractor', text: 'Grenade! Get out!' },
+    ],
+  },
+  squadmate_down: {
+    priority: 4,
+    cooldownSec: 4,
+    lines: [
+      { id: 'contractor_squadmate_down_01', speaker: 'contractor', text: 'Man down!' },
+      { id: 'contractor_squadmate_down_02', speaker: 'contractor', text: "We've lost one!" },
+    ],
+  },
+  need_cover: {
+    priority: 4,
+    cooldownSec: 6,
+    lines: [
+      { id: 'contractor_need_cover_01', speaker: 'contractor', text: 'Need cover!' },
+      { id: 'contractor_need_cover_02', speaker: 'contractor', text: "I'm stuck, cover me!" },
+    ],
+  },
+  player_lost: {
+    priority: 4,
+    cooldownSec: 10,
+    lines: [
+      { id: 'contractor_player_lost_01', speaker: 'contractor', text: 'Lost him!' },
+      { id: 'contractor_player_lost_02', speaker: 'contractor', text: "Where'd he go?" },
+    ],
+  },
+  reloading: {
+    priority: 5,
+    cooldownSec: 6,
+    lines: [
+      { id: 'contractor_reloading_01', speaker: 'contractor', text: 'Reloading!' },
+      { id: 'contractor_reloading_02', speaker: 'contractor', text: 'Changing mags!' },
+    ],
+  },
+  suppress_start: {
+    priority: 5,
+    cooldownSec: 8,
+    lines: [
+      { id: 'contractor_suppress_start_01', speaker: 'contractor', text: 'Covering!' },
+      { id: 'contractor_suppress_start_02', speaker: 'contractor', text: 'Suppressing!' },
+    ],
+  },
+  advance_start: {
+    priority: 5,
+    cooldownSec: 8,
+    lines: [
+      { id: 'contractor_advance_start_01', speaker: 'contractor', text: 'Moving!' },
+      { id: 'contractor_advance_start_02', speaker: 'contractor', text: "I'm moving!" },
+    ],
+  },
+  suppressed: {
+    priority: 5,
+    cooldownSec: 8,
+    lines: [
+      { id: 'contractor_suppressed_01', speaker: 'contractor', text: 'Pinned!' },
+      { id: 'contractor_suppressed_02', speaker: 'contractor', text: "I'm pinned!" },
+    ],
+  },
+} satisfies Record<CalloutKind, DialogueTrigger>;

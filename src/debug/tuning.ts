@@ -690,7 +690,6 @@ export const enemyGrenadeFolder: Folder<EnemyGrenadeKey> = {
     { key: 'beepFastSec', label: 'Beeps every (s), at the end', min: 0.03, max: 1, step: 0.01 },
     { key: 'trailSec', label: 'Trail lasts (s)', min: 0.05, max: 1, step: 0.05 },
     { key: 'warningExtraM', label: 'Marker shows within blast radius plus (m)', min: 0, max: 10, step: 0.5 },
-    { key: 'calloutShowSec', label: '"Frag out!" stays (s)', min: 0.5, max: 6, step: 0.5 },
   ],
 };
 
@@ -824,15 +823,18 @@ export const healthFolder: Folder<HealthKey> = {
 };
 
 export const dialogueFolder: Folder<keyof DialogueConfig> = {
-  title: 'Dialogue (6.1)',
+  title: 'Dialogue (6.1, 6.2)',
   sliders: [
     { key: 'waitSec', label: 'A line waits at most (s)', min: 0.5, max: 10, step: 0.5 },
+    { key: 'shoutWaitSec', label: 'An enemy\'s line waits at most (s)', min: 0.5, max: 10, step: 0.5 },
+    { key: 'shoutRangeM', label: 'An enemy\'s shout carries (m)', min: 0, max: 80, step: 1 },
     { key: 'readBaseSec', label: 'Stays up: at first (s)', min: 0, max: 3, step: 0.1 },
     { key: 'readPerLetterSec', label: 'Stays up: per letter (s)', min: 0, max: 0.15, step: 0.005 },
     { key: 'readLeastSec', label: 'Stays up: at least (s)', min: 0.5, max: 5, step: 0.1 },
     { key: 'fadeSec', label: 'Fades out over (s)', min: 0, max: 1, step: 0.05 },
     { key: 'textSizePx', label: 'Text size (px)', min: 12, max: 40, step: 1 },
     { key: 'blipVolume', label: 'Radio blip volume', min: 0, max: 1.5, step: 0.05 },
+    { key: 'shoutVolume', label: 'Enemy shout volume (0 is off)', min: 0, max: 1.5, step: 0.05 },
   ],
 };
 

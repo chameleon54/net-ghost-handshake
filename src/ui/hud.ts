@@ -1,9 +1,11 @@
-import { Vector3, type Camera } from 'three';
+import type { Camera, Vector3 } from 'three';
 import { enemyGrenadeConfig } from '../config/enemyGrenades';
 import { grenadeConfig } from '../config/grenade';
 import { healthFx } from '../config/healthFx';
 import type { EventBus } from '../core/events';
+import { grenadeColour } from '../data/dialogue';
 import { uiText } from '../data/uiText';
+import { bearingRad } from './bearing';
 import type { MagazineCheck } from '../weapons/magazineFeel';
 import { fillShare } from '../weapons/magazineFeel';
 import type { GunId, WeaponEvents } from '../weapons/events';
@@ -11,9 +13,8 @@ import type { WeaponSet } from '../weapons/weaponSet';
 
 // The minimal HUD (ui.md): a crosshair dot and hit marker, and a few quiet items that appear only when they matter and
 // then fade: the weapon name on switching, the grenade and heal counts, the jam prompt, the magazine pictures, and the
-// damage direction arc after an enemy's hit. Since 4.12: "Frag out!" when an enemy throws, a marker pointing at a live
-// enemy grenade nearby, and what was picked up. It never shows a bullet count and never shows health (the screen does,
-// see healthScreen.ts).
+// damage direction arc after an enemy's hit. Since 4.12: a marker pointing at a live enemy grenade nearby, and what was
+// picked up. It never shows a bullet count and never shows health (the screen does, see healthScreen.ts).
 const crosshairSizePx = 4;
 const hitMarkerFadeMs = 150;
 const hitColour = '#ffffff';
@@ -27,7 +28,6 @@ const msPerSec = 1000;
 const arcSizePx = 180; // the damage direction arc is a quarter of a ring this wide, around the crosshair
 const arcWidthPx = 4;
 const arcColour = '#ff4444';
-const grenadeMarkColour = '#ffb040'; // the enemy grenade's trail colour, so the two read as one warning
 const tickPulse = 4; // how much the crosshair dot swells with a tick of a cooking grenade
 const tickPulseMs = 160;
 const grenadeMarkSizePx = 140; // inside the damage arc, so both can show at once
@@ -84,7 +84,7 @@ export function createHud(events: EventBus<WeaponEvents>, locator: MagazineLocat
     'margin:-2px 0 0 -2px;border-radius:50%;background:#fff;box-shadow:0 0 2px #000;pointer-events:none';
   document.body.appendChild(dot);
   // Cooking a grenade: it swells with every tick, and there is no number.
-  events.on('grenade:tick', () => dot.animate([{ transform: `scale(${tickPulse})`, background: grenadeMarkColour }, { transform: 'scale(1)' }], { duration: tickPulseMs }));
+  events.on('grenade:tick', () => dot.animate([{ transform: `scale(${tickPulse})`, background: grenadeColour }, { transform: 'scale(1)' }], { duration: tickPulseMs }));
 
   // The hit marker: an X around the crosshair that fades fast. White for a hit, red for a kill.
   const marker = document.createElement('div');
@@ -107,7 +107,6 @@ export function createHud(events: EventBus<WeaponEvents>, locator: MagazineLocat
     'filter:drop-shadow(0 0 2px #000);pointer-events:none;opacity:0';
   document.body.appendChild(arc);
   const arcFrom = { x: 0, z: 0, atMs: -Infinity };
-  const look = new Vector3();
 
   // The grenade warning (ui.md, 4.12): while a live enemy grenade is within its blast radius plus a margin, an orange
   // quarter ring with the word "GRENADE" points toward it, like the damage arc.
@@ -115,23 +114,15 @@ export function createHud(events: EventBus<WeaponEvents>, locator: MagazineLocat
   grenadeMark.style.cssText =
     `position:fixed;left:50%;top:50%;width:${grenadeMarkSizePx}px;height:${grenadeMarkSizePx}px;` +
     `margin:${-grenadeMarkSizePx / 2}px 0 0 ${-grenadeMarkSizePx / 2}px;border-radius:50%;border:${arcWidthPx}px solid transparent;` +
-    `border-top-color:${grenadeMarkColour};box-sizing:border-box;filter:drop-shadow(0 0 2px #000);pointer-events:none;display:none`;
+    `border-top-color:${grenadeColour};box-sizing:border-box;filter:drop-shadow(0 0 2px #000);pointer-events:none;display:none`;
   const grenadeWord = document.createElement('div');
   grenadeWord.textContent = uiText.grenadeWarning;
   grenadeWord.style.cssText =
-    `position:absolute;left:50%;top:-24px;transform:translateX(-50%);color:${grenadeMarkColour};` +
+    `position:absolute;left:50%;top:-24px;transform:translateX(-50%);color:${grenadeColour};` +
     'font:600 13px system-ui,sans-serif;letter-spacing:0.1em;text-shadow:0 0 3px #000';
   grenadeMark.appendChild(grenadeWord);
   document.body.appendChild(grenadeMark);
 
-  /** The angle from where Rook looks to the point (x, z): 0 ahead, growing clockwise, like CSS rotate. */
-  const angleTo = (camera: Camera, x: number, z: number): number => {
-    camera.getWorldDirection(look);
-    const toX = x - camera.position.x;
-    const toZ = z - camera.position.z;
-    // Right of where he looks is (-look.z, look.x).
-    return Math.atan2(toX * -look.z + toZ * look.x, toX * look.x + toZ * look.z);
-  };
   events.on('player:damaged', ({ from }) => {
     if (!from) return;
     arcFrom.x = from.x;
@@ -153,7 +144,6 @@ export function createHud(events: EventBus<WeaponEvents>, locator: MagazineLocat
     corner.appendChild(element);
     return { element, untilMs: 0, text: '', opacity: 0 };
   };
-  const calloutLine = makePopUp(grenadeMarkColour);
   const weaponLine = makePopUp(textColour);
   const grenadeLine = makePopUp(textColour);
   const magazineLine = makePopUp(textColour);
@@ -173,7 +163,6 @@ export function createHud(events: EventBus<WeaponEvents>, locator: MagazineLocat
   events.on('grenade:pin', () => showFor(grenadeLine, healthFx.hudShowSec));
   events.on('heal:started', () => showFor(healLine, healthFx.hudShowSec));
   events.on('player:healed', () => showFor(healLine, healthFx.hudShowSec));
-  events.on('enemy:grenade-thrown', () => showFor(calloutLine, enemyGrenadeConfig.calloutShowSec));
 
   // The magazine pictures: a check shows how full each is (in rough steps); a reload shows only how many spares there are,
   // and so does picking up a magazine for the gun in hand (4.12).
@@ -218,7 +207,7 @@ export function createHud(events: EventBus<WeaponEvents>, locator: MagazineLocat
       dot.style.opacity = String(1 - aimBlend);
 
       const arcOpacity = Math.max(1 - (nowMs - arcFrom.atMs) / Math.max(healthFx.damageArcSec * msPerSec, 1), 0);
-      if (arcOpacity > 0) arc.style.transform = `rotate(${angleTo(camera, arcFrom.x, arcFrom.z)}rad)`;
+      if (arcOpacity > 0) arc.style.transform = `rotate(${bearingRad(camera, arcFrom.x, arcFrom.z)}rad)`;
       if (arc.style.opacity !== String(arcOpacity)) arc.style.opacity = String(arcOpacity);
 
       // The nearest live enemy grenade within the warning distance, if any.
@@ -235,7 +224,7 @@ export function createHud(events: EventBus<WeaponEvents>, locator: MagazineLocat
       const markDisplay = nearest ? 'block' : 'none';
       if (grenadeMark.style.display !== markDisplay) grenadeMark.style.display = markDisplay;
       if (nearest) {
-        const angleRad = angleTo(camera, nearest.x, nearest.z);
+        const angleRad = bearingRad(camera, nearest.x, nearest.z);
         grenadeMark.style.transform = `rotate(${angleRad}rad)`;
         grenadeWord.style.transform = `translateX(-50%) rotate(${-angleRad}rad)`; // the word stays upright
       }
@@ -243,7 +232,6 @@ export function createHud(events: EventBus<WeaponEvents>, locator: MagazineLocat
       // Heals stay up while one is being used.
       if (healing) showFor(healLine, healthFx.hudShowSec);
       const gun = weapons.gun;
-      render(calloutLine, uiText.fragOut, nowMs);
       render(weaponLine, uiText.weaponNames[weapons.current], nowMs);
       render(grenadeLine, `${uiText.grenades}: ${grenades}`, nowMs);
       render(magazineLine, `${uiText.weaponNames[picked.gun]} ${uiText.magazinePicked}`, nowMs);

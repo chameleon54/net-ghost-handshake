@@ -40,7 +40,7 @@ export interface Noise {
  * True if a listener at `point` hears the noise: it is within the noise's radius, or, if something solid is in the way,
  * within the muffled share of it (4.10). `blocked` is asked only when it matters (it casts a ray).
  */
-export function hearsNoise(noise: Noise, point: Vector3, blocked: () => boolean = () => false): boolean {
+export function hearsNoise(noise: Pick<Noise, 'position' | 'radiusM'>, point: Vector3, blocked: () => boolean = () => false): boolean {
   const distanceM = noise.position.distanceTo(point);
   if (distanceM > noise.radiusM) return false;
   if (distanceM <= noise.radiusM * noiseConfig.wallMuffleShare) return true;

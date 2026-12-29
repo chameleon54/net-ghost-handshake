@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { calloutText, SpeechLines } from '../src/debug/speech';
+import { SpeechLines } from '../src/debug/speech';
 
 describe('dev speech above heads (4.17)', () => {
-  it('words each callout, a flank with its side', () => {
-    expect(calloutText('reloading')).toBe('Reloading!');
-    expect(calloutText('need_cover')).toBe('Need cover!');
-    expect(calloutText('flank_start', 'left')).toBe('Flanking left!');
-    expect(calloutText('flank_start')).toBe('Flanking!');
-  });
-
   it('a line stays up 2 s; a newer one from the same speaker replaces it and starts its time again', () => {
     const lines = new SpeechLines<string>();
     lines.say('A', 'Reloading!');

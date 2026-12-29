@@ -42,8 +42,6 @@ export const enemyGrenadeConfigDefaults = {
   trailSec: 0.35,
   /** The HUD marker points at one while Rook is within the blast radius plus this. */
   warningExtraM: 2,
-  /** The "Frag out!" line stays this long. */
-  calloutShowSec: 2,
 } as const;
 
 /** The live values the game reads. The debug panel (dev server only) changes these; Reset puts the defaults above back. */

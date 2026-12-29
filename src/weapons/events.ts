@@ -6,6 +6,7 @@ import type { Role } from '../config/roles';
 import type { EnemyGun } from '../config/enemyGuns';
 import type { HitZone } from '../enemies/dummy';
 import type { DialogueLine } from '../data/dialogue';
+import type { Shouter } from '../dialogue/dialogue';
 import type { Surface } from '../data/greyboxRoom';
 import type { MarkAnchor } from '../fx/bulletMarks';
 import type { PropBody } from '../props/propBody';
@@ -20,10 +21,10 @@ export type GunId = 'rifle' | 'pistol';
 /** With rounds left; the same, but the magazine hits the side of the grip first (the P9 only); from empty. */
 export type ReloadKind = 'quick' | 'miss' | 'empty';
 /**
- * What an enemy can call out (dialogue.md, Contractors). Sent only when the AI really does it (4.14); phase 6 voices them.
- * "Frag out" and "Grenade, move" have their own events (`enemy:grenade-thrown`, `enemy:grenade-spotted`).
+ * What an enemy can call out (dialogue.md, Contractors). Sent only when the AI really does it (4.14); the lines are in
+ * `contractorLines` (6.2). A flank's side is the speaker's own, as he faces Rook.
  */
-export type CalloutKind = 'reloading' | 'flank_start' | 'suppress_start' | 'advance_start' | 'player_dry' | 'player_jammed' | 'squadmate_down' | 'suppressed' | 'player_lost' | 'need_cover';
+export type CalloutKind = 'grenade_out' | 'grenade_spotted' | 'reloading' | 'flank_left' | 'flank_right' | 'suppress_start' | 'advance_start' | 'player_dry' | 'player_reloading' | 'player_jammed' | 'squadmate_down' | 'suppressed' | 'player_lost' | 'need_cover';
 export type WeaponId = GunId | 'knife';
 /** What can lie on the floor to pick up (4.12): a grenade, or a magazine for the rifle or the pistol. */
 export type PickupKind = 'grenade' | GunId;
@@ -104,19 +105,16 @@ export type WeaponEvents = {
   'enemy:reload': { phase: 'start' | 'end'; position: Vector3; gun: EnemyGun };
   'enemy:step': { position: Vector3; surface: Surface; foot: 0 | 1; role: Role; gait: 'walk' | 'run' | 'crouch' };
   /**
-   * A callout hook (4.14): an enemy really started doing `kind`. `speaker` is the enemy who would say it (for the dev log),
-   * `position` its head (a reused vector). A flank also says which side it goes round, as Rook sees it.
+   * A callout (4.14): an enemy really started doing `kind`. `speaker` is the enemy who says it.
    */
-  'enemy:callout': { kind: CalloutKind; speaker: object; role: Role; position: Vector3; side?: 'left' | 'right' };
+  'enemy:callout': { kind: CalloutKind; speaker: Shouter };
   /** Suppressing fire landed on one side of Rook's cover (4.9): `anchor` is where he hides, `side` points to that side. */
   'cover:pinned': { anchor: Vector3; side: Vector3 };
   /** An enemy round passed close by Rook's head without hitting him (4.5): `position` is the nearest point of its path. */
   'shot:near-miss': { position: Vector3; distanceM: number; /** His exposure then, 0 to 1: the crack is louder as it rises. */ exposure: number };
   /** An enemy is about to peek out of cover (the tell, 4.4): a sound from `position` (a reused vector) warns the player. */
   'enemy:peek-tell': { position: Vector3 };
-  /** An enemy at `position` (a reused vector) saw a grenade near it and runs. The "Grenade, move" callout (phase 6) listens. */
-  'enemy:grenade-spotted': { position: Vector3 };
-  /** An enemy let go of a grenade at `position` (a reused vector), 4.12. The "Frag out!" line (and its voiced callout, phase 6) listens. */
+  /** An enemy let go of a grenade at `position` (a reused vector), 4.12. For the sound; "Frag out!" is the callout `grenade_out`. */
   'enemy:grenade-thrown': { position: Vector3 };
   /** An enemy went down at `position` (a reused vector) carrying `grenades`: what it drops (4.12) listens. */
   'enemy:downed': { position: Vector3; role: Role; grenades: number };
@@ -202,6 +200,9 @@ export type WeaponEvents = {
   'player:landed': { speedMps: number; surface: Surface; position: Vector3 };
   /** A spent casing bounced off a surface, at `speedMps` into it. For the clink. The position vector is reused. */
   'casing:bounced': { position: Vector3; speedMps: number };
-  /** Somebody started to say a line (6.1). The radio blip listens; the subtitle is drawn from the dialogue's `current`. */
-  'dialogue:started': DialogueLine;
+  /**
+   * Somebody started to say a line (6.1); `by`: the enemy who shouts it, if it is one. The voices' sounds listen; the
+   * subtitle is drawn from the dialogue's `current`.
+   */
+  'dialogue:started': { line: DialogueLine; by: Shouter | null };
 };

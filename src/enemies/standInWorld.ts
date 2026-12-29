@@ -401,8 +401,7 @@ export class StandInWorld implements StandInHooks {
   reloadStarted(enemy: StandInEnemy): void {
     this.target.set(enemy.xM, enemy.feet.y + enemy.muzzleHeightNowM, enemy.zM);
     this.events.emit('enemy:reload', { phase: 'start', position: this.target, gun: enemy.gun });
-    this.target.y = enemy.feet.y + enemy.heightM;
-    this.events.emit('enemy:callout', { kind: 'reloading', speaker: enemy, role: enemy.role, position: this.target }); // truthful: it really reloads
+    this.events.emit('enemy:callout', { kind: 'reloading', speaker: enemy }); // truthful: it really reloads
   }
 
   reloadDone(enemy: StandInEnemy): void {
@@ -440,8 +439,7 @@ export class StandInWorld implements StandInHooks {
   }
 
   pushHeld(enemy: StandInEnemy): void {
-    this.target.set(enemy.xM, enemy.feet.y + enemy.heightM, enemy.zM);
-    this.events.emit('enemy:callout', { kind: 'need_cover', speaker: enemy, role: enemy.role, position: this.target }); // truthful: its cover really stopped
+    this.events.emit('enemy:callout', { kind: 'need_cover', speaker: enemy }); // truthful: its cover really stopped
   }
 
   /**
@@ -546,8 +544,9 @@ export class StandInWorld implements StandInHooks {
     return Math.hypot(rook.x - plan.rookAt.x, rook.z - plan.rookAt.z) <= enemyGrenadeConfig.throwCancelMovedM;
   }
 
-  throwGrenade(_enemy: StandInEnemy, plan: ThrowPlan): void {
+  throwGrenade(enemy: StandInEnemy, plan: ThrowPlan): void {
     this.launchGrenade(plan.from, plan.velocity);
+    this.events.emit('enemy:callout', { kind: 'grenade_out', speaker: enemy });
   }
 
   throwOver(enemy: StandInEnemy, thrown: boolean): void {
@@ -834,8 +833,7 @@ export class StandInWorld implements StandInHooks {
   }
 
   grenadeSpotted(enemy: StandInEnemy): void {
-    this.target.set(enemy.xM, enemy.feet.y + enemy.heightM, enemy.zM);
-    this.events.emit('enemy:grenade-spotted', { position: this.target });
+    this.events.emit('enemy:callout', { kind: 'grenade_spotted', speaker: enemy });
   }
 
   /**

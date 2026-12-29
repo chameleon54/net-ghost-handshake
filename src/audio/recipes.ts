@@ -68,6 +68,7 @@ export const soundNames = [
   'leak-hiss',
   'gas-burn',
   'radio-blip',
+  'enemy-shout',
 ] as const;
 
 export type SoundName = (typeof soundNames)[number];
@@ -99,6 +100,20 @@ const crackle = (samples: Float32Array, sr: number, rng: Rng, count: number, sta
   for (let i = 0; i < count; i++) {
     addNoise(samples, sr, { start: start + rng() * lengthSec, duration: 0.012, decay: 0.002 + rng() * 0.003, gain: gain * (0.3 + rng() * 0.7), highpass: between(rng, 1200, 4500), attack: 0.0002, rng });
   }
+};
+
+/**
+ * One syllable of a rough voice, from `start`: a falling pitch from `pitchHz` and its overtones, the ones near the mouth's
+ * two resonances (`vowelHz`) loudest, with breath over it.
+ */
+const syllable = (samples: Float32Array, sr: number, rng: Rng, start: number, lengthSec: number, pitchHz: number, vowelHz: readonly [number, number], gain: number): void => {
+  const near = (hz: number, centreHz: number): number => Math.exp(-(((hz - centreHz) / 220) ** 2));
+  for (let overtone = 1; overtone * pitchHz < 3000; overtone++) {
+    const hz = overtone * pitchHz;
+    const loud = 0.12 / overtone + near(hz, vowelHz[0]) + 0.6 * near(hz, vowelHz[1]);
+    if (loud > 0.02) addTone(samples, sr, { start, duration: lengthSec, freq: hz, freqEnd: hz * 0.78, decay: lengthSec * 0.55, gain: gain * loud * between(rng, 0.7, 1), attack: 0.012 });
+  }
+  addNoise(samples, sr, { start, duration: lengthSec, decay: lengthSec * 0.4, gain: gain * 0.35, highpass: 700, lowpass: 3500, attack: 0.008, rng });
 };
 
 export const recipes: Record<SoundName, Recipe> = {
@@ -651,6 +666,18 @@ export const recipes: Record<SoundName, Recipe> = {
       addTone(s, sr, { duration: 0.07, freq: 2900, decay: 0.05, gain: 0.8, attack: 0.002 });
       addTone(s, sr, { duration: 0.07, freq: 5800, decay: 0.03, gain: 0.2, attack: 0.002 });
       return finish(s, sr, { peak: 0.6 });
+    },
+  },
+  // An enemy shouts (6.2): one or two gruff syllables without words, until voices are recorded. Placed where he stands.
+  'enemy-shout': {
+    group: 'handling',
+    variants: 4,
+    make: (sr, rng, variant) => {
+      const s = createSamples(sr, 0.42);
+      const pitchHz = [150, 135, 165, 142][variant];
+      syllable(s, sr, rng, 0, 0.17, pitchHz, variant % 2 === 0 ? [650, 1150] : [520, 1500], 0.6);
+      if (variant !== 3) syllable(s, sr, rng, 0.16, 0.22, pitchHz * 0.92, variant === 1 ? [650, 1150] : [450, 1000], 0.5);
+      return finish(s, sr, { peak: 0.7, drive: 2 });
     },
   },
   // A voice comes on over the radio (6.1): a click of static and two short, soft tones. Lower and rounder than the enemy
