@@ -515,7 +515,7 @@ export class StandInWorld implements StandInHooks {
   downed(enemy: StandInEnemy): void {
     if (enemy.role === 'leader') this.squad.leaderDown();
     this.target.set(enemy.xM, enemy.feet.y, enemy.zM);
-    this.events.emit('enemy:downed', { position: this.target, role: enemy.role, grenades: enemy.grenades }); // its drops (4.12)
+    this.events.emit('enemy:downed', { by: enemy, position: this.target, role: enemy.role, grenades: enemy.grenades }); // its drops (4.12)
   }
 
   /**

@@ -74,10 +74,12 @@ export class LogWatch {
     events.on('dialogue:started', ({ line, by }) => log.add(by ? this.who(by) : speakers[line.speaker].name, `says "${line.text}" (${line.id})`));
   }
 
-  /** "C flanker". The squad keeps its members as plain objects, so they are looked up by identity. */
+  /** "C flanker Foster". The squad keeps its members as plain objects, so they are looked up by identity. */
   private who(member: object): string {
     const i = this.parts.standIns.findIndex((enemy) => enemy === member);
-    return i < 0 ? '?' : `${'ABCDEFGH'[i] ?? '?'} ${this.parts.standIns[i].role}`;
+    if (i < 0) return '?';
+    const { role, name } = this.parts.standIns[i];
+    return `${'ABCDEFGH'[i] ?? '?'} ${role} ${name}`;
   }
 
   private letters(members: readonly object[]): string {

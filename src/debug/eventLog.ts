@@ -16,7 +16,7 @@ export interface FrameCost {
   routes: number;
 }
 
-const whoWidth = 12;
+const whoWidth = 20;
 
 /** "14:32:07.4" */
 export function clockTime(date: Date): string {

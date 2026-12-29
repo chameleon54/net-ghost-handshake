@@ -2,8 +2,9 @@
 export const dialogueConfigDefaults = {
   /** A line that could not be said within this long is dropped: it would be old news. Longer than most lines last. */
   waitSec: 4,
-  /** An enemy's shout waits this long at most: news from a fight gets old fast. */
-  shoutWaitSec: 2,
+  /** An enemy's shout waits this long at most: news from a fight gets old fast. Long enough for a second order
+   * (6.2d) to outlast the first. */
+  shoutWaitSec: 2.5,
   /** How far an enemy's shout carries. Through a wall or prop it is `wallMuffleShare` of that, as for every noise. */
   shoutRangeM: 30,
   /** An answer to a shout (6.2b) comes this long after the shout began, at the soonest and at the latest. */

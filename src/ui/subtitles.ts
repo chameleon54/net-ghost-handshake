@@ -1,6 +1,6 @@
 import type { Camera } from 'three';
 import { dialogueConfig } from '../config/dialogue';
-import { contractorNames, speakers, type DialogueLine } from '../data/dialogue';
+import { roleNames, speakers, type DialogueLine } from '../data/dialogue';
 import type { Shouter } from '../dialogue/dialogue';
 import { bearingRad } from './bearing';
 
@@ -45,7 +45,7 @@ class Row {
     style.fontSize = `${dialogueConfig.textSizePx * this.sizeShare}px`;
     this.arrow.style.display = by ? 'inline-block' : 'none';
     this.arrow.style.color = this.name.style.color = colour;
-    this.name.textContent = by ? contractorNames[by.role] : name;
+    this.name.textContent = by ? `${roleNames[by.role]} ${by.name}` : name;
     this.text.style.color = line.colour ?? textColour;
     this.text.textContent = line.text;
   }

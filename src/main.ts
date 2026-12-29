@@ -6,6 +6,7 @@ import { Loop } from './core/loop';
 import { dialogueConfig } from './config/dialogue';
 import { answerLines, contractorLines, dialogueLines } from './data/dialogue';
 import { uiText } from './data/uiText';
+import { surnames } from './data/contractors';
 import { Dialogue, type Shouter } from './dialogue/dialogue';
 import { Answers } from './dialogue/answers';
 import { shoutCallouts } from './dialogue/shouts';
@@ -54,7 +55,8 @@ import { keepApart } from './enemies/bodies';
 import { StoreyPush } from './squad/storeyPush';
 import { Reactions } from './squad/reactions';
 import { SquadCoordinator, type PushKind } from './squad/squadCoordinator';
-import { downCaller, flankCall, pushCaller } from './squad/callouts';
+import { downCaller, flankSideOf, orderCaller, pushCaller } from './squad/callouts';
+import { Names } from './squad/names';
 import { EnemySteps } from './enemies/enemySteps';
 import { EnemySounds } from './audio/enemySounds';
 import { BulletStrikes } from './weapons/bulletStrikes';
@@ -245,8 +247,15 @@ const standIns = levelData.spawns.map(spotRad).map((spawn) => {
 });
 const worldOf = new Map(standIns.map(({ enemy, world }) => [enemy, world]));
 /** A callout (4.14, dialogue.md): sent only when the AI really does the thing; `shoutCallouts` makes it a line (6.2). */
-function callout(kind: CalloutKind, enemy: StandInEnemy): void {
-  weaponEvents.emit('enemy:callout', { kind, speaker: enemy });
+function callout(kind: CalloutKind, enemy: StandInEnemy, about?: Shouter): void {
+  weaponEvents.emit('enemy:callout', { kind, speaker: enemy, about });
+}
+/** `flanker` starts for `spot`: the leader sends him by name, or he calls it himself (6.2d). */
+function calloutFlank(flanker: StandInEnemy, spot: { readonly xM: number; readonly zM: number }): void {
+  const side = flankSideOf(flanker, player.position, spot);
+  const leader = orderCaller(activeEnemies, flanker, rookHears);
+  if (leader) callout(`order_${side}`, leader, flanker);
+  else callout(`flank_${side}`, flanker);
 }
 /** Contact, and badly hurt (6.2c). */
 const reactions = new Reactions<StandInEnemy>(callout);
@@ -487,9 +496,9 @@ new MovementSounds(weaponEvents, sounds);
 // Enemy sounds (4.14): footsteps counted by distance moved, and each gun's shot.
 new EnemySounds(weaponEvents, sounds);
 const enemySteps = new EnemySteps(weaponEvents, (x, y, z) => surfaceAt(x, y, z, levelData.boxes, levelFloor.floors));
-weaponEvents.on('enemy:downed', ({ position, role }) => {
+weaponEvents.on('enemy:downed', ({ by, position, role }) => {
   const caller = downCaller(activeEnemies, position); // the one that fell is no longer awake
-  if (caller) callout(role === 'leader' ? 'leader_down' : 'squadmate_down', caller);
+  if (caller) callout(role === 'leader' ? 'leader_down' : 'squadmate_down', caller, by);
 });
 player.onLanded = (speedMps) => {
   playerHealth.damage(fallDamage(speedMps), 'fall');
@@ -512,6 +521,7 @@ const pickups = new Pickups(weaponEvents, (kind) => {
 const pickupsView = new PickupsView(scene, pickups, () => grenadeLook(grenadeFile, true));
 const blastTargets: ReturnType<typeof dummyBlastTarget>[] = [];
 
+const names = new Names(surnames);
 /**
  * Puts the squad back: every stand-in idle at its spawn, the first `standInCount` of them in the room (seen, hit, heard,
  * updated), the rest hidden; and the hit and blast target lists to match. At start, restart and the dev panel's Respawn.
@@ -526,6 +536,7 @@ function placeSquad(): void {
   });
   activeEnemies.length = 0;
   activeEnemies.push(...activeStandIns.map((standIn) => standIn.enemy));
+  names.draw(count).forEach((name, i) => (activeEnemies[i].name = name));
   storeyPush.reset();
   reactions.reset();
   targets.length = 0;
@@ -883,7 +894,7 @@ const loop = new Loop(
         job.member.beginFlank(job.plan.point);
         // The pincer (4.11, Aggressive and up): a second flanker round his other side at the same time, if one can go.
         const side = worldOf.get(job.member)?.flankSide(job.plan.point) ?? 0;
-        callout(flankCall(job.member, player.position, job.plan.point), job.member);
+        calloutFlank(job.member, job.plan.point);
         if (push) pushing = true;
         const second = squad.assignPincer(
           candidates.filter((enemy) => enemy !== job.member),
@@ -892,7 +903,7 @@ const loop = new Loop(
         );
         if (second) {
           second.member.beginFlank(second.plan.point);
-          callout(flankCall(second.member, player.position, second.plan.point), second.member);
+          calloutFlank(second.member, second.plan.point);
         }
         // Covering fire for the flank if someone is free (decision 225); the flank does not wait for it.
         const flankCover = squad.assignCover(coverers(job.member), (enemy) => enemy.role === 'heavy');

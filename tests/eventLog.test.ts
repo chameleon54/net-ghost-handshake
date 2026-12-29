@@ -59,7 +59,7 @@ describe('what the debug log watches (decision 260)', () => {
   function makeWatch() {
     const { log, flush } = makeLog();
     const events = new EventBus<WeaponEvents>();
-    const enemy = (role: string) => ({ role, state: 'idle', flinching: false, isThrowing: false });
+    const enemy = (role: string) => ({ role, name: 'Kemp', state: 'idle', flinching: false, isThrowing: false });
     const a = enemy('leader');
     const b = enemy('trooper');
     const c = enemy('flanker');
@@ -96,7 +96,7 @@ describe('what the debug log watches (decision 260)', () => {
     aggressionSetting.current = 'relentless';
     watch.update();
     watch.update();
-    expect(lines().map((line) => line.slice(12))).toEqual(['squad       tier assertive, 3 in the room', 'squad       tier relentless, 3 in the room']);
+    expect(lines().map((line) => line.slice(12))).toEqual(['squad               tier assertive, 3 in the room', 'squad               tier relentless, 3 in the room']);
   });
 
   it('logs state changes, a flank, a pincer, and the squad getting disorganised and organised again', () => {
@@ -113,12 +113,12 @@ describe('what the debug log watches (decision 260)', () => {
     watch.update();
     const text = lines().map((line) => line.slice(12)); // without the time
     expect(text).toEqual([
-      'squad       tier assertive, 3 in the room',
-      'C flanker   idle -> flank',
-      'squad       flank given to C',
-      'squad       pincer: C, A flank from both sides',
-      'squad       DISORGANISED (leader down)',
-      'squad       organised again',
+      'squad               tier assertive, 3 in the room',
+      'C flanker Kemp      idle -> flank',
+      'squad               flank given to C',
+      'squad               pincer: C, A flank from both sides',
+      'squad               DISORGANISED (leader down)',
+      'squad               organised again',
     ]);
   });
 
@@ -136,12 +136,12 @@ describe('what the debug log watches (decision 260)', () => {
     watch.update();
     const text = lines().map((line) => line.slice(12));
     expect(text).toEqual([
-      'squad       tier assertive, 3 in the room',
-      'B trooper   winds up a throw',
-      'B trooper   throw called off',
-      'B trooper   winds up a throw',
-      'squad       Frag out! (an enemy grenade is in the air)',
-      'B trooper   threw its grenade',
+      'squad               tier assertive, 3 in the room',
+      'B trooper Kemp      winds up a throw',
+      'B trooper Kemp      throw called off',
+      'B trooper Kemp      winds up a throw',
+      'squad               Frag out! (an enemy grenade is in the air)',
+      'B trooper Kemp      threw its grenade',
     ]);
   });
 
@@ -155,12 +155,12 @@ describe('what the debug log watches (decision 260)', () => {
     watch.update();
     const text = lines().map((line) => line.slice(12));
     expect(text).toEqual([
-      'squad       tier assertive, 3 in the room',
-      'Rook        took 12 from enemy fire, health 63',
-      'Rook        DIED (blast)',
-      'squad       tier assertive, 3 in the room',
-      'squad       respawned',
-      'squad       tier assertive, 3 in the room',
+      'squad               tier assertive, 3 in the room',
+      'Rook                took 12 from enemy fire, health 63',
+      'Rook                DIED (blast)',
+      'squad               tier assertive, 3 in the room',
+      'squad               respawned',
+      'squad               tier assertive, 3 in the room',
     ]);
   });
 
@@ -177,9 +177,9 @@ describe('what the debug log watches (decision 260)', () => {
     watch.update(); // off the pad: the rest is written
     const text = lines().map((line) => line.slice(12));
     expect(text).toEqual([
-      'squad       tier assertive, 3 in the room',
-      'Rook        took 20 from the hazard pad (added up), health 80',
-      'Rook        took 10 from the hazard pad (added up), health 70',
+      'squad               tier assertive, 3 in the room',
+      'Rook                took 20 from the hazard pad (added up), health 80',
+      'Rook                took 10 from the hazard pad (added up), health 70',
     ]);
   });
 });

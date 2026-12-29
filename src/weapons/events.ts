@@ -23,9 +23,9 @@ export type GunId = 'rifle' | 'pistol';
 export type ReloadKind = 'quick' | 'miss' | 'empty';
 /**
  * What an enemy can call out (dialogue.md, Contractors). Sent only when the AI really does it (4.14); the lines are in
- * `contractorLines` (6.2). A flank's side is the speaker's own, as he faces Rook.
+ * `contractorLines` (6.2). A flank's side is that of the one who goes, as he faces Rook.
  */
-export type CalloutKind = 'grenade_out' | 'grenade_spotted' | 'reloading' | 'flank_left' | 'flank_right' | 'advance_start' | 'player_dry' | 'player_reloading' | 'player_jammed' | 'squadmate_down' | 'leader_down' | 'suppressed' | 'player_lost' | 'need_cover' | 'contact' | 'contact_again' | 'flank_spotted' | 'hit' | 'badly_hurt';
+export type CalloutKind = 'grenade_out' | 'grenade_spotted' | 'reloading' | 'flank_left' | 'flank_right' | 'order_left' | 'order_right' | 'advance_start' | 'player_dry' | 'player_reloading' | 'player_jammed' | 'squadmate_down' | 'leader_down' | 'suppressed' | 'player_lost' | 'need_cover' | 'contact' | 'contact_again' | 'flank_spotted' | 'hit' | 'badly_hurt';
 export type WeaponId = GunId | 'knife';
 /** What can lie on the floor to pick up (4.12): a grenade, or a magazine for the rifle or the pistol. */
 export type PickupKind = 'grenade' | GunId;
@@ -106,9 +106,10 @@ export type WeaponEvents = {
   'enemy:reload': { phase: 'start' | 'end'; position: Vector3; gun: EnemyGun };
   'enemy:step': { position: Vector3; surface: Surface; foot: 0 | 1; role: Role; gait: 'walk' | 'run' | 'crouch' };
   /**
-   * A callout (4.14): an enemy really started doing `kind`. `speaker` is the enemy who says it.
+   * A callout (4.14): an enemy really started doing `kind`. `speaker` is the enemy who says it; `about` the one he names, if
+   * he names one (6.2d): who fell, or whom he sends.
    */
-  'enemy:callout': { kind: CalloutKind; speaker: Shouter };
+  'enemy:callout': { kind: CalloutKind; speaker: Shouter; about?: Shouter };
   /** Suppressing fire landed on one side of Rook's cover (4.9): `anchor` is where he hides, `side` points to that side. */
   'cover:pinned': { anchor: Vector3; side: Vector3 };
   /** An enemy was hurt and lives, flinched, or died of it (6.2c), for its voice. Not sent when it is killed outright. */
@@ -119,8 +120,8 @@ export type WeaponEvents = {
   'enemy:peek-tell': { position: Vector3 };
   /** An enemy let go of a grenade at `position` (a reused vector), 4.12. For the sound; "Frag out!" is the callout `grenade_out`. */
   'enemy:grenade-thrown': { position: Vector3 };
-  /** An enemy went down at `position` (a reused vector) carrying `grenades`: what it drops (4.12) listens. */
-  'enemy:downed': { position: Vector3; role: Role; grenades: number };
+  /** The enemy `by` went down at `position` (a reused vector) carrying `grenades`: what it drops (4.12) listens. */
+  'enemy:downed': { by: Shouter; position: Vector3; role: Role; grenades: number };
   /** Rook walked over a dropped item and took it (4.12): a grenade, or a magazine for one of his guns. */
   'pickup:taken': { kind: PickupKind };
   /** A weapon hit a target. Hit markers (and later sound) listen. */
@@ -207,5 +208,5 @@ export type WeaponEvents = {
    * Somebody started to say a line (6.1), one of `trigger`'s; `by`: the enemy who shouts it, if it is one. The voices' sounds listen; the
    * subtitle is drawn from the dialogue's `current`.
    */
-  'dialogue:started': { trigger: string; line: DialogueLine; by: Shouter | null };
+  'dialogue:started': { trigger: string; line: DialogueLine; by: Shouter | null; about: Shouter | null };
 };

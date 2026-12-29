@@ -11,6 +11,7 @@ export interface Shouter {
   readonly zM: number;
   readonly heightM: number;
   readonly role: Role;
+  readonly name: string;
   readonly awake: boolean;
   readonly state: string;
   readonly reloading: boolean;
@@ -19,6 +20,9 @@ export interface Shouter {
   readonly knowsFresh: boolean;
   readonly wounded: boolean;
 }
+
+/** `text` with the surname of the one it is about. */
+export const withName = (text: string, about: { readonly name: string } | null): string => (about ? text.replace('{name}', about.name) : text);
 
 /** How long a line stays up: as long as it takes to read. */
 export function readingSec(text: string): number {
@@ -40,7 +44,7 @@ export class Dialogue<Name extends string> {
   private currentPriority = 0;
   private leftSec = 0;
   /** Triggers that have not been answered yet, oldest first. */
-  private waiting: { name: Name; by: Shouter | null; stillTrue: () => boolean; waitedSec: number }[] = [];
+  private waiting: { name: Name; by: Shouter | null; about: Shouter | null; stillTrue: () => boolean; waitedSec: number }[] = [];
   private readonly quietLeftSec = new Map<Name, number>();
   private readonly lastLine = new Map<Name, DialogueLine>();
 
@@ -54,11 +58,11 @@ export class Dialogue<Name extends string> {
 
   /**
    * Something happened that somebody has a line for. It is said, or starts to wait, at the next update. `by`: the enemy who
-   * shouts it. `stillTrue` is asked before it is said.
+   * shouts it. `stillTrue` is asked before it is said. `about`: the enemy he names.
    */
-  trigger(name: Name, by: Shouter | null = null, stillTrue: () => boolean = () => true): void {
+  trigger(name: Name, by: Shouter | null = null, stillTrue: () => boolean = () => true, about: Shouter | null = null): void {
     if (this.quietLeftSec.has(name) || this.waiting.some((entry) => entry.name === name)) return;
-    this.waiting.push({ name, by, stillTrue, waitedSec: 0 });
+    this.waiting.push({ name, by, about, stillTrue, waitedSec: 0 });
   }
 
   /** `by` no longer needs to say `name`: he has just said as much another way. */
@@ -80,7 +84,7 @@ export class Dialogue<Name extends string> {
     const next = this.waiting.reduce((best, entry) => (this.script[entry.name].priority < this.script[best.name].priority ? entry : best));
     if (!this.current || this.script[next.name].priority < this.currentPriority) {
       this.waiting.splice(this.waiting.indexOf(next), 1);
-      this.say(next.name, next.by);
+      this.say(next);
     }
     for (const entry of this.waiting) entry.waitedSec += dtSec;
     this.waiting = this.waiting.filter((entry) => entry.waitedSec < dialogueConfig[this.waitKey]);
@@ -95,17 +99,18 @@ export class Dialogue<Name extends string> {
     this.lastLine.clear();
   }
 
-  private say(name: Name, by: Shouter | null): void {
+  private say({ name, by, about }: { name: Name; by: Shouter | null; about: Shouter | null }): void {
     const { lines, priority, cooldownSec } = this.script[name];
     const last = this.lastLine.get(name);
     const choices = lines.length > 1 ? lines.filter((line) => line !== last) : lines;
-    const line = choices[Math.floor(this.random() * choices.length)];
-    this.lastLine.set(name, line);
+    const choice = choices[Math.floor(this.random() * choices.length)];
+    this.lastLine.set(name, choice);
+    const line = { ...choice, text: withName(choice.text, about) };
     this.quietLeftSec.set(name, cooldownSec);
     this.current = line;
     this.by = by;
     this.currentPriority = priority;
     this.leftSec = readingSec(line.text);
-    this.events.emit('dialogue:started', { trigger: name, line, by });
+    this.events.emit('dialogue:started', { trigger: name, line, by, about });
   }
 }

@@ -24,7 +24,7 @@ function setup() {
   shoutCallouts(events, shouts, (by) => !outOfEarshot.has(by), () => gun);
   // Reloading in cover: every shout below is true until a test says otherwise.
   const enemy = (role: Role = 'trooper') => shouter({ role, reloading: true });
-  const call = (kind: CalloutKind, speaker: Shouter) => events.emit('enemy:callout', { kind, speaker });
+  const call = (kind: CalloutKind, speaker: Shouter, about?: Shouter) => events.emit('enemy:callout', { kind, speaker, about });
   const run = (sec: number) => {
     for (let i = 0; i < Math.round(sec / stepSec); i++) shouts.update(stepSec);
   };
@@ -106,6 +106,33 @@ describe("the enemies' shouts (6.2)", () => {
     expect(said).toHaveLength(1);
   });
 
+  it('names the one who fell, and the one who is sent, if he still goes', () => {
+    const { shouts, enemy, call, run } = setup();
+    const sent = { ...enemy('flanker'), name: 'Kemp', state: 'flank' };
+    call('squadmate_down', enemy(), { ...enemy(), name: 'Walsh', awake: false });
+    run(stepSec);
+    expect(shouts.current?.text).toMatch(/^Walsh! /);
+    run(3);
+    call('order_left', enemy('leader'), sent);
+    run(stepSec);
+    expect(shouts.current?.text).toMatch(/^Kemp! .*left!$/);
+    run(6);
+    sent.state = 'cover';
+    call('order_left', enemy('leader'), sent);
+    run(stepSec);
+    expect(shouts.current).toBeNull();
+  });
+
+  it('two sent at once are both named, one after the other', () => {
+    const { said, enemy, call, run } = setup();
+    const sent = () => ({ ...enemy('flanker'), name: 'Jennings', state: 'flank' });
+    const leader = enemy('leader');
+    call('order_right', leader, sent());
+    call('order_left', leader, sent());
+    run(5);
+    expect(said.map((s) => s.kind)).toEqual(['order_right', 'order_left']);
+  });
+
   it("an enemy's line never keeps PP waiting", () => {
     const { events, shouts, enemy, call, run } = setup();
     const comms = new Dialogue(dialogueLines, events);
@@ -127,8 +154,8 @@ describe("the enemies' shouts (6.2)", () => {
     expect(heard[0].options?.position?.toArray()).toEqual([3, 2.8, 4]);
     expect(heard[1].options!.rate!).toBeLessThan(heard[0].options!.rate!);
     heard.length = 0;
-    events.emit('dialogue:started', { trigger: '', line: dialogueLines.weapon_jammed.lines[0], by: null });
-    events.emit('dialogue:started', { trigger: '', line: dialogueLines.heal_used.lines[0], by: null });
+    events.emit('dialogue:started', { trigger: '', line: dialogueLines.weapon_jammed.lines[0], by: null, about: null });
+    events.emit('dialogue:started', { trigger: '', line: dialogueLines.heal_used.lines[0], by: null, about: null });
     expect(heard.map((h) => h.name)).toEqual(['radio-blip']);
   });
 

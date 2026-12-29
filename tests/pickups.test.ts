@@ -5,6 +5,7 @@ import { EventBus } from '../src/core/events';
 import { Pickups } from '../src/pickups/pickups';
 import type { PickupKind, WeaponEvents } from '../src/weapons/events';
 import { Magazines } from '../src/weapons/magazines';
+import { shouter } from './shouter';
 
 /** Pickups that take everything (or what `canTake` allows), recording what was taken and what was announced. */
 function setup(canTake: (kind: PickupKind) => boolean = () => true) {
@@ -18,7 +19,7 @@ function setup(canTake: (kind: PickupKind) => boolean = () => true) {
     return true;
   });
   const down = (role: 'trooper' | 'flanker' | 'heavy' | 'leader', grenades: number, x = 0, z = 0) =>
-    events.emit('enemy:downed', { position: new Vector3(x, 0, z), role, grenades });
+    events.emit('enemy:downed', { by: shouter(), position: new Vector3(x, 0, z), role, grenades });
   return { pickups, taken, announced, down, events };
 }
 
@@ -61,7 +62,7 @@ describe('picking things up (4.12)', () => {
 
   it('an item on another floor is out of reach, however close above or below (5.3b)', () => {
     const { pickups, taken, events } = setup();
-    events.emit('enemy:downed', { position: new Vector3(0, 4.5, 0), role: 'flanker', grenades: 0 });
+    events.emit('enemy:downed', { by: shouter(), position: new Vector3(0, 4.5, 0), role: 'flanker', grenades: 0 });
     expect(pickups.items[0].yM).toBe(4.5);
     pickups.update({ x: 0, y: 0, z: 0 }); // on the floor below
     expect(taken).toHaveLength(0);

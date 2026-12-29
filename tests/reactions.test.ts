@@ -118,7 +118,7 @@ describe('the sounds of pain (6.2c)', () => {
     const by = shouter();
     events.emit('enemy:pain', { by, kind: 'hurt' });
     events.emit('enemy:pain', { by, kind: 'flinch' });
-    events.emit('dialogue:started', { trigger: 'hit', line: contractorLines.hit.lines[0], by });
+    events.emit('dialogue:started', { trigger: 'hit', line: contractorLines.hit.lines[0], by, about: null });
     events.emit('enemy:pain', { by, kind: 'death' });
     expect(names()).toEqual(['enemy-grunt', 'enemy-cry', 'enemy-death']);
   });

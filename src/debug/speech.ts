@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { contractorLines } from '../data/dialogue';
+import { withName } from '../dialogue/dialogue';
 import type { CalloutKind } from '../weapons/events';
 
 // Dev-only speech above enemies' heads (4.17, decision 269): each callout hook (`enemy:callout`) shows as a short line
@@ -79,8 +80,8 @@ export class EnemySpeech {
     private readonly speakers: readonly Placed[],
   ) {}
 
-  say(speaker: object, kind: CalloutKind): void {
-    this.lines.say(speaker, contractorLines[kind].lines[0].text);
+  say(speaker: object, kind: CalloutKind, about: { readonly name: string } | null): void {
+    this.lines.say(speaker, withName(contractorLines[kind].lines[0].text, about));
   }
 
   /** Once per screen frame. */

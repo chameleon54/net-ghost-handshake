@@ -36,10 +36,15 @@ export function downCaller<T extends Speaker>(squad: readonly T[], at: { readonl
   return nearestAwake(squad, at.x, at.z);
 }
 
+/** Who sends `flanker` round by name (6.2d): the squad leader, if he is up, does not go himself and Rook hears him. Null: the flanker calls it. */
+export function orderCaller<T extends Speaker>(squad: readonly T[], flanker: T, heard: (by: T) => boolean): T | null {
+  return squad.find((member) => member.role === 'leader' && member.awake && member !== flanker && heard(member)) ?? null;
+}
+
 /** Which way an enemy at `from` goes round Rook to get to `spot`: his own left or right, as he faces Rook (decision 351). */
-export function flankCall(from: { readonly xM: number; readonly zM: number }, rook: { readonly x: number; readonly z: number }, spot: { readonly xM: number; readonly zM: number }): 'flank_left' | 'flank_right' {
+export function flankSideOf(from: { readonly xM: number; readonly zM: number }, rook: { readonly x: number; readonly z: number }, spot: { readonly xM: number; readonly zM: number }): 'left' | 'right' {
   const facingX = rook.x - from.xM;
   const facingZ = rook.z - from.zM;
   const toHisRight = facingX * (spot.zM - from.zM) - facingZ * (spot.xM - from.xM);
-  return toHisRight < 0 ? 'flank_left' : 'flank_right';
+  return toHisRight < 0 ? 'left' : 'right';
 }

@@ -8,7 +8,7 @@ import type { CalloutKind } from '../weapons/events';
 export const speakers = {
   pp: { name: 'PP', colour: '#8fd3ff', radio: true },
   rook: { name: 'Rook', colour: '#ffd9a0', radio: false },
-  /** Any enemy: his subtitle shows his role (`contractorNames`), until they have names (6.2d). */
+  /** Any enemy: his subtitle shows his role (`roleNames`) and his surname. */
   contractor: { name: 'Contractor', colour: '#ff9d85', radio: false },
 } as const;
 export type Speaker = keyof typeof speakers;
@@ -17,6 +17,7 @@ export interface DialogueLine {
   /** Unique; also the name of its recording. */
   id: string;
   speaker: Speaker;
+  /** `{name}` becomes the surname of the enemy it is about (6.2d). */
   text: string;
   /** The words in this colour instead of white, for a line that is a warning. */
   colour?: string;
@@ -63,8 +64,8 @@ export type TriggerName = keyof typeof dialogueLines;
 /** The orange of an enemy grenade's warnings: its trail, its marker on the HUD and "Frag out!". */
 export const grenadeColour = '#ffb040';
 
-/** What an enemy is called in his subtitle. */
-export const contractorNames: Record<Role, string> = { leader: 'Leader', trooper: 'Trooper', flanker: 'Flanker', heavy: 'Heavy' };
+/** An enemy's role in his subtitle, before his surname. */
+export const roleNames: Record<Role, string> = { leader: 'Leader', trooper: 'Trooper', flanker: 'Flanker', heavy: 'Heavy' };
 
 /**
  * What the enemies shout, by what they are really doing. They have a channel of their own, so these priorities count only
@@ -93,6 +94,23 @@ export const contractorLines = {
     lines: [
       { id: 'contractor_flank_right_01', speaker: 'contractor', text: 'Flanking right!' },
       { id: 'contractor_flank_right_02', speaker: 'contractor', text: 'Going round right!' },
+    ],
+  },
+  /** The leader sends somebody round (6.2d): left and right are those of the one he sends. */
+  order_left: {
+    priority: 2,
+    cooldownSec: 5,
+    lines: [
+      { id: 'contractor_order_left_01', speaker: 'contractor', text: '{name}! Go left!' },
+      { id: 'contractor_order_left_02', speaker: 'contractor', text: '{name}! Left side!' },
+    ],
+  },
+  order_right: {
+    priority: 2,
+    cooldownSec: 5,
+    lines: [
+      { id: 'contractor_order_right_01', speaker: 'contractor', text: '{name}! Go right!' },
+      { id: 'contractor_order_right_02', speaker: 'contractor', text: '{name}! Right side!' },
     ],
   },
   player_dry: {
@@ -131,16 +149,16 @@ export const contractorLines = {
     priority: 4,
     cooldownSec: 4,
     lines: [
-      { id: 'contractor_squadmate_down_01', speaker: 'contractor', text: 'Man down!' },
-      { id: 'contractor_squadmate_down_02', speaker: 'contractor', text: "We've lost one!" },
+      { id: 'contractor_squadmate_down_01', speaker: 'contractor', text: '{name}! Man down!' },
+      { id: 'contractor_squadmate_down_02', speaker: 'contractor', text: '{name}! Talk to me!' },
     ],
   },
   leader_down: {
     priority: 3,
     cooldownSec: 4,
     lines: [
-      { id: 'contractor_leader_down_01', speaker: 'contractor', text: "Leader's down!" },
-      { id: 'contractor_leader_down_02', speaker: 'contractor', text: 'He got the leader!' },
+      { id: 'contractor_leader_down_01', speaker: 'contractor', text: "{name}! Leader's down!" },
+      { id: 'contractor_leader_down_02', speaker: 'contractor', text: '{name}! He got the leader!' },
     ],
   },
   need_cover: {
@@ -255,6 +273,15 @@ export const answerLines = {
     lines: [
       { id: 'contractor_going_01', speaker: 'contractor', text: 'Moving!' },
       { id: 'contractor_going_02', speaker: 'contractor', text: 'On it!' },
+    ],
+  },
+  /** The one the leader sent, on his way (6.2d). */
+  on_it: {
+    priority: 1,
+    cooldownSec: 0,
+    lines: [
+      { id: 'contractor_on_it_01', speaker: 'contractor', text: 'On it!' },
+      { id: 'contractor_on_it_02', speaker: 'contractor', text: 'On my way!' },
     ],
   },
   /** The leader, when somebody fell. */

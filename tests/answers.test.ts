@@ -26,7 +26,7 @@ function setup() {
   const answers = new Dialogue(answerLines, events, 'shoutWaitSec');
   shoutCallouts(events, shouts, heard, () => ({ magazines: { loadedRounds: 0 }, reloading: true, jammed: true }));
   const answering = new Answers(events, shouts, answers, [asker, mate, far], heard);
-  const call = (kind: CalloutKind, speaker: Shouter = asker) => events.emit('enemy:callout', { kind, speaker });
+  const call = (kind: CalloutKind, speaker: Shouter = asker, about?: Shouter) => events.emit('enemy:callout', { kind, speaker, about });
   const fire = (by: Shouter) => events.emit('enemy:fired', { by, position: new Vector3(), gun: 'rifle' });
   const run = (sec: number, eachStep = () => {}) => {
     for (let i = 0; i < Math.round(sec / stepSec); i++) {
@@ -194,6 +194,26 @@ describe('the enemies answer each other (6.2b)', () => {
     call('advance_start'); // at once: still in the pause
     run(3, () => fire(mate));
     expect(answered()).toHaveLength(2);
+  });
+
+  it('the one the leader sends answers him, also in the pause, and nobody else does', () => {
+    const { asker, mate, far, call, fire, run, answered } = setup();
+    asker.reloading = true;
+    call('reloading');
+    run(1, () => fire(mate));
+    expect(answered()).toHaveLength(1);
+    far.state = mate.state = 'flank';
+    call('order_right', asker, far);
+    run(answerSoonestSec + 1.5);
+    expect(answered().slice(1)).toEqual([{ what: 'on_it', by: far }]);
+
+    const calledOff = setup();
+    calledOff.far.state = calledOff.mate.state = 'flank';
+    calledOff.call('order_right', calledOff.asker, calledOff.far);
+    calledOff.run(0.3);
+    calledOff.far.state = 'cover';
+    calledOff.run(3);
+    expect(calledOff.answered()).toEqual([]);
   });
 
   it('death clears what was asked', () => {

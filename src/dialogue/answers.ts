@@ -6,12 +6,15 @@ import type { Dialogue, Shouter } from './dialogue';
 
 const toMove: readonly AnswerName[] = ['covering'];
 const toPush: readonly AnswerName[] = ['going'];
+const toOrder: readonly AnswerName[] = ['on_it'];
 
 /** Which answers a shout can get, the best first. The shouts left out get none. */
 const answersTo: Partial<Record<string, readonly AnswerName[]>> = {
   advance_start: toMove,
   flank_left: toMove,
   flank_right: toMove,
+  order_left: toOrder,
+  order_right: toOrder,
   need_cover: ['covering', 'cant_pinned', 'cant_reloading'],
   reloading: ['got_you'],
   player_dry: toPush,
@@ -22,9 +25,10 @@ const answersTo: Partial<Record<string, readonly AnswerName[]>> = {
 
 // Enemies answer each other (6.2b, decision 352). When a shout starts, this looks for a squadmate who really does the thing
 // that answers it, for a moment: the one told to cover answers with his first shot, not with the order. Nobody fits, or
-// another shout starts first: no answer. An answer is never answered. Rules only, on game time.
+// another shout starts first: no answer. An answer is never answered. Whom the leader sends by name (6.2d) always answers, also in
+// the pause: his arrow shows where he comes from. Rules only, on game time.
 export class Answers {
-  private asked: { by: Shouter; answers: readonly AnswerName[]; sec: number } | null = null;
+  private asked: { by: Shouter; about: Shouter | null; answers: readonly AnswerName[]; sec: number } | null = null;
   private nowSec = 0;
   private quietUntilSec = 0;
   private readonly firedAtSec = new Map<Shouter, number>();
@@ -41,10 +45,10 @@ export class Answers {
     events.on('enemy:callout', ({ kind, speaker }) => {
       if (kind === 'suppressed') this.pinnedAtSec.set(speaker, this.nowSec);
     });
-    events.on('dialogue:started', ({ trigger, by }) => {
+    events.on('dialogue:started', ({ trigger, by, about }) => {
       if (!by || shouts.by !== by) return; // PP, Rook, or an answer
-      const answers = this.nowSec >= this.quietUntilSec ? answersTo[trigger] : undefined;
-      this.asked = answers ? { by, answers, sec: 0 } : null;
+      const answers = answersTo[trigger];
+      this.asked = answers && (answers === toOrder || this.nowSec >= this.quietUntilSec) ? { by, about, answers, sec: 0 } : null;
     });
   }
 
@@ -60,9 +64,9 @@ export class Answers {
       return;
     }
     for (const name of asked.answers) {
-      const by = this.nearest(asked.by, (who) => this.fits(name, who, asked.by));
+      const by = this.nearest(asked.by, (who) => this.fits(name, who, asked));
       if (!by) continue;
-      this.answers.trigger(name, by);
+      this.answers.trigger(name, by, name === 'on_it' ? () => by.state === 'flank' : undefined);
       if (name === 'going') this.shouts.forget('advance_start', by);
       this.quietUntilSec = this.nowSec + dialogueConfig.answerGapSec;
       this.asked = null;
@@ -79,7 +83,7 @@ export class Answers {
   }
 
   /** Is `who` really doing what the answer says? */
-  private fits(name: AnswerName, who: Shouter, asker: Shouter): boolean {
+  private fits(name: AnswerName, who: Shouter, { by: asker, about }: { by: Shouter; about: Shouter | null }): boolean {
     const firing = this.nowSec - (this.firedAtSec.get(who) ?? -Infinity) <= dialogueConfig.firingWithinSec;
     // Somebody was told to cover him: then his shots are the answer.
     const nobodyCovers = () => asker.holdingPush && !this.squad.some((other) => other.awake && other.isSuppressing);
@@ -90,6 +94,8 @@ export class Answers {
         return firing && !who.reloading;
       case 'going':
         return who.state === 'advance' || who.state === 'flank';
+      case 'on_it':
+        return who === about && who.state === 'flank';
       case 'keep_on':
         return who.role === 'leader';
       case 'cant_pinned':

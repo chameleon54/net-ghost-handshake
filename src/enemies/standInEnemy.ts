@@ -230,6 +230,8 @@ export class StandInEnemy implements Target {
   health = new Health(roleConfig.trooper.healthPoints); // its role's health, set when it spawns
   /** Its role (4.8): its body and gear, which never change. */
   readonly role: Role;
+  /** Its surname, given with each new squad (6.2d). */
+  name = '';
   state: StandInState = 'idle';
   /** True while it crouches behind low cover. */
   crouched = false;
